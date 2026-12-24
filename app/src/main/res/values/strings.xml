@@ -54,7 +54,10 @@
     <string name="key_from_file">Choose a file</string>
     <string name="private_key">Private key</string>
     <string name="passphrase">Passphrase of the key, if it has one</string>
-    <string name="key_install">Run this once on the server, as the user above. It lets this phone in:</string>
+    <string name="key_install">Or, if you can already reach the server, run a command there once as the user above. It adds the key:</string>
+    <string name="public_key">Public key of this phone</string>
+    <string name="public_key_about">Add it to the SSH keys in your hosting panel. It is not secret. The private key stays on this phone.</string>
+    <string name="copy_public_key">Copy public key</string>
     <string name="key_unreadable">The key cannot be read. Check that it is complete and that the passphrase is right.</string>
     <string name="delete_server_title">Delete %1$s?</string>
     <string name="delete_server_text">Its key, saved commands and checks are deleted from this phone. Nothing changes on the server.</string>

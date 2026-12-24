@@ -29,6 +29,7 @@ StrictModes no
 UsePAM no
 PasswordAuthentication no
 KbdInteractiveAuthentication no
+Subsystem sftp internal-sftp
 SetEnv HOME=$dir/home TMUX_TMPDIR=$tmux_dir SHELL=/bin/bash
 C
   /usr/sbin/sshd -f "$dir/sshd_config" -E "$dir/sshd.log"

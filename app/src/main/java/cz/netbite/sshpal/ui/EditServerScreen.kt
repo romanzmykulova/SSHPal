@@ -4,6 +4,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -118,6 +120,7 @@ fun EditServerScreen(app: SshPalApp, nav: Navigator, id: Long?) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditServerForm(
     original: WorkspaceEntity?,
@@ -176,12 +179,15 @@ fun EditServerForm(
             val install = "mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo ${shellQuote(line)} >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
             Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = Rounded, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.key_install), style = MaterialTheme.typography.bodyMedium)
-                    SelectionContainer { Text(install, style = MonoSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    Row {
-                        TextButton({ onCopy(install) }) { Text(stringResource(R.string.copy_command)) }
-                        TextButton({ onShare(install) }) { Text(stringResource(R.string.share)) }
+                    Text(stringResource(R.string.public_key), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.public_key_about), style = MaterialTheme.typography.bodyMedium)
+                    SelectionContainer { Text(line, style = MonoSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    FlowRow {
+                        TextButton({ onCopy(line) }) { Text(stringResource(R.string.copy_public_key)) }
+                        TextButton({ onShare(line) }) { Text(stringResource(R.string.share)) }
                     }
+                    Text(stringResource(R.string.key_install), style = MaterialTheme.typography.bodyMedium)
+                    TextButton({ onCopy(install) }) { Text(stringResource(R.string.copy_command)) }
                 }
             }
         }
