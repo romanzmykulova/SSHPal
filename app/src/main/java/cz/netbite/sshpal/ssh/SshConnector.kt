@@ -7,7 +7,7 @@ import kotlinx.coroutines.withContext
 import net.schmizz.sshj.DefaultConfig
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.common.SecurityUtils
-import net.schmizz.sshj.connection.keepalive.KeepAliveProvider
+import net.schmizz.keepalive.KeepAliveProvider
 import net.schmizz.sshj.transport.verification.HostKeyVerifier
 import net.schmizz.sshj.userauth.password.PasswordUtils
 import java.io.IOException
