@@ -203,15 +203,6 @@ fun MonitorView(
             item { Panel { problems.forEachIndexed { i, p -> if (i > 0) Divider(); ProblemRow(p, actions) } } }
         }
 
-        if (machine != null) {
-            item { SectionTitle(stringResource(R.string.machine)) }
-            item { MachinePanel(machine) }
-            item { SectionTitle(stringResource(R.string.performance)) }
-            item { PerformancePanel(machine, actions) }
-        } else if (state.unsupported) {
-            item { Text(stringResource(R.string.machine_unsupported), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp)) }
-        }
-
         item {
             Heading(stringResource(R.string.checks)) {
                 TextButton(actions::addCheck, Modifier.testTag("add-check")) { Text(stringResource(R.string.add)) }
@@ -234,6 +225,15 @@ fun MonitorView(
                     }
                 }
             }
+        }
+
+        if (machine != null) {
+            item { SectionTitle(stringResource(R.string.machine)) }
+            item { MachinePanel(machine) }
+            item { SectionTitle(stringResource(R.string.performance)) }
+            item { PerformancePanel(machine, actions) }
+        } else if (state.unsupported) {
+            item { Text(stringResource(R.string.machine_unsupported), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp)) }
         }
 
         if (machine?.failedUnits != null) {
@@ -278,6 +278,7 @@ private fun FestiveLights(state: MonitorState) {
             m.database?.let { add(maxOf(Machine.databaseSwapLevel(it.swapKb), Machine.longQueryLevel(it.longestSeconds))) }
             m.disks.forEach { add(Machine.diskLevel(it)) }
             m.services.forEach { add(if (it.ok) Level.Fine else Level.Bad) }
+            m.failedUnits?.forEach { _ -> add(Level.Bad) }
         }
         state.results.values.forEach { r -> r.rows.forEach { if (it.level != Level.Info) add(it.level) } }
     }

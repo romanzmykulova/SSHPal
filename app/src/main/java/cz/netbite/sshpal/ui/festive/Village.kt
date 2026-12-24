@@ -60,6 +60,7 @@ fun Village(
     modifier: Modifier = Modifier,
     snowline: Float = 0.78f,
 ) {
+    NightStatusBar()
     val time by sceneTime()
     val stars = remember { Random(4).let { r -> List(70) { Speck(r) } } }
     val flakes = remember { Random(9).let { r -> List(80) { Speck(r) } } }
