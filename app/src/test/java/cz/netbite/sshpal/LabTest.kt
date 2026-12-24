@@ -252,6 +252,35 @@ class LabTest {
         assertEquals(listOf("a"), sessions())
     }
 
+    @Test fun splitsZoomsAndClosesOnlyTheNewestPane() {
+        tmux("new-session", "-d", "-s", "work")
+        val c = connect()
+        fun w() = c.windows.value.single()
+        fun panes() = tmux("list-panes", "-t", "=work:", "-F", "#{pane_id}").lines()
+        until("listed") { c.windows.value.size == 1 }
+        val first = panes().single()
+        c.split(w(), beside = true)
+        until("two") { w().panes == 2 }
+        assertEquals("beside", "0", tmux("display-message", "-p", "-t", "=work:", "#{pane_top}"))
+        val second = panes().first { it != first }
+        c.split(w(), beside = false)
+        until("three") { w().panes == 3 }
+        c.click(2, 2)
+        until("picked by touch") { tmux("display-message", "-p", "-t", "=work:", "#{pane_id}") == first }
+        c.toggleZoom(w())
+        until("zoomed") { w().zoomed }
+        c.toggleZoom(w())
+        until("all again") { !w().zoomed }
+        c.closeLastSplit(w())
+        until("newest gone") { w().panes == 2 }
+        assertEquals(setOf(first, second), panes().toSet())
+        c.closeLastSplit(w())
+        until("one left") { w().panes == 1 }
+        c.closeLastSplit(w())
+        Thread.sleep(600)
+        assertEquals("the only pane is never closed", listOf(first), panes())
+    }
+
     @Test fun typesACommandWithoutRunningIt() {
         tmux("new-session", "-d", "-s", "work")
         val c = connect()
@@ -359,6 +388,11 @@ class LabTest {
         println("machine: cores=${first.cores} load=${first.load} mem=${first.memPercent}% disks=${first.disks.size} failed=${first.failedUnits?.size} cpu=$cpu top=${first.processes.size} claude=${first.claudes.size}")
         assertTrue(first.memTotalKb > 100_000 && first.disks.isNotEmpty() && first.processes.isNotEmpty())
         assertNotEquals(null, cpu)
+        val both = Machine.compare(first, second, 0.7)
+        println("OUT pressure ${both.pressure}")
+        println("OUT database ${both.database}")
+        assertNotEquals("the kernel tells the pressure", null, both.pressure.memory)
+        assertNotEquals(null, both.pressure.ioWaitPercent)
         assertEquals(listOf("ssh", "no-such-unit"), first.services.map { it.unit })
         assertFalse(first.services[1].ok)
         val slow = c.exec("sleep 9", 700)!!
@@ -385,7 +419,9 @@ class LabTest {
             }
             File(file).writeText(Checks.export(real + engine))
         }
-        for (check in checks + engine) {
+        val php = Templates.all.first { t -> t.fields.any { it.key == "phplog" } }.build(mapOf("host" to sites[0], "phplog" to System.getenv("SSHPAL_PHPLOG").orEmpty()))
+        System.getenv("SSHPAL_EXPORT")?.let { File(it + ".php").writeText(Checks.export(listOf(php))) }
+        for (check in checks + engine + php) {
             val began = System.currentTimeMillis()
             val rows = Checks.read(check, c.exec(check.command, 45_000)!!)
             println("OUT ${check.name} ${System.currentTimeMillis() - began} ms")

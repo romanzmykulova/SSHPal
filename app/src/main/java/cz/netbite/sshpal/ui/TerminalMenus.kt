@@ -18,6 +18,10 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.outlined.HorizontalSplit
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.VerticalSplit
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Subject
 import androidx.compose.material.icons.outlined.Terminal
@@ -71,6 +75,7 @@ sealed interface TerminalMenu {
     data object ReadText : TerminalMenu
     data class Window(val window: TmuxWindow) : TerminalMenu
     data class RenameWindow(val window: TmuxWindow) : TerminalMenu
+    data class CloseSplit(val window: TmuxWindow) : TerminalMenu
     data class CloseWindow(val window: TmuxWindow) : TerminalMenu
     data class RenameSession(val name: String) : TerminalMenu
     data class EndSession(val session: TmuxSession, val all: List<TmuxSession>) : TerminalMenu
@@ -137,7 +142,10 @@ fun TerminalMenus(
         TerminalMenu.Main -> Sheet(close) {
             if (session != null) {
                 MenuRow(stringResource(R.string.read_text), Icons.Outlined.Subject, stringResource(R.string.read_text_about)) { show(TerminalMenu.ReadText) }
-                MenuRow(stringResource(R.string.sessions), Icons.Outlined.ViewList) { show(TerminalMenu.Sessions) }
+                windows.firstOrNull { it.active }?.let { w ->
+                    MenuRow(stringResource(R.string.this_window), Icons.Outlined.VerticalSplit, stringResource(R.string.this_window_about)) { show(TerminalMenu.Window(w)) }
+                }
+                MenuRow(stringResource(R.string.sessions), Icons.Outlined.ViewList, stringResource(R.string.sessions_about)) { show(TerminalMenu.Sessions) }
             }
             Row(Modifier.fillMaxWidth().padding(start = 60.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.text_size), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
@@ -193,6 +201,13 @@ fun TerminalMenus(
                 if (!menu.window.active) connection.selectWindow(menu.window)
                 show(TerminalMenu.ReadText)
             }
+            MenuRow(stringResource(R.string.split_beside), Icons.Outlined.VerticalSplit) { close(); connection.split(menu.window, beside = true) }
+            MenuRow(stringResource(R.string.split_below), Icons.Outlined.HorizontalSplit) { close(); connection.split(menu.window, beside = false) }
+            if (menu.window.panes > 1) {
+                MenuRow(stringResource(if (menu.window.zoomed) R.string.zoom_out else R.string.zoom_in), Icons.Outlined.Fullscreen) { close(); connection.toggleZoom(menu.window) }
+                MenuRow(stringResource(R.string.next_pane), Icons.Outlined.SwapHoriz) { close(); connection.nextPane(menu.window) }
+                MenuRow(stringResource(R.string.close_split), Icons.Outlined.Close, danger = true) { show(TerminalMenu.CloseSplit(menu.window)) }
+            }
             MenuRow(stringResource(R.string.rename), Icons.Outlined.Edit) { show(TerminalMenu.RenameWindow(menu.window)) }
             MenuRow(stringResource(R.string.close_window), Icons.Outlined.Close, danger = true) { show(TerminalMenu.CloseWindow(menu.window)) }
         }
@@ -200,6 +215,9 @@ fun TerminalMenus(
             stringResource(R.string.rename), if (menu.window.autoNamed) "" else menu.window.name, stringResource(R.string.save), close,
             allowEmpty = true, help = stringResource(R.string.rename_window_help),
         ) { connection.renameWindow(menu.window, it) }
+        is TerminalMenu.CloseSplit -> ConfirmDialog(
+            stringResource(R.string.close_split), stringResource(R.string.close_split_text), stringResource(R.string.close_split), close,
+        ) { connection.closeLastSplit(menu.window) }
         is TerminalMenu.CloseWindow -> ConfirmDialog(
             stringResource(R.string.close_window_title, menu.window.label), stringResource(R.string.close_window_text),
             stringResource(R.string.close_window), close,

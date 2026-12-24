@@ -95,6 +95,7 @@ fun MonitorScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
     val monitor = remember(serverId) { app.monitors.get(serverId) }
     val server by app.repository.dao.observe(serverId).collectAsStateWithLifecycle(null)
     val checks by app.repository.dao.observeChecks(serverId).collectAsStateWithLifecycle(emptyList())
+    val commands by app.repository.dao.observeCommands(serverId).collectAsStateWithLifecycle(emptyList())
     val state by connection.state.collectAsStateWithLifecycle()
     val readings by monitor.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -119,7 +120,9 @@ fun MonitorScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
         override fun type(command: String) {
             val root = server?.username == "root"
             val needsRoot = command.startsWith("systemctl restart") || command.startsWith("journalctl")
-            connection.newWindow(server?.defaultCwd.orEmpty(), if (needsRoot && !root) "sudo $command" else command)
+            // A saved command that restarts the same service is the person's own, better way.
+            val own = command.takeIf { it.startsWith("systemctl restart ") }?.let { c -> commands.firstOrNull { c.removeSuffix(".service") in it.command }?.command }
+            connection.newWindow(server?.defaultCwd.orEmpty(), own ?: if (needsRoot && !root) "sudo $command" else command)
             app.typedNotice.value = true
             nav.show(Route.Terminal(serverId))
         }
@@ -197,6 +200,8 @@ fun MonitorView(
         if (machine != null) {
             item { SectionTitle(stringResource(R.string.machine)) }
             item { MachinePanel(machine) }
+            item { SectionTitle(stringResource(R.string.performance)) }
+            item { PerformancePanel(machine, actions) }
         } else if (state.unsupported) {
             item { Text(stringResource(R.string.machine_unsupported), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp)) }
         }
@@ -346,6 +351,52 @@ private fun MachinePanel(m: Machine) = Panel {
             Gauge(stringResource(R.string.disk_name, it.mount), it.percent, "${it.percent} %", stringResource(R.string.free_of, size(it.totalKb - it.usedKb), size(it.totalKb)), Machine.diskLevel(it))
         }
     }
+}
+
+/** The numbers behind "it feels slow". Judged ones turn amber or red; the rest are there to be compared. */
+@Composable
+private fun PerformancePanel(m: Machine, actions: MonitorActions) = Panel {
+    val p = m.pressure
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        fun percent(v: Double?) = v?.let { "%.1f %%".format(it) } ?: "–"
+        Signal(stringResource(R.string.wait_cpu), percent(p.cpu), Level.Fine)
+        Signal(stringResource(R.string.wait_disk), percent(p.io), Machine.ioPressureLevel(p.io))
+        Signal(stringResource(R.string.wait_memory), percent(p.memory), Machine.memoryPressureLevel(p.memory))
+        Signal(stringResource(R.string.swap_reads), p.swapInKbPerSecond?.let { stringResource(R.string.per_second, size(it)) } ?: "…", Machine.swapInLevel(p.swapInKbPerSecond))
+        Signal(stringResource(R.string.stuck), "${p.stuck}", Level.Fine)
+        Signal(stringResource(R.string.steal), p.stealPercent?.let { "$it %" } ?: "…", Machine.stealLevel(p.stealPercent))
+        if (p.swapped.isNotEmpty()) {
+            Text(stringResource(R.string.in_swap), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+            p.swapped.forEach { Signal(it.name, size(it.kb), Level.Fine) }
+        }
+    }
+    m.database?.let { db ->
+        Divider()
+        Column(Modifier.fillMaxWidth().clickable { open = !open }.testTag("database").padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("MariaDB".takeIf { db.unit.startsWith("maria") } ?: "MySQL", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Signal(stringResource(R.string.swap), size(db.swapKb), Machine.databaseSwapLevel(db.swapKb))
+            Signal(stringResource(R.string.memory), size(db.residentKb), Level.Fine)
+            if (db.running == null) {
+                Text(stringResource(R.string.database_closed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Signal(stringResource(R.string.queries_running), "${db.running}", Level.Fine)
+                Signal(stringResource(R.string.longest_query), stringResource(R.string.seconds, (db.longestSeconds ?: 0).toLong()), Machine.longQueryLevel(db.longestSeconds))
+                Signal(stringResource(R.string.connections), "${db.connections} / ${db.maxConnections}", Machine.level((db.connections ?: 0).toDouble() / (db.maxConnections ?: 1).coerceAtLeast(1), 0.8, 0.95))
+                db.cacheHitPercent?.let { Signal(stringResource(R.string.from_memory), "%.2f %%".format(it), Level.Fine) }
+            }
+            AnimatedVisibility(open) { UnitActions(db.unit, actions) }
+        }
+    }
+}
+
+@Composable
+private fun Signal(name: String, value: String, level: Level) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+    Text(value, style = MonoSmall, color = if (level >= Level.Warn) levelColor(level) else MaterialTheme.colorScheme.onSurface)
 }
 
 @Composable

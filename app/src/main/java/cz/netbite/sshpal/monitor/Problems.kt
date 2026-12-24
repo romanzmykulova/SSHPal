@@ -16,6 +16,24 @@ fun problemsOf(context: Context, state: MonitorState, checks: List<CheckEntity> 
         if (m.memLevel >= Level.Warn) add(
             Problem(m.memLevel, context.getString(R.string.memory), context.getString(R.string.percent_used, m.memPercent), command = "ps aux --sort=-rss | head -n 20"),
         )
+        val p = m.pressure
+        m.database?.let { db ->
+            val swapped = Machine.databaseSwapLevel(db.swapKb)
+            if (swapped >= Level.Warn) add(
+                Problem(swapped, context.getString(R.string.database_in_swap), context.getString(R.string.database_in_swap_detail, size(db.swapKb)), unit = db.unit),
+            )
+            val slow = Machine.longQueryLevel(db.longestSeconds)
+            if (slow >= Level.Warn) add(
+                Problem(slow, context.getString(R.string.long_query), context.getString(R.string.long_query_detail, db.longestSeconds), command = "mariadb -e 'SHOW FULL PROCESSLIST'"),
+            )
+        }
+        fun signal(level: Level, title: Int, detail: String, command: String) {
+            if (level >= Level.Warn) add(Problem(level, context.getString(title), detail, command = command))
+        }
+        signal(Machine.memoryPressureLevel(p.memory), R.string.memory_pressure, context.getString(R.string.waited, p.memory ?: 0.0), "vmstat 1 10")
+        signal(Machine.swapInLevel(p.swapInKbPerSecond), R.string.swapping, context.getString(R.string.swapping_detail, size(p.swapInKbPerSecond ?: 0)), "vmstat 1 10")
+        signal(Machine.ioPressureLevel(p.io), R.string.disk_pressure, context.getString(R.string.waited, p.io ?: 0.0), "ps -eo state,pid,user,args | grep '^D'")
+        signal(Machine.stealLevel(p.stealPercent), R.string.steal, context.getString(R.string.steal_detail, p.stealPercent ?: 0), "vmstat 1 10")
         for (d in m.disks) {
             val level = Machine.diskLevel(d)
             if (level >= Level.Warn) add(

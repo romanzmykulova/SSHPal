@@ -27,6 +27,12 @@ object Templates {
 
     private const val ROW = "row() { printf '%s\\t%s\\t%s\\n' \"\$1\" \"\$2\" \"\$3\"; }\nnow=\$(date +%s)"
 
+    /** Root reads as the owner of the program, so that no file of a site ever becomes root's. */
+    private val AS_OWNER = """
+        cd /; as=''; owner=${'$'}(stat -Lc %U "${'$'}(command -v crm)" 2>/dev/null)
+        [ "${'$'}(id -u)" = 0 ] && [ -n "${'$'}owner" ] && [ "${'$'}owner" != root ] && as="runuser -u ${'$'}owner --"
+    """.trimIndent()
+
     private val ANSWERS = """
         set -- ${'$'}(curl -s -m 10 -o /dev/null -w '%{http_code} %{time_total}' "https://${'$'}host${'$'}path")
         code=${'$'}{1:-000}; ms=${'$'}(echo "${'$'}{2:-0}" | awk '{ printf "%d", ${'$'}1 * 1000 }')
@@ -87,14 +93,11 @@ object Templates {
                 workspaceId = 0, name = host, reader = Reader.List.name, everySeconds = 300,
                 command = listOf(
                     assign(v + ("host" to host), "host", "backups", "errorlog"),
-                    "path=/crm-api/ping", ROW, ANSWERS,
+                    "path=/crm-api/ping", ROW, AS_OWNER, ANSWERS,
                     """
                     headers=${'$'}(curl -sI -m 10 "https://${'$'}host/" | tr -d '\r')
                     version=${'$'}(echo "${'$'}headers" | sed -n 's/^x-crm-version: *//Ip'); release=${'$'}(echo "${'$'}headers" | sed -n 's/^x-crm-release: *//Ip' | cut -c1-8)
                     [ -n "${'$'}version" ] && row info Release "${'$'}version (${'$'}release)" || row info Release 'not shown by the site'
-                    # Root reads as the owner of the program, so that no file of the site ever becomes root's.
-                    cd /; as=''; owner=${'$'}(stat -Lc %U "${'$'}(command -v crm)" 2>/dev/null)
-                    [ "${'$'}(id -u)" = 0 ] && [ -n "${'$'}owner" ] && [ "${'$'}owner" != root ] && as="runuser -u ${'$'}owner --"
                     jobs=${'$'}(timeout 25 ${'$'}as crm --host="${'$'}host" cron:status 2>&1); code=${'$'}?
                     summary=${'$'}(echo "${'$'}jobs" | grep -E '^(Success|Error)' | tail -n 1 | sed -e 's/^[A-Za-z]*: *//' -e 's/^cron:status[^a-z]*//' | cut -c1-160)
                     case ${'$'}code in
@@ -151,6 +154,35 @@ object Templates {
                       '') row bad Answers 'no answer' ;;
                       *) row bad Answers "${'$'}(echo "${'$'}answer" | head -n 1 | cut -c1-120)" ;;
                     esac
+                    """.trimIndent(),
+                ).joinToString("\n"),
+            )
+        },
+        Template(
+            R.string.template_php, R.string.template_php_about,
+            listOf(SITE, TemplateField("phplog", R.string.field_phplog, R.string.field_phplog_hint)), discover = "crm fleet --hosts",
+        ) { v ->
+            CheckEntity(
+                workspaceId = 0, name = "PHP", reader = Reader.List.name, everySeconds = 120,
+                command = listOf(
+                    assign(v + ("host" to hostOf(v["host"].orEmpty())), "host", "phplog"), ROW, AS_OWNER,
+                    """
+                    answer=${'$'}(timeout 25 ${'$'}as crm --host="${'$'}host" opcache 2>&1 | grep '^opcache=' | head -n 1)
+                    text=${'$'}(echo "${'$'}answer" | sed 's/^opcache=[^ ]* *//' | cut -c1-240)
+                    case ${'$'}answer in
+                      opcache=ok*) row ok OPcache "${'$'}text" ;;
+                      opcache=*) row warn OPcache "${'$'}(echo "${'$'}answer" | sed 's/^opcache=//' | cut -c1-240)" ;;
+                      *) row unknown OPcache 'no answer from crm opcache' ;;
+                    esac
+                    set -- ${'$'}(ps -eo state=,args= | awk '/php-fpm: pool/ && !/awk/ { all++; if (${'$'}1 == "R" || ${'$'}1 == "D") busy++ } END { print all+0, busy+0 }')
+                    row info Workers "${'$'}2 of ${'$'}1 busy"
+                    if [ -n "${'$'}phplog" ]; then
+                      if [ ! -r "${'$'}phplog" ]; then row unknown 'Worker limit' "cannot read ${'$'}phplog"
+                      else
+                        hits=${'$'}(grep -F "[${'$'}(LC_ALL=C date +%d-%b-%Y)" "${'$'}phplog" | grep -c 'max_children')
+                        [ "${'$'}hits" -gt 0 ] && row warn 'Worker limit' "reached ${'$'}hits times today" || row ok 'Worker limit' 'not reached today'
+                      fi
+                    fi
                     """.trimIndent(),
                 ).joinToString("\n"),
             )

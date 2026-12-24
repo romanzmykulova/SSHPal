@@ -10,6 +10,35 @@ data class ServiceState(val unit: String, val active: String, val sub: String) {
     val ok: Boolean get() = active == "active" || active == "activating" || active == "reloading"
 }
 
+/** Who keeps memory on the disk. */
+data class Swapped(val name: String, val kb: Long)
+
+/** MariaDB or MySQL. The counters are null when this user may not ask the database. */
+data class Database(
+    val residentKb: Long,
+    val swapKb: Long,
+    val unit: String,
+    val running: Int? = null,
+    val connections: Int? = null,
+    val maxConnections: Int? = null,
+    val longestSeconds: Int? = null,
+    val cacheHitPercent: Double? = null,
+)
+
+/** Why a machine is slow although its processor looks idle. */
+data class Pressure(
+    /** Share of the last minute in which some work waited for this; null on kernels that do not tell. */
+    val cpu: Double?, val io: Double?, val memory: Double?,
+    /** Jiffies since boot spent waiting for disks, and taken by the host of a virtual machine. */
+    val waitTicks: Long, val stealTicks: Long,
+    /** Pages read back from swap since boot. */
+    val swapInPages: Long,
+    /** Processes stuck waiting for a disk right now. */
+    val stuck: Int,
+    val swapped: List<Swapped>,
+    val ioWaitPercent: Int? = null, val stealPercent: Int? = null, val swapInKbPerSecond: Long? = null,
+)
+
 /** One reading of a Linux machine. */
 data class Machine(
     val hostname: String,
@@ -29,6 +58,8 @@ data class Machine(
     val processes: List<Proc>,
     val claudes: List<Proc>,
     val cpuPercent: Int? = null,
+    val pressure: Pressure = Pressure(null, null, null, 0, 0, 0, 0, emptyList()),
+    val database: Database? = null,
 ) {
     val memPercent: Int get() = percent(memTotalKb - memAvailableKb, memTotalKb)
     val swapPercent: Int get() = percent(swapTotalKb - swapFreeKb, swapTotalKb)
@@ -45,6 +76,14 @@ data class Machine(
             value >= warn -> Level.Warn
             else -> Level.Fine
         }
+
+        /** Some work waited for memory or a disk in this share of the last minute. */
+        fun memoryPressureLevel(p: Double?): Level = level(p ?: 0.0, 10.0, 30.0)
+        fun ioPressureLevel(p: Double?): Level = level(p ?: 0.0, 25.0, 60.0)
+        fun stealLevel(p: Int?): Level = level((p ?: 0).toDouble(), 10.0, 25.0)
+        fun swapInLevel(kb: Long?): Level = level((kb ?: 0).toDouble(), 1024.0, 10_240.0)
+        fun databaseSwapLevel(kb: Long): Level = level(kb.toDouble(), 262_144.0, 1_048_576.0)
+        fun longQueryLevel(s: Int?): Level = level((s ?: 0).toDouble(), 30.0, 300.0)
 
         fun diskLevel(d: Disk): Level = level(d.percent.toDouble(), 85.0, 95.0)
 
@@ -64,6 +103,14 @@ data class Machine(
             services.forEach {
                 append("systemctl show -p ActiveState -p SubState --value -- ${shellQuote(it)} 2>/dev/null | tr '\\n' ' '; echo ${shellQuote(it)}\n")
             }
+            append("fi\n")
+            append("echo '## pressure'; for k in cpu io memory; do echo \"\$k \$(sed -n 's/^some.* avg60=\\([0-9.]*\\).*/\\1/p' /proc/pressure/\$k 2>/dev/null)\"; done\n")
+            append("grep -E '^pswpin ' /proc/vmstat; echo \"stuck \$(ps -eo state= | grep -c '^D')\"\n")
+            append("echo '## swapped'; cat /proc/[0-9]*/status 2>/dev/null | awk '/^Name:/ { n = \$2 } /^VmSwap:/ { s[n] += \$2 } END { for (n in s) if (s[n] > 10240) print s[n], n }' | sort -rn | head -n 6\n")
+            append("db=\$(pgrep -xo 'mariadbd|mysqld' 2>/dev/null)\n")
+            append("if [ -n \"\$db\" ]; then echo '## db'; awk '/^VmRSS:/ { print \"rss\", \$2 } /^VmSwap:/ { print \"swap\", \$2 }' /proc/\$db/status\n")
+            append("sed -n 's|.*/\\([^/]*\\)\\.service\$|unit \\1|p' /proc/\$db/cgroup | head -n 1\n")
+            append("sql=\$(command -v mariadb || command -v mysql); [ -n \"\$sql\" ] && timeout 3 \"\$sql\" -N -B -e \"SHOW GLOBAL STATUS WHERE Variable_name IN ('Threads_running','Threads_connected','Innodb_buffer_pool_reads','Innodb_buffer_pool_read_requests'); SHOW GLOBAL VARIABLES LIKE 'max_connections'; SELECT 'longest', COALESCE(MAX(TIME),0) FROM information_schema.PROCESSLIST WHERE COMMAND = 'Query'\" 2>/dev/null\n")
             append("fi\n")
             append("echo '## top'; ps -eo pid=,user=,pcpu=,rss=,etimes=,args= --sort=-pcpu 2>/dev/null | head -n 8 | cut -c1-200\n")
             append("echo '## topmem'; ps -eo pid=,user=,pcpu=,rss=,etimes=,args= --sort=-rss 2>/dev/null | head -n 5 | cut -c1-200\n")
@@ -105,6 +152,47 @@ data class Machine(
                 },
                 processes = (parts["top"].orEmpty() + parts["topmem"].orEmpty()).mapNotNull(::parseProc).distinctBy { it.pid },
                 claudes = parts["claude"].orEmpty().mapNotNull(::parseProc),
+                pressure = parsePressure(parts, ticks),
+                database = parts["db"]?.let(::parseDatabase),
+            )
+        }
+
+        private fun values(lines: List<String>) = lines.associate { l ->
+            l.split(Regex("\\s+"), 2).let { it[0] to it.getOrElse(1) { "" } }
+        }
+
+        private fun parsePressure(parts: Map<String, List<String>>, ticks: List<Long>): Pressure {
+            val v = values(parts["pressure"].orEmpty())
+            return Pressure(
+                v["cpu"]?.toDoubleOrNull(), v["io"]?.toDoubleOrNull(), v["memory"]?.toDoubleOrNull(),
+                ticks.getOrElse(4) { 0 }, ticks.getOrElse(7) { 0 }, v["pswpin"]?.toLongOrNull() ?: 0, v["stuck"]?.toIntOrNull() ?: 0,
+                parts["swapped"].orEmpty().mapNotNull { l -> l.substringBefore(' ').toLongOrNull()?.let { Swapped(l.substringAfter(' '), it) } },
+            )
+        }
+
+        private fun parseDatabase(lines: List<String>): Database {
+            val v = values(lines)
+            val asked = v["Innodb_buffer_pool_read_requests"]?.toDoubleOrNull()
+            val missed = v["Innodb_buffer_pool_reads"]?.toDoubleOrNull()
+            return Database(
+                v["rss"]?.toLongOrNull() ?: 0, v["swap"]?.toLongOrNull() ?: 0, v["unit"] ?: "mariadb",
+                v["Threads_running"]?.toIntOrNull(), v["Threads_connected"]?.toIntOrNull(), v["max_connections"]?.toIntOrNull(), v["longest"]?.toIntOrNull(),
+                if (asked != null && missed != null && asked > 0) (1 - missed / asked) * 100 else null,
+            )
+        }
+
+        /** What only two readings can tell. */
+        fun compare(before: Machine, after: Machine, seconds: Double): Machine {
+            val total = after.cpuTicks.second - before.cpuTicks.second
+            if (total <= 0 || seconds <= 0) return after
+            fun share(a: Long, b: Long) = ((b - a) * 100 / total).toInt().coerceIn(0, 100)
+            val p = after.pressure
+            return after.copy(
+                cpuPercent = cpuPercent(before.cpuTicks, after.cpuTicks),
+                pressure = p.copy(
+                    ioWaitPercent = share(before.pressure.waitTicks, p.waitTicks), stealPercent = share(before.pressure.stealTicks, p.stealTicks),
+                    swapInKbPerSecond = ((p.swapInPages - before.pressure.swapInPages) * 4 / seconds).toLong().coerceAtLeast(0),
+                ),
             )
         }
 

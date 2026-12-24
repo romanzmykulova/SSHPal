@@ -79,10 +79,10 @@ class Monitor(
         _state.update { old ->
             if (reading == null) old.copy(unsupported = result.output.contains("## unsupported"), sessions = sessions)
             else {
-                val cpu = old.machine?.let { Machine.cpuPercent(it.cpuTicks, reading.cpuTicks) }
+                val now = SystemClock.elapsedRealtime()
                 old.copy(
-                    machine = reading.copy(cpuPercent = cpu ?: old.machine?.cpuPercent),
-                    unsupported = false, sessions = sessions, readAt = SystemClock.elapsedRealtime(),
+                    machine = old.machine?.let { Machine.compare(it, reading, (now - old.readAt) / 1000.0) } ?: reading,
+                    unsupported = false, sessions = sessions, readAt = now,
                 )
             }
         }

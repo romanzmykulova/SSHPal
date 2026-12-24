@@ -239,6 +239,18 @@ class ServerConnection(
     }
 
     fun renameWindow(window: TmuxWindow, name: String) = act(tmux.renameWindow(window.id, name))
+    fun split(window: TmuxWindow, beside: Boolean) = act(tmux.split(window.id, beside))
+    fun closeLastSplit(window: TmuxWindow) = act(tmux.closeLastSplit(window.id))
+    fun toggleZoom(window: TmuxWindow) = act(tmux.toggleZoom(window.id))
+    fun nextPane(window: TmuxWindow) = act(tmux.nextPane(window.id))
+
+    /** A tap in a split window picks the pane under the finger, as a mouse click would. */
+    fun click(column: Int, row: Int) {
+        if ((_windows.value.firstOrNull { it.active }?.panes ?: 1) < 2) return
+        val report = "\u001b[<0;$column;${row}M\u001b[<0;$column;${row}m".toByteArray()
+        commands.trySend { it.write(report) }
+    }
+
     fun closeWindow(window: TmuxWindow) = act(tmux.closeWindow(window.id))
 
     suspend fun sessions(): Pair<List<TmuxSession>, List<TmuxSession>> {

@@ -28,6 +28,9 @@ data class TmuxWindow(
     val host: String,
     /** Scrolled back: keys would go to tmux instead of the program. */
     val scrolled: Boolean = false,
+    val panes: Int = 1,
+    /** One pane fills the window and hides the others. */
+    val zoomed: Boolean = false,
 ) {
     /**
      * What a person recognises: a name somebody gave the window, else the title its program set
@@ -185,7 +188,7 @@ class Tmux(private val phoneTag: String) {
     fun parseWindows(output: String): List<TmuxWindow> = output.lines().mapNotNull { line ->
         val f = line.split('\t')
         if (f.size < 10 || !f[0].startsWith("@")) return@mapNotNull null
-        TmuxWindow(f[0], f[1].toIntOrNull() ?: 0, f[2], f[3] == "1", f[4], f[5] == "1", f[6] == "1", f[7], f[8], f[9], (f.getOrNull(10)?.toIntOrNull() ?: 0) > 0)
+        TmuxWindow(f[0], f[1].toIntOrNull() ?: 0, f[2], f[3] == "1", f[4], f[5] == "1", f[6] == "1", f[7], f[8], f[9], (f.getOrNull(10)?.toIntOrNull() ?: 0) > 0, f.getOrNull(11)?.toIntOrNull() ?: 1, f.getOrNull(12) == "1")
     }
 
     fun sessionsScript(): String = "$ENV; tmux -u list-sessions -F '$SESSION_FORMAT'"
@@ -221,6 +224,18 @@ class Tmux(private val phoneTag: String) {
         if (name.isBlank()) "$ENV; tmux set-option -w -t $windowId automatic-rename on"
         else "$ENV; tmux rename-window -t $windowId ${shellQuote(name)}"
 
+    /** tmux calls panes beside each other a horizontal split; people call the line between them vertical. */
+    fun split(windowId: String, beside: Boolean) =
+        "$ENV; tmux split-window ${if (beside) "-h" else "-v"} -c '#{pane_current_path}' -t $windowId"
+
+    /** Ends the newest pane, never the only one: ids only grow, so the highest is the last split. */
+    fun closeLastSplit(windowId: String): String =
+        "$ENV; p=\$(tmux list-panes -t $windowId -F '#{pane_id}' | tr -d % | sort -n | sed 1d | tail -n 1); " +
+            "[ -n \"\$p\" ] || { echo 'no split here'; exit 1; }; tmux kill-pane -t \"%\$p\""
+
+    fun toggleZoom(windowId: String) = "$ENV; tmux resize-pane -Z -t $windowId"
+    fun nextPane(windowId: String) = "$ENV; tmux select-pane -t $windowId.+"
+
     fun closeWindow(windowId: String) = "$ENV; tmux kill-window -t $windowId"
 
     fun renameSession(base: String, name: String) = buildString {
@@ -248,7 +263,8 @@ class Tmux(private val phoneTag: String) {
             "#{session_id}\t#{session_name}\t#{session_activity}\t#{session_group}\t#{session_attached}\t#{session_windows}\t#{@sshpal}"
         private const val WINDOW_FORMAT =
             "#{window_id}\t#{window_index}\t#{window_name}\t#{automatic-rename}\t#{pane_title}\t#{window_active}\t" +
-                "#{window_bell_flag}\t#{pane_current_command}\t#{pane_current_path}\t#{host}\t#{pane_in_mode}"
+                "#{window_bell_flag}\t#{pane_current_command}\t#{pane_current_path}\t#{host}\t#{pane_in_mode}\t" +
+                "#{window_panes}\t#{window_zoomed_flag}"
 
         /** Quoted, with a leading ~ left to the shell. */
         fun folderArg(folder: String): String = when {

@@ -158,6 +158,9 @@ class ShotTest {
         rule.onNodeWithContentDescription("More").performClick()
         settle(500)
         shot("04-menu")
+        rule.onNodeWithText("This window").performClick()
+        settle(500)
+        shot("09-window")
     }
 
     @Test fun terminalSheets() {
@@ -249,6 +252,11 @@ class ShotTest {
         listOf(ServiceState("nginx", "active", "running"), ServiceState("mariadb", "active", "running"), ServiceState("php-fpm", php, if (php == "active") "running" else "dead")),
         listOf(Proc(812, "mysql", 22.0, 4_100_000, 900000, "/usr/sbin/mariadbd"), Proc(9120, "root", 14.0, 610_000, 7200, "claude"), Proc(77, "www", 3.0, 180_000, 8000, "php-fpm: pool www")),
         listOf(Proc(9120, "root", 14.0, 610_000, 7200, "claude"), Proc(9400, "root", 0.4, 540_000, 86000, "claude")), 31,
+        cz.netbite.sshpal.monitor.Pressure(
+            4.2, if (disk > 80) 34.0 else 1.3, if (disk > 80) 18.0 else 0.2, 0, 0, 0, 1,
+            listOf(cz.netbite.sshpal.monitor.Swapped("mariadbd", if (disk > 80) 1_400_000 else 12_000), cz.netbite.sshpal.monitor.Swapped("node", 640_000)), 9, 0, if (disk > 80) 5200 else 0,
+        ),
+        cz.netbite.sshpal.monitor.Database(180_000, if (disk > 80) 1_400_000 else 12_000, "mariadb", 3, 21, 151, 1, 99.94),
     )
 
     private fun trouble(theme: String) {

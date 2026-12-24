@@ -50,10 +50,8 @@ import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -94,6 +92,8 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -340,19 +340,28 @@ fun TerminalTopBar(
                     else -> MaterialTheme.status.warn
                 },
             )
-            Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            if (session != null) {
-                Text("$session ▾", style = MonoSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        IconButton(onMonitor) {
-            BadgedBox(badge = { if (problems > 0) Badge { Text("$problems") } }) {
-                Icon(
-                    Icons.Outlined.MonitorHeart,
-                    if (problems > 0) pluralStringResource(R.plurals.monitor_problems, problems, problems) else stringResource(R.string.monitor),
-                    tint = MaterialTheme.colorScheme.primary,
+            Column(Modifier.weight(1f)) {
+                Text(name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val word = when (state) {
+                    ConnState.Connected -> stringResource(R.string.state_connected)
+                    is ConnState.Reconnecting -> stringResource(R.string.state_reconnecting)
+                    ConnState.Connecting, is ConnState.AskTrust -> stringResource(R.string.state_connecting)
+                    else -> stringResource(R.string.state_failed)
+                }
+                Text(
+                    if (session != null) stringResource(R.string.state_session, word, session) + " ▾" else word,
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+        val spoken = if (problems > 0) pluralStringResource(R.plurals.monitor_problems, problems, problems) else stringResource(R.string.monitor)
+        Row(
+            Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .combinedClickable(onClick = onMonitor).semantics(mergeDescendants = true) { contentDescription = spoken }.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(stringResource(R.string.monitor), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            if (problems > 0) Badge { Text("$problems") }
         }
         IconButton(onMenu) { Icon(Icons.Default.MoreVert, stringResource(R.string.more), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
@@ -396,6 +405,8 @@ fun WindowTabs(
                         w.label, style = MaterialTheme.typography.labelLarge, color = color,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp),
                     )
+                    // Tapping the open window shows what can be done with it.
+                    if (w.active) Text("▾", color = color)
                 }
             }
         }
@@ -503,6 +514,7 @@ fun TerminalPane(
                     if (mode != Gesture.Undecided) event.changes.forEach { it.consume() }
                     if (fingers == 0) break
                 }
+                if (mode == Gesture.Undecided && moved.getDistance() < slop && selection?.isSelectionActive != true) connection.click(column, row)
                 if (mode == Gesture.Scroll) {
                     val speed = velocity.calculateVelocity().y
                     if (abs(speed) > 400) fling = scope.launch {
