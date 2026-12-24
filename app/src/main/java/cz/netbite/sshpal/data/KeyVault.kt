@@ -5,20 +5,10 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 
-class KeyVault(context: Context) {
+/** Private keys, encrypted with a key held by the Android keystore. Nothing here may reach a log or a backup. */
+class KeyVault(private val prefs: SharedPreferences) {
 
-    private val prefs: SharedPreferences = run {
-        val masterKey = MasterKey.Builder(context.applicationContext)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        EncryptedSharedPreferences.create(
-            context.applicationContext,
-            "sshpal-keys",
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-        )
-    }
+    constructor(context: Context) : this(open(context))
 
     fun savePrivateKey(workspaceId: Long, pem: String, passphrase: String?) {
         prefs.edit()
@@ -53,4 +43,19 @@ class KeyVault(context: Context) {
     private fun keyOf(id: Long) = "key:$id"
     private fun passphraseOf(id: Long) = "pass:$id"
     private fun pubOf(id: Long) = "pub:$id"
+
+    private companion object {
+        fun open(context: Context): SharedPreferences {
+            val masterKey = MasterKey.Builder(context.applicationContext)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            return EncryptedSharedPreferences.create(
+                context.applicationContext,
+                "sshpal-keys",
+                masterKey,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+            )
+        }
+    }
 }

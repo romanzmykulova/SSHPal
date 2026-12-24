@@ -1,0 +1,479 @@
+package cz.netbite.sshpal.term
+
+import android.os.SystemClock
+import androidx.compose.ui.graphics.Color
+import cz.netbite.sshpal.data.WorkspaceEntity
+import cz.netbite.sshpal.ssh.ConnectOutcome
+import cz.netbite.sshpal.ssh.ExecResult
+import cz.netbite.sshpal.ssh.SshLink
+import cz.netbite.sshpal.ssh.TerminalChannel
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.connectbot.terminal.TerminalEmulator
+import org.connectbot.terminal.TerminalEmulatorFactory
+
+sealed interface ConnState {
+    data object Idle : ConnState
+    data object Connecting : ConnState
+
+    /** First contact: the person compares the fingerprint. */
+    data class AskTrust(val fingerprint: String) : ConnState
+    data object Connected : ConnState
+
+    /** The screen stays; [retryAt] is on the elapsed-realtime clock, null while trying. */
+    data class Reconnecting(val retryAt: Long?, val reason: String?, val offline: Boolean) : ConnState
+
+    /** The terminal ended on the server's side (detached, last window closed). */
+    data object Ended : ConnState
+    data class Failed(val why: Failure, val detail: String = "", val stored: String = "") : ConnState
+
+    val isLive: Boolean get() = this is Connecting || this is AskTrust || this is Connected || this is Reconnecting
+}
+
+enum class Failure { HostKeyChanged, HostKeyRejected, KeyRefused, BadKey, NoKey, Attach, Unreachable }
+
+/** What the connection needs from the outside; the app provides Room and the vault, tests provide plain values. */
+interface ConnectionHost {
+    suspend fun server(id: Long): WorkspaceEntity?
+    suspend fun connect(server: WorkspaceEntity, onUnknownHost: suspend (String) -> Boolean): ConnectOutcome?
+    suspend fun trustHostKey(id: Long, fingerprint: String)
+    fun isOnline(): Boolean
+    fun lastSession(id: Long): Pair<String, Long>?
+    fun rememberSession(id: Long, name: String, at: Long)
+    fun copyFromServer(text: String)
+}
+
+/**
+ * Keeps one server's terminal alive: connects, joins tmux, and after a drop comes back to the same
+ * window by itself. The emulator belongs here, so the screen outlives both the activity and the link.
+ */
+class ServerConnection(
+    val serverId: Long,
+    private val tmux: Tmux,
+    private val host: ConnectionHost,
+    private val scope: CoroutineScope,
+) {
+    private val _state = MutableStateFlow<ConnState>(ConnState.Idle)
+    val state: StateFlow<ConnState> = _state.asStateFlow()
+
+    /** Name of the joined tmux session; null in a plain shell or before the first attach. */
+    private val _session = MutableStateFlow<String?>(null)
+    val session: StateFlow<String?> = _session.asStateFlow()
+
+    /** False only after the server turned out to have no tmux. */
+    private val _hasTmux = MutableStateFlow(true)
+    val hasTmux: StateFlow<Boolean> = _hasTmux.asStateFlow()
+
+    private val _windows = MutableStateFlow<List<TmuxWindow>>(emptyList())
+    val windows: StateFlow<List<TmuxWindow>> = _windows.asStateFlow()
+
+    private val _scrolled = MutableStateFlow(false)
+
+    /** The pane shows its history instead of the present. */
+    val scrolled: StateFlow<Boolean> = _scrolled.asStateFlow()
+    private var wheelSettled: Job? = null
+
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+
+    /** Errors of actions, in the server's words. */
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    private val _bells = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val bells: SharedFlow<Unit> = _bells.asSharedFlow()
+
+    val emulator: TerminalEmulator = TerminalEmulatorFactory.create(
+        initialRows = 30,
+        initialCols = 48,
+        defaultForeground = TERMINAL_FOREGROUND,
+        defaultBackground = TERMINAL_BACKGROUND,
+        onKeyboardInput = ::send,
+        onBell = { _bells.tryEmit(Unit) },
+        onResize = { size -> commands.trySend { it.resize(size.columns, size.rows) } },
+        onClipboardCopy = host::copyFromServer,
+        autoDetectUrls = true,
+    ).also { it.applyColorScheme(TERMINAL_PALETTE, TERMINAL_FOREGROUND.toArgbInt(), TERMINAL_BACKGROUND.toArgbInt()) }
+
+    /** Input and resizes in order; what is typed without a connection is dropped, never replayed later. */
+    private val commands = Channel<(TerminalChannel) -> Unit>(Channel.UNLIMITED)
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+    private var trust: CompletableDeferred<Boolean>? = null
+    private var job: Job? = null
+
+    @Volatile private var link: SshLink? = null
+    @Volatile private var terminal: TerminalChannel? = null
+    @Volatile private var wanted: String? = null
+    private var windowId: String? = null
+    private var switching = false
+    private var clockOffset = 0L
+    @Volatile private var heardAt = 0L
+    @Volatile private var checkedAt = 0L
+
+    fun connect(session: String? = null) {
+        if (job?.isActive == true) {
+            if (session != null) switchSession(session) else checkNow()
+            return
+        }
+        wanted = session
+        windowId = null
+        _session.value = null
+        job = scope.launch { run() }
+    }
+
+    fun disconnect() {
+        remember()
+        job?.cancel()
+        job = null
+        drop(polite = true)
+        _state.value = ConnState.Idle
+    }
+
+    /** Releases the native terminal; the object is unusable afterwards. */
+    fun close() {
+        disconnect()
+        emulator.close()
+    }
+
+    fun answerTrust(trusted: Boolean) {
+        trust?.complete(trusted)
+    }
+
+    /** Called when the network changed or the screen came back: tries at once, or proves the link is alive. */
+    fun checkNow() {
+        wake.trySend(Unit)
+        val current = link ?: return
+        if (_state.value != ConnState.Connected) return
+        checkedAt = SystemClock.elapsedRealtime()
+        scope.launch {
+            // On its own: on a dead line it blocks until the abort below, and must not hold up the verdict.
+            val probe = scope.async { runCatching { current.exec(":", PROBE_TIMEOUT).exit == 0 }.getOrDefault(false) }
+            val alive = withTimeoutOrNull(PROBE_TIMEOUT) { probe.await() }
+            if (alive != true && link === current) current.abort()
+        }
+    }
+
+    fun send(bytes: ByteArray) {
+        if (_scrolled.value) backToLive()
+        commands.trySend { it.write(bytes) }
+        // Typing after a quiet while is the moment a dead line would be noticed: ask before the person does.
+        val now = SystemClock.elapsedRealtime()
+        if (now - heardAt > QUIET && now - checkedAt > QUIET) checkNow()
+    }
+
+    /** tmux takes the wheel as an xterm mouse report and scrolls the pane under it. */
+    fun wheel(up: Boolean, column: Int, row: Int, times: Int) {
+        if (_session.value == null) return
+        if (up) _scrolled.value = true
+        val report = "\u001b[<${if (up) 64 else 65};$column;${row}M".repeat(times).toByteArray()
+        commands.trySend { it.write(report) }
+        wheelSettled?.cancel()
+        wheelSettled = scope.launch {
+            delay(250)
+            refreshWindows()
+        }
+    }
+
+    /** Queued with the input, so what is typed next reaches the program and not tmux. */
+    fun backToLive() {
+        val base = _session.value ?: return
+        _scrolled.value = false
+        commands.trySend { runBlocking { exec(tmux.backToLive(base), PROBE_TIMEOUT) } }
+    }
+
+    fun paste(text: String) = emulator.pasteText(text)
+
+    suspend fun exec(script: String, timeoutMs: Long = 15_000): ExecResult? {
+        val current = link ?: return null
+        return runCatching { current.exec(script, timeoutMs) }.getOrElse {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            null
+        }
+    }
+
+    // --- tmux -----------------------------------------------------------------------------------
+
+    /** True when the server listed them. */
+    suspend fun refreshWindows(): Boolean {
+        val base = _session.value ?: return false
+        val result = exec(tmux.windowsScript(base)) ?: return false
+        val list = if (result.exit == 0) tmux.parseWindows(result.output) else emptyList()
+        if (list.isEmpty() || base != _session.value) return false
+        _windows.value = list
+        val active = list.firstOrNull { it.active } ?: return true
+        windowId = active.id
+        _scrolled.value = active.scrolled
+        return true
+    }
+
+    fun selectWindow(window: TmuxWindow) {
+        val base = _session.value ?: return
+        windowId = window.id
+        _windows.value = _windows.value.map { it.copy(active = it.id == window.id, bell = it.bell && it.id != window.id) }
+        // In the input queue: what is typed right after the tap belongs to the new window.
+        commands.trySend { runBlocking { exec(tmux.selectWindow(base, window.id), PROBE_TIMEOUT) } }
+    }
+
+    fun newWindow(folder: String, text: String? = null, run: Boolean = false, name: String? = null) {
+        val base = _session.value
+        if (base == null) {
+            if (text != null) send((Tmux.singleLine(text) + if (run) "\r" else "").toByteArray())
+            return
+        }
+        act(tmux.newWindow(base, folder, text, run, name))
+    }
+
+    fun renameWindow(window: TmuxWindow, name: String) = act(tmux.renameWindow(window.id, name))
+    fun closeWindow(window: TmuxWindow) = act(tmux.closeWindow(window.id))
+
+    suspend fun sessions(): Pair<List<TmuxSession>, List<TmuxSession>> {
+        val result = exec(tmux.probeScript()) ?: return emptyList<TmuxSession>() to emptyList()
+        val state = tmux.parseProbe(result.output)
+        return tmux.ownSessions(state) to state.sessions
+    }
+
+    /** Joins another session over the same connection; a missing one is created. */
+    fun switchSession(name: String) {
+        if (name == _session.value && _state.value == ConnState.Connected) return
+        remember()
+        wanted = name
+        windowId = null
+        switching = true
+        val current = terminal
+        if (current != null) scope.launch(Dispatchers.IO) { current.close() } else wake.trySend(Unit)
+    }
+
+    fun renameSession(from: String, to: String) {
+        scope.launch {
+            val result = exec(tmux.renameSession(from, to))
+            if (result?.exit == 0) {
+                if (_session.value == from) {
+                    _session.value = to
+                    wanted = to
+                    remember()
+                }
+            } else {
+                result?.output?.lines()?.lastOrNull()?.let(_messages::tryEmit)
+            }
+        }
+    }
+
+    fun endSession(session: TmuxSession, all: List<TmuxSession>) = act(tmux.endSession(session, all))
+
+    suspend fun history(): String? {
+        val base = _session.value ?: return null
+        return exec(tmux.history(base))?.takeIf { it.exit == 0 }?.output
+    }
+
+    private fun act(script: String) {
+        scope.launch {
+            val result = exec(script)
+            if (result != null && result.exit != 0) result.output.lines().lastOrNull { it.isNotBlank() }?.let(_messages::tryEmit)
+            refreshWindows()
+        }
+    }
+
+    /** Where the phone was last, by the server's clock. */
+    fun remember() {
+        val base = _session.value ?: return
+        if (link == null) return
+        host.rememberSession(serverId, base, System.currentTimeMillis() / 1000 + clockOffset)
+    }
+
+    // --- the loop -------------------------------------------------------------------------------
+
+    private suspend fun run() {
+        _state.value = ConnState.Connecting
+        var everConnected = false
+        var failures = 0
+        while (true) {
+            val server = host.server(serverId) ?: return fail(Failure.Unreachable)
+            val outcome = host.connect(server, ::askTrust) ?: return fail(Failure.NoKey)
+            var reason: String? = null
+            when (outcome) {
+                is ConnectOutcome.Success -> {
+                    link = outcome.link
+                    outcome.acceptedFingerprint?.let { host.trustHostKey(serverId, it) }
+                    val started = SystemClock.elapsedRealtime()
+                    val end = try {
+                        serve(outcome.link, server) { everConnected = true }
+                    } finally {
+                        drop(polite = false)
+                    }
+                    when (end) {
+                        End.Finished -> {
+                            _windows.value = emptyList()
+                            _state.value = ConnState.Ended
+                            return
+                        }
+                        End.AttachFailed -> return
+                        End.Lost -> if (SystemClock.elapsedRealtime() - started > STABLE_AFTER) failures = 0
+                    }
+                }
+                is ConnectOutcome.HostKeyMismatch ->
+                    return fail(Failure.HostKeyChanged, outcome.newFingerprint, outcome.storedFingerprint)
+                ConnectOutcome.HostKeyRejected -> return fail(Failure.HostKeyRejected)
+                ConnectOutcome.KeyRefused -> return fail(Failure.KeyRefused)
+                is ConnectOutcome.BadKey -> return fail(Failure.BadKey, outcome.message)
+                is ConnectOutcome.Failure -> {
+                    // On the very first try a wrong address should say so instead of trying for ever.
+                    if (!everConnected && host.isOnline()) return fail(Failure.Unreachable, outcome.message)
+                    reason = outcome.message
+                }
+            }
+            val pause = BACKOFF[failures.coerceAtMost(BACKOFF.lastIndex)]
+            failures++
+            val offline = !host.isOnline()
+            _state.value = ConnState.Reconnecting(SystemClock.elapsedRealtime() + pause, reason, offline)
+            while (wake.tryReceive().isSuccess) Unit
+            if (withTimeoutOrNull(pause) { wake.receive() } != null) failures = 0
+            _state.value = ConnState.Reconnecting(null, reason, !host.isOnline())
+        }
+    }
+
+    private enum class End { Finished, Lost, AttachFailed }
+
+    /** Runs terminals over [current] until the link or the last terminal ends. */
+    private suspend fun serve(current: SshLink, server: WorkspaceEntity, onConnected: () -> Unit): End {
+        while (true) {
+            switching = false
+            val probe = try {
+                current.exec(tmux.probeScript())
+            } catch (_: java.io.IOException) {
+                return End.Lost
+            }
+            if (probe.timedOut) return End.Lost
+            val state = tmux.parseProbe(probe.output)
+            if (state.now > 0) clockOffset = state.now - System.currentTimeMillis() / 1000
+            val plan = tmux.plan(
+                state,
+                wanted,
+                // After a drop the same session wins over a more recently used one.
+                _session.value?.let { it to Long.MAX_VALUE } ?: host.lastSession(serverId),
+                windowId,
+                server.defaultCwd,
+            )
+            val channel = try {
+                if (plan.prepare.isNotBlank()) {
+                    val prepared = current.exec(plan.prepare)
+                    if (prepared.exit == 1) {
+                        fail(Failure.Attach, prepared.output)
+                        return End.AttachFailed
+                    }
+                }
+                val size = emulator.dimensions
+                current.openTerminal(plan.command, size.columns, size.rows).also {
+                    val now = emulator.dimensions
+                    if (now.columns != size.columns || now.rows != size.rows) it.resize(now.columns, now.rows)
+                }
+            } catch (_: java.io.IOException) {
+                return End.Lost
+            }
+            _hasTmux.value = plan is AttachPlan.Tmux
+            _session.value = (plan as? AttachPlan.Tmux)?.session
+            wanted = null
+            terminal = channel
+            while (commands.tryReceive().isSuccess) Unit
+            onConnected()
+            _state.value = ConnState.Connected
+            remember()
+            val lost = pump(current, channel)
+            terminal = null
+            if (!switching) remember()
+            if (switching) continue
+            return if (lost) End.Lost else End.Finished
+        }
+    }
+
+    /** Copies both directions until the terminal ends; true when the connection went away under it. */
+    private suspend fun pump(current: SshLink, channel: TerminalChannel): Boolean = coroutineScope {
+        val writer = launch(Dispatchers.IO) {
+            for (command in commands) runCatching { command(channel) }
+        }
+        val refresher = launch {
+            // tmux needs a moment to make the phone's session.
+            repeat(20) {
+                if (refreshWindows()) return@launch
+                delay(100)
+            }
+        }
+        val failed = withContext(Dispatchers.IO) {
+            val closer = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                try {
+                    kotlinx.coroutines.awaitCancellation()
+                } finally {
+                    // Unblocks the read below when the whole connection is cancelled.
+                    kotlin.concurrent.thread(isDaemon = true) { channel.close() }
+                }
+            }
+            val buffer = ByteArray(32 * 1024)
+            val error = runCatching {
+                while (true) {
+                    val n = channel.read(buffer)
+                    if (n < 0) break
+                    heardAt = SystemClock.elapsedRealtime()
+                    if (n > 0) emulator.writeInput(buffer, 0, n)
+                }
+            }.isFailure
+            channel.awaitExit()
+            closer.cancel()
+            error || !current.isOpen || channel.exitStatus == null
+        }
+        writer.cancel()
+        refresher.cancel()
+        failed
+    }
+
+    private suspend fun askTrust(fingerprint: String): Boolean {
+        val answer = CompletableDeferred<Boolean>()
+        trust = answer
+        _state.value = ConnState.AskTrust(fingerprint)
+        return try {
+            answer.await().also { if (it) _state.value = ConnState.Connecting }
+        } finally {
+            trust = null
+        }
+    }
+
+    private fun fail(why: Failure, detail: String = "", stored: String = "") {
+        _state.value = ConnState.Failed(why, detail, stored)
+    }
+
+    private fun drop(polite: Boolean) {
+        val old = link
+        link = null
+        terminal = null
+        if (polite) old?.close() else old?.abort()
+    }
+
+    companion object {
+        private const val PROBE_TIMEOUT = 4_000L
+        private const val QUIET = 5_000L
+        private const val STABLE_AFTER = 10_000L
+        private val BACKOFF = longArrayOf(300, 1_000, 2_000, 4_000, 8_000, 15_000, 30_000, 60_000)
+
+        val TERMINAL_BACKGROUND = Color(0xFF0B0E13)
+        val TERMINAL_FOREGROUND = Color(0xFFD7DDE5)
+        private val TERMINAL_PALETTE = longArrayOf(
+            0xFF1B212B, 0xFFE5686B, 0xFF6CC38F, 0xFFD9A94E, 0xFF6BA3E8, 0xFFB58BE0, 0xFF5FBFC4, 0xFFC3CBD6,
+            0xFF6B7686, 0xFFFF8A8C, 0xFF8CDDAB, 0xFFF0C674, 0xFF8FBEF7, 0xFFCFA9F5, 0xFF82D9DD, 0xFFF3F6FA,
+        ).map { it.toInt() }.toIntArray()
+
+        private fun Color.toArgbInt(): Int =
+            (0xFF shl 24) or ((red * 255 + .5f).toInt() shl 16) or ((green * 255 + .5f).toInt() shl 8) or (blue * 255 + .5f).toInt()
+    }
+}

@@ -1,0 +1,387 @@
+#!/usr/bin/env python3
+"""Drives the real app on an emulator against a throwaway sshd on the same machine.
+
+usage: emulator_test.py <old.apk> <new.apk> <rotated.apk> <lab folder> <output folder>
+
+The old app makes the server, the key and the trust; everything after the update has to live with them.
+"""
+import getpass, os, re, subprocess, sys, time, traceback
+import xml.etree.ElementTree as ET
+
+OLD, NEW, ROTATED, LAB, OUT = sys.argv[1:6]
+PKG, PORT = "cz.netbite.sshpal", "2299"
+os.makedirs(OUT, exist_ok=True)
+results = []
+
+
+def adb(*args, check=False, binary=False):
+    r = subprocess.run(["adb", *args], capture_output=True, timeout=120)
+    if check and r.returncode:
+        raise RuntimeError(f"adb {args[:3]}: {r.stdout.decode(errors='replace')}{r.stderr.decode(errors='replace')}")
+    return r.stdout if binary else (r.stdout + r.stderr).decode(errors="replace")
+
+
+def shell(cmd):
+    return adb("shell", cmd)
+
+
+def shot(name):
+    with open(f"{OUT}/{name}.png", "wb") as f:
+        f.write(adb("exec-out", "screencap", "-p", binary=True))
+
+
+def nodes():
+    for _ in range(4):
+        shell("uiautomator dump /sdcard/ui.xml >/dev/null 2>&1")
+        xml = adb("exec-out", "cat", "/sdcard/ui.xml", binary=True).decode(errors="replace")
+        if "<hierarchy" in xml:
+            return list(ET.fromstring(xml[xml.index("<?xml"):]).iter("node"))
+        time.sleep(0.5)
+    return []
+
+
+def matches(n, text=None, desc=None, tag=None, contains=None):
+    a = n.attrib
+    if text is not None and a.get("text") != text: return False
+    if desc is not None and a.get("content-desc") != desc: return False
+    if tag is not None and a.get("resource-id", "").split("/")[-1] != tag: return False
+    if contains is not None and contains not in a.get("text", "") and contains not in a.get("content-desc", ""): return False
+    return True
+
+
+def find(seconds=20, **how):
+    end = time.time() + seconds
+    while True:
+        for n in nodes():
+            if matches(n, **how): return n
+        if time.time() > end: raise AssertionError(f"not on screen: {how}")
+        time.sleep(0.4)
+
+
+def there(**how):
+    return any(matches(n, **how) for n in nodes())
+
+
+def middle(n):
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.attrib["bounds"]))
+    return (x1 + x2) // 2, (y1 + y2) // 2
+
+
+def tap(seconds=20, **how):
+    x, y = middle(find(seconds, **how))
+    shell(f"input tap {x} {y}")
+    time.sleep(0.6)
+
+
+def type_text(text):
+    shell("input text " + "'" + text.replace(" ", "%s").replace("'", "'\\''") + "'")
+
+
+def env():
+    return dict(os.environ, TMUX_TMPDIR=f"{LAB}/tmux", HOME=f"{LAB}/home", SHELL="/bin/bash", LANG="C.UTF-8")
+
+
+def tmux(*args):
+    r = subprocess.run(["tmux", "-u", *args], capture_output=True, text=True, env=env(), cwd=f"{LAB}/home")
+    return r.stdout.strip()
+
+
+def lab(action):
+    subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)), "lab-sshd.sh"), action, LAB, PORT], check=True)
+
+
+def until(what, condition, seconds=25):
+    end = time.time() + seconds
+    while time.time() < end:
+        if condition(): return
+        time.sleep(0.3)
+    raise AssertionError(f"not in time: {what}")
+
+
+def phone():
+    return next((s for s in tmux("list-sessions", "-F", "#{session_name}").splitlines() if "-phone-" in s), "")
+
+
+def pane():
+    return tmux("capture-pane", "-p", "-J", "-t", f"={phone()}:")
+
+
+def step(name):
+    def wrap(f):
+        try:
+            f()
+            results.append(("ok", name, ""))
+        except Exception as e:
+            shot(f"FAILED-{len(results):02d}")
+            results.append(("FAIL", name, f"{e}\n{traceback.format_exc()[-700:]}"))
+        print(*results[-1], flush=True)
+    return wrap
+
+
+def launch():
+    shell(f"am start -W -n {PKG}/.MainActivity")
+    time.sleep(1.5)
+
+
+@step("old app: make a server, a key and trust")
+def _():
+    adb("install", "-r", OLD, check=True)
+    launch()
+    tap(text="Add")
+    fields = {"Name": "Studio box", "Host": "10.0.2.2", "Port": PORT, "Username": getpass.getuser(), "Default cwd": "/tmp"}
+    for label, value in fields.items():
+        for _ in range(4):
+            if there(text=label): break
+            shell("input swipe 500 1500 500 1100 300"); time.sleep(0.5)
+        tap(text=label)
+        shell("input keyevent 123 " + "67 " * 6)
+        type_text(value)
+        shell("input keyevent 4"); time.sleep(0.6)
+    for _ in range(4):
+        if there(text="Generate Ed25519"): break
+        shell("input swipe 500 1500 500 900 300"); time.sleep(0.5)
+    tap(text="Generate Ed25519")
+    line = None
+    for _ in range(8):
+        line = next((n.attrib["text"] for n in nodes() if n.attrib.get("text", "").startswith("ssh-ed25519 ")), None)
+        if line and there(text="Save"): break
+        shell("input swipe 500 1500 500 900 300"); time.sleep(0.5)
+    assert line, "the old app showed no public key"
+    open(f"{LAB}/authorized", "a").write(line + "\n")
+    tap(text="Save")
+    tap(text="Studio box")
+    tap(text="Trust")
+    find(contains="Connected: ")
+    shot("old-app")
+
+
+@step("update keeps the server, the key and the trust")
+def _():
+    tmux("new-session", "-d", "-s", "work", "-x", "170", "-y", "48")
+    tmux("new-window", "-d", "-t", "=work:", "-n", "notes")
+    adb("install", "-r", NEW, check=True)
+    shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
+    launch()
+    find(text="Studio box")
+    shot("servers")
+    tap(text="Studio box")
+    until("joined tmux without any question", lambda: phone().startswith("work-phone-"))
+    assert not there(contains="Is this your server"), "asked for trust again"
+    time.sleep(1.5)
+    shot("terminal")
+
+
+@step("typing, Ctrl and the special keys reach the shell")
+def _():
+    tap(tag="terminal")
+    until("keyboard", lambda: "mInputShown=true" in shell("dumpsys input_method"))
+    type_text("echo hello-$((40+2))")
+    shell("input keyevent 66")
+    until("typed", lambda: "\nhello-42" in pane())
+    shot("keyboard")
+    type_text("sleep 100")
+    shell("input keyevent 66")
+    tap(desc="ctrl")
+    type_text("c")
+    until("Ctrl+C", lambda: "^C" in pane())
+    type_text("cat -v")
+    tap(desc="Enter")
+    for d in ("Escape", "Shift Tab", "Up"): tap(desc=d)
+    tap(desc="Enter")
+    until("keys", lambda: re.search(r"\^\[\^\[\[Z\^\[[\[O]A", pane()))
+    tap(desc="Control C")
+    tap(desc="Hide keyboard")
+
+
+@step("a message with autocorrection's field is sent whole")
+def _():
+    tap(desc="Write a message")
+    tap(tag="composer")
+    type_text("echo from the message field")
+    shot("composer")
+    tap(desc="Send")
+    until("sent", lambda: "\nfrom the message field" in pane())
+    tap(desc="Write a message")
+
+
+@step("windows switch by touch and the computer stays")
+def _():
+    tap(tag="window:1")
+    until("moved", lambda: tmux("display-message", "-p", "-t", f"={phone()}:", "#{window_index}") == "1")
+    assert tmux("display-message", "-p", "-t", "=work:", "#{window_index}") == "0"
+    tap(tag="window:0")
+    until("back", lambda: tmux("display-message", "-p", "-t", f"={phone()}:", "#{window_index}") == "0")
+
+
+@step("a drag scrolls tmux back and the button returns")
+def _():
+    tap(tag="terminal"); type_text("seq 1 400"); shell("input keyevent 66"); time.sleep(1)
+    tap(desc="Hide keyboard")
+    x, y = middle(find(tag="terminal"))
+    shell(f"input swipe {x} {y - 300} {x} {y + 500} 250")
+    until("in history", lambda: tmux("display-message", "-p", "-t", f"={phone()}:", "#{pane_in_mode}") == "1")
+    time.sleep(1.2)
+    shot("scrolled")
+    tap(tag="live")
+    until("live", lambda: tmux("display-message", "-p", "-t", f"={phone()}:", "#{pane_in_mode}") == "0")
+
+
+@step("text is selected and copied by touch")
+def _():
+    tap(tag="terminal"); type_text("clear; echo copyme-please"); shell("input keyevent 66"); time.sleep(1)
+    tap(desc="Hide keyboard"); time.sleep(0.8)
+    n = find(tag="terminal")
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.attrib["bounds"]))
+    rows = int(tmux("display-message", "-p", "-t", f"={phone()}:", "#{window_height}"))
+    y = y1 + int((y2 - y1) / rows * 0.5)
+    shell(f"input swipe {x1 + 60} {y} {x1 + 60} {y} 900"); time.sleep(0.8)
+    shot("selection")
+    tap(text="Copy"); time.sleep(0.5)
+    tap(tag="terminal"); time.sleep(0.8)
+    before = pane().strip()
+    tap(desc="Paste")
+    until("pasted", lambda: len(pane().strip()) > len(before))
+    shell("input keyevent 66")
+    tap(desc="Control C"); tap(desc="Hide keyboard")
+
+
+@step("the size follows rotation")
+def _():
+    size = lambda: tmux("display-message", "-p", "-t", f"={phone()}:", "#{client_width}x#{client_height}")
+    portrait = size()
+    shell("settings put system accelerometer_rotation 0; settings put system user_rotation 1")
+    until("wider", lambda: size() != portrait and int(size().split("x")[0]) > int(portrait.split("x")[0]))
+    time.sleep(1)
+    shot("landscape")
+    shell("settings put system user_rotation 0")
+    until("back", lambda: size() == portrait)
+
+
+@step("a drop is survived and the same session returns")
+def _():
+    tap(tag="terminal"); type_text("echo before-drop"); shell("input keyevent 66")
+    tap(desc="Hide keyboard")
+    lab("down")
+    find(contains="onnect", tag=None); time.sleep(3)
+    shot("reconnecting")
+    lab("start")
+    until("back by itself", lambda: phone() != "" and tmux("display-message", "-p", "-t", f"={phone()}:", "#{session_attached}") == "1", 70)
+    assert "before-drop" in pane()
+
+
+@step("flight mode and back")
+def _():
+    shell("cmd connectivity airplane-mode enable")
+    find(30, contains="No network")
+    shot("no-network")
+    shell("cmd connectivity airplane-mode disable")
+    until("back", lambda: not there(contains="No network"), 60)
+    until("works", lambda: tmux("display-message", "-p", "-t", f"={phone()}:", "#{session_attached}") == "1", 40)
+
+
+@step("screen off, another app and Doze do not end it")
+def _():
+    shell("input keyevent 3; input keyevent 26"); time.sleep(2)
+    shell("dumpsys battery unplug; dumpsys deviceidle force-idle"); time.sleep(75)
+    alive = shell(f"pidof {PKG}").strip()
+    shell("dumpsys deviceidle unforce; dumpsys battery reset; input keyevent 224; wm dismiss-keyguard"); time.sleep(1)
+    assert alive, "the process was gone"
+    assert "ConnectionService" in shell("dumpsys activity services " + PKG)
+    launch()
+    tap(tag="terminal"); type_text("echo after-doze"); shell("input keyevent 66")
+    until("still works", lambda: "\nafter-doze" in pane(), 30)
+    tap(desc="Hide keyboard")
+
+
+@step("the monitor reads the machine")
+def _():
+    nodes_ = [n for n in nodes() if n.attrib.get("content-desc", "").startswith("Monitor")]
+    x, y = middle(nodes_[0]); shell(f"input tap {x} {y}")
+    find(text="Memory"); time.sleep(6)
+    shot("monitor")
+
+
+@step("a check from a template and one of one's own")
+def _():
+    tap(tag="add-check")
+    tap(text="Linux server")
+    tap(tag="add")
+    find(tag="check:Linux", seconds=30); time.sleep(4)
+    tap(tag="add-check")
+    for _ in range(5):
+        if there(text="Your own check"): break
+        shell("input swipe 500 1500 500 700 300"); time.sleep(0.4)
+    tap(text="Your own check")
+    tap(tag="check-name"); type_text("Answer"); shell("input keyevent 4"); time.sleep(0.5)
+    tap(tag="check-command"); type_text("echo sad; exit 3"); shell("input keyevent 4"); time.sleep(0.5)
+    for _ in range(6):
+        if there(tag="try"): break
+        shell("input swipe 500 1500 500 800 300"); time.sleep(0.4)
+    tap(tag="try"); find(contains="Answer: sad")
+    shot("own-check")
+    tap(tag="save")
+    for _ in range(6):
+        if there(text="Answer"): break
+        shell("input swipe 500 900 500 1700 300"); time.sleep(0.6)
+    find(text="Answer")
+    shot("monitor-problem")
+
+
+@step("a monitor's action is typed and not run")
+def _():
+    subprocess.run(["sudo", "systemd-run", "--unit=sshpal-demo", "false"], capture_output=True); time.sleep(7)
+    for _ in range(8):
+        if there(contains="sshpal-demo"): break
+        shell("input swipe 500 900 500 1700 300"); time.sleep(0.6)
+    tap(text="sshpal-demo.service")
+    tap(text="Restart")
+    until("typed", lambda: "systemctl restart sshpal-demo" in pane())
+    time.sleep(1)
+    shot("typed-not-run")
+    assert pane().strip().endswith("systemctl restart sshpal-demo.service"), "something ran"
+
+
+@step("with a PIN the app locks")
+def _():
+    shell("locksettings set-pin 1234"); shell(f"am force-stop {PKG}")
+    launch(); time.sleep(2)
+    assert not there(tag="terminal"), "the terminal is visible before unlocking"
+    shot("locked")
+    type_text("1234"); shell("input keyevent 66"); time.sleep(2)
+    find(30, tag="terminal")
+    shell("locksettings clear --old 1234")
+
+
+@step("leaving ends only the phone's own session")
+def _():
+    until("joined again", lambda: phone() != "")
+    tap(desc="More")
+    for _ in range(4):
+        if there(text="Disconnect"): break
+        shell("input swipe 500 1600 500 1000 300"); time.sleep(0.4)
+    tap(text="Disconnect")
+    until("gone", lambda: phone() == "")
+    assert tmux("list-sessions", "-F", "#{session_name}") == "work"
+    assert int(tmux("display-message", "-p", "-t", "=work:", "#{session_windows}")) >= 2
+
+
+@step("an update to the private signing key keeps the data and shuts out the public key")
+def _():
+    adb("install", "-r", ROTATED, check=True)
+    launch(); find(text="Studio box")
+    refused = adb("install", "-r", NEW)
+    assert "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in refused or "signatures do not match" in refused, refused
+
+
+log = adb("logcat", "-d")
+crash = [l for l in log.splitlines() if "FATAL EXCEPTION" in l or ("AndroidRuntime" in l and PKG in l)]
+# Fingerprints only: neither key material nor what was typed may be in the log.
+leaks = [l[:80] for l in log.splitlines() if "PRIVATE KEY" in l or "before-drop" in l]
+results.append(("ok" if not crash else "FAIL", "no crash", "\n".join(crash[:5])))
+results.append(("ok" if not leaks else "FAIL", "nothing secret in the log", "\n".join(leaks[:5])))
+with open(f"{OUT}/result.txt", "w") as f:
+    for r in results: f.write(" | ".join(x.replace("\n", "\n      ") for x in r) + "\n")
+    if crash:
+        i = log.index("FATAL EXCEPTION"); f.write(log[i:i + 4000])
+print(open(f"{OUT}/result.txt").read())
+sys.exit(any(r[0] == "FAIL" for r in results))

@@ -1,12 +1,20 @@
 package cz.netbite.sshpal
 
 import android.app.Application
+import android.content.Context
 import android.util.Log
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import cz.netbite.sshpal.data.AppDatabase
 import cz.netbite.sshpal.data.KeyVault
 import cz.netbite.sshpal.data.WorkspaceRepository
-import cz.netbite.sshpal.ssh.SessionRegistry
+import cz.netbite.sshpal.monitor.Monitors
 import cz.netbite.sshpal.ssh.SshConnector
+import cz.netbite.sshpal.term.Connections
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import net.i2p.crypto.eddsa.EdDSASecurityProvider
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 import java.io.File
@@ -15,25 +23,34 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class SshPalApp : Application() {
+open class SshPalApp : Application() {
 
-    lateinit var repository: WorkspaceRepository
-        private set
+    /** Tests run without an Android keystore and bring their own. */
+    protected open fun openVault(): KeyVault = KeyVault(this)
 
-    lateinit var sshConnector: SshConnector
-        private set
 
-    lateinit var sessions: SessionRegistry
-        private set
+    /** Work that outlives every screen: connections and their terminals. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    val repository by lazy { WorkspaceRepository(AppDatabase.get(this).workspaceDao()) { openVault() } }
+    val settings by lazy { Settings(this) }
+    val connections by lazy { Connections(this, repository, SshConnector(), settings, scope) }
+    val monitors by lazy { Monitors(repository, connections) }
+    val lock by lazy { AppLock(settings) }
+
+    /** Set when a command was typed into a window without running it; the terminal then says so. */
+    val typedNotice = MutableStateFlow(false)
+
+    fun showKeyboard(context: Context, show: Boolean) {
+        val window = (context as? android.app.Activity)?.window ?: return
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (show) controller.show(WindowInsetsCompat.Type.ime()) else controller.hide(WindowInsetsCompat.Type.ime())
+    }
 
     override fun onCreate() {
         super.onCreate()
         installCrashLogger()
         registerSecurityProviders()
-        val db = AppDatabase.get(this)
-        repository = WorkspaceRepository(db.workspaceDao(), db.claudeSessionDao(), KeyVault(this))
-        sshConnector = SshConnector()
-        sessions = SessionRegistry()
     }
 
     /**

@@ -1,58 +1,66 @@
 package cz.netbite.sshpal
 
+import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.viewModels
-import cz.netbite.sshpal.ui.MainScaffold
-import cz.netbite.sshpal.ui.claude.ClaudeViewModel
-import cz.netbite.sshpal.ui.files.FilesViewModel
-import cz.netbite.sshpal.ui.git.GitViewModel
-import cz.netbite.sshpal.ui.search.SearchViewModel
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import cz.netbite.sshpal.ui.AppRoot
+import cz.netbite.sshpal.ui.LockScreen
+import cz.netbite.sshpal.ui.Navigator
+import cz.netbite.sshpal.ui.Route
 import cz.netbite.sshpal.ui.theme.SshPalTheme
-import cz.netbite.sshpal.ui.workspaces.WorkspacesViewModel
+import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
-    private val workspacesViewModel: WorkspacesViewModel by viewModels {
-        val app = application as SshPalApp
-        WorkspacesViewModel.Factory(app.repository, app.sshConnector, app.sessions)
-    }
-
-    private val filesViewModel: FilesViewModel by viewModels {
-        val app = application as SshPalApp
-        FilesViewModel.Factory(app.repository, app.sessions)
-    }
-
-    private val searchViewModel: SearchViewModel by viewModels {
-        val app = application as SshPalApp
-        SearchViewModel.Factory(app.repository, app.sessions)
-    }
-
-    private val gitViewModel: GitViewModel by viewModels {
-        val app = application as SshPalApp
-        GitViewModel.Factory(app.repository, app.sessions)
-    }
-
-    private val claudeViewModel: ClaudeViewModel by viewModels {
-        val app = application as SshPalApp
-        ClaudeViewModel.Factory(app.repository, app.sessions)
-    }
+    private val app get() = application as SshPalApp
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent {
-            SshPalTheme {
-                MainScaffold(
-                    workspacesViewModel = workspacesViewModel,
-                    filesViewModel = filesViewModel,
-                    searchViewModel = searchViewModel,
-                    gitViewModel = gitViewModel,
-                    claudeViewModel = claudeViewModel,
-                )
+        // The app switcher must not show a terminal; screenshots made on purpose stay possible.
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
+        lifecycleScope.launch {
+            app.settings.state.collect {
+                val secure = WindowManager.LayoutParams.FLAG_SECURE
+                if (it.blockScreenshots) window.addFlags(secure) else window.clearFlags(secure)
             }
         }
+        if (nav.stack.size == 1) app.settings.openServer?.let { id ->
+            lifecycleScope.launch { if (app.repository.byId(id) != null) nav.show(Route.Terminal(id)) }
+        }
+        setContent {
+            SshPalTheme {
+                val locked by app.lock.locked.collectAsStateWithLifecycle()
+                if (locked) {
+                    LaunchedEffect(Unit) { unlock() }
+                    LockScreen(::unlock)
+                } else AppRoot(app, nav)
+            }
+        }
+    }
+
+    private fun unlock() = app.lock.unlock(this, getString(R.string.unlock_title))
+
+    override fun onStart() {
+        super.onStart()
+        app.lock.onReturn()
+        app.connections.checkAll()
+    }
+
+    override fun onStop() {
+        app.lock.onLeave()
+        super.onStop()
+    }
+
+    private companion object {
+        /** Survives a recreated activity; a new process starts at the list or the server that was open. */
+        val nav = Navigator()
     }
 }

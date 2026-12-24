@@ -1,0 +1,266 @@
+package cz.netbite.sshpal.term
+
+fun shellQuote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
+
+data class TmuxSession(
+    val id: String,
+    val name: String,
+    val activity: Long,
+    val group: String,
+    val attached: Int,
+    val windows: Int,
+    /** Non-empty for a session made by this app: the name of the session it joined. */
+    val joined: String,
+) {
+    val isPhone: Boolean get() = joined.isNotEmpty()
+}
+
+data class TmuxWindow(
+    val id: String,
+    val index: Int,
+    val name: String,
+    val autoNamed: Boolean,
+    val title: String,
+    val active: Boolean,
+    val bell: Boolean,
+    val command: String,
+    val path: String,
+    val host: String,
+    /** Scrolled back: keys would go to tmux instead of the program. */
+    val scrolled: Boolean = false,
+) {
+    /**
+     * What a person recognises: a name somebody gave the window, else the title its program set
+     * (Claude Code writes its task there), else the program.
+     */
+    val label: String
+        get() = when {
+            !autoNamed -> name
+            title.isNotBlank() && title != host && !title.startsWith("$host:") -> title.dropWhile { it in MARKS || it.isWhitespace() || it in BRAILLE }.ifBlank { command }
+            else -> command.ifBlank { name }
+        }
+
+    /** Claude Code spins a braille mark in its title while it works and rests on a star. */
+    val working: Boolean get() = title.firstOrNull()?.let { it in BRAILLE } == true
+
+    val isShell: Boolean get() = command in SHELLS
+
+    private companion object {
+        val SHELLS = setOf("bash", "zsh", "sh", "fish", "dash", "ksh")
+        const val MARKS = "✳✻✽✶✢·*●"
+        val BRAILLE = '\u2801'..'\u28FF'
+    }
+}
+
+/** What the server said before the terminal opens. */
+data class TmuxState(val version: Double?, val sessions: List<TmuxSession>, val now: Long) {
+    val installed: Boolean get() = version != null
+}
+
+/** How the terminal gets to the person's windows. */
+sealed interface AttachPlan {
+    /** Run beside the terminal first; may be empty. */
+    val prepare: String
+
+    /** The command the terminal runs. */
+    val command: String
+
+    data class Tmux(val session: String, override val prepare: String, override val command: String) : AttachPlan
+    data class PlainShell(override val prepare: String, override val command: String) : AttachPlan
+}
+
+/**
+ * The phone joins the person's own tmux session through a session of its own in the same group:
+ * same windows, but its own current window and no status line. Its session leaves with it.
+ */
+class Tmux(private val phoneTag: String) {
+
+    private fun phoneName(base: String) = "$base-phone-$phoneTag"
+
+    fun probeScript(): String = """
+        $ENV
+        command -v tmux >/dev/null 2>&1 || { echo none; exit 0; }
+        tmux -V
+        date +%s
+        tmux -u list-sessions -F '${SESSION_FORMAT}' 2>/dev/null
+        exit 0
+    """.trimIndent()
+
+    fun parseProbe(output: String): TmuxState {
+        val lines = output.lines().filter { it.isNotBlank() }
+        val first = lines.indexOfFirst { it.startsWith("tmux ") }
+        if (first < 0) return TmuxState(null, emptyList(), 0)
+        // "tmux 3.6", "tmux 3.3a", "tmux next-3.7", "tmux master"
+        val version = Regex("""(\d+\.\d+)""").find(lines[first])?.value?.toDoubleOrNull() ?: 99.0
+        val now = lines.getOrNull(first + 1)?.trim()?.toLongOrNull() ?: 0
+        return TmuxState(version, lines.drop(first + 2).mapNotNull(::parseSession), now)
+    }
+
+    fun parseSession(line: String): TmuxSession? {
+        val f = line.split('\t')
+        if (f.size < 7 || !f[0].startsWith("$")) return null
+        return TmuxSession(f[0], f[1], f[2].toLongOrNull() ?: 0, f[3], f[4].toIntOrNull() ?: 0, f[5].toIntOrNull() ?: 0, f[6])
+    }
+
+    /** The person's own sessions, most recently used first. */
+    fun ownSessions(state: TmuxState): List<TmuxSession> =
+        state.sessions.filter { !it.isPhone || orphaned(it, state) }
+            .map { if (it.isPhone) it.copy(name = it.joined) else it }
+            .sortedByDescending { it.activity }
+
+    private fun siblings(s: TmuxSession, state: TmuxState) =
+        if (s.group.isEmpty()) emptyList() else state.sessions.filter { it.group == s.group && it.id != s.id && !it.isPhone }
+
+    /** The session it joined was ended while the phone was in it, so it now carries the windows alone. */
+    private fun orphaned(s: TmuxSession, state: TmuxState) = s.isPhone && siblings(s, state).isEmpty()
+
+    /**
+     * @param wanted session asked for by name, or null for the most recently used one
+     * @param last session used from this phone and when (server clock): work done from the phone
+     *   does not count as activity of the joined session, so the phone has to remember it
+     * @param windowId window to return to after a drop
+     */
+    fun plan(
+        state: TmuxState,
+        wanted: String?,
+        last: Pair<String, Long>?,
+        windowId: String?,
+        folder: String,
+    ): AttachPlan {
+        if (!state.installed) {
+            val cd = if (folder.isBlank()) "cd" else "cd ${folderArg(folder)} 2>/dev/null || cd"
+            return AttachPlan.PlainShell("", terminalCommand("$cd; exec \"\${SHELL:-sh}\" -l"))
+        }
+        val version = state.version!!
+        val prepare = StringBuilder(ENV).append('\n')
+        val own = ownSessions(state)
+
+        for (stray in state.sessions.filter { orphaned(it, state) }) {
+            if (state.sessions.any { it.name == stray.joined }) continue
+            val target = shellQuote("${stray.id}:")
+            prepare.append("tmux rename-session -t ${shellQuote(stray.id)} ${shellQuote(stray.joined)}\n")
+            for (option in listOf("status", "mouse", "destroy-unattached", "@sshpal")) {
+                prepare.append("tmux set-option -u -t $target $option 2>/dev/null\n")
+            }
+        }
+
+        val remembered = last?.let { (name, at) -> own.firstOrNull { it.name == name }?.takeIf { at >= (own.first().activity) } }
+        val base = when {
+            wanted != null -> own.firstOrNull { it.name == wanted }
+            else -> remembered ?: own.firstOrNull()
+        }
+        val baseName = base?.name ?: wanted ?: "main"
+        if (base == null) {
+            prepare.append("tmux -u new-session -d -s ${shellQuote(baseName)}")
+            if (folder.isNotBlank()) prepare.append(" -c ${folderArg(folder)}")
+            prepare.append(" || exit 1\n")
+        }
+
+        val phone = phoneName(baseName)
+        val mine = state.sessions.filter { it.isPhone && it.name.endsWith("-phone-$phoneTag") && !orphaned(it, state) }
+        // Left by a connection the server has not given up yet; the windows stay with their own session.
+        mine.filter { it.name != phone }.forEach { prepare.append("tmux kill-session -t ${shellQuote(it.id)} 2>/dev/null\n") }
+
+        val features = if (version >= 3.2) " -T RGB" else ""
+        val command = if (base != null && mine.any { it.name == phone }) {
+            "exec tmux -u$features attach-session -d -t ${shellQuote("=$phone")}"
+        } else {
+            val target = shellQuote("=$phone:")
+            buildString {
+                append("exec tmux -u$features new-session -t ${shellQuote(base?.id ?: "=$baseName")} -s ${shellQuote(phone)}")
+                append(" \\; set-option -t $target @sshpal ${shellQuote(baseName)}")
+                append(" \\; set-option -t $target status off")
+                append(" \\; set-option -t $target mouse on")
+                // Older versions cannot do this; there the phone's session waits for the next visit.
+                if (version >= 3.4) append(" \\; set-option -t $target destroy-unattached keep-last")
+                if (windowId != null && base != null) append(" \\; select-window -t ${shellQuote("=$phone:$windowId")}")
+            }
+        }
+        return AttachPlan.Tmux(baseName, prepare.toString(), terminalCommand("$ENV; $command"))
+    }
+
+    fun windowsScript(base: String): String =
+        "$ENV; tmux -u list-windows -t ${shellQuote("=${phoneName(base)}:")} -F '$WINDOW_FORMAT'"
+
+    fun parseWindows(output: String): List<TmuxWindow> = output.lines().mapNotNull { line ->
+        val f = line.split('\t')
+        if (f.size < 10 || !f[0].startsWith("@")) return@mapNotNull null
+        TmuxWindow(f[0], f[1].toIntOrNull() ?: 0, f[2], f[3] == "1", f[4], f[5] == "1", f[6] == "1", f[7], f[8], f[9], (f.getOrNull(10)?.toIntOrNull() ?: 0) > 0)
+    }
+
+    fun sessionsScript(): String = "$ENV; tmux -u list-sessions -F '$SESSION_FORMAT'"
+
+    fun selectWindow(base: String, windowId: String) =
+        "$ENV; tmux select-window -t ${shellQuote("=${phoneName(base)}:$windowId")}"
+
+    /**
+     * Opens a window for the phone only; the computer stays where it is. [text] is typed as if by
+     * hand, and only [run] presses Enter.
+     */
+    fun newWindow(base: String, folder: String, text: String?, run: Boolean, name: String? = null): String = buildString {
+        append("$ENV\n")
+        append("w=\$(tmux -u new-window -P -F '#{window_id}' -t ${shellQuote("=${phoneName(base)}:")}")
+        if (name != null) append(" -n ${shellQuote(name)}")
+        if (folder.isNotBlank()) append(" -c ${folderArg(folder)}")
+        append(") || exit 1\n")
+        if (text != null) {
+            // Let the shell print its prompt first, or the text appears twice.
+            append("sleep 0.6\n")
+            append("tmux send-keys -l -t \"\$w\" -- ${shellQuote(singleLine(text))}\n")
+            if (run) append("tmux send-keys -t \"\$w\" Enter\n")
+        }
+    }
+
+    /** Leaves the scrolled-back view, if it is in one. */
+    fun backToLive(base: String): String {
+        val pane = shellQuote("=${phoneName(base)}:")
+        return "$ENV; tmux if-shell -F -t $pane '#{pane_in_mode}' ${shellQuote("send-keys -X cancel")}"
+    }
+
+    fun renameWindow(windowId: String, name: String) =
+        if (name.isBlank()) "$ENV; tmux set-option -w -t $windowId automatic-rename on"
+        else "$ENV; tmux rename-window -t $windowId ${shellQuote(name)}"
+
+    fun closeWindow(windowId: String) = "$ENV; tmux kill-window -t $windowId"
+
+    fun renameSession(base: String, name: String) = buildString {
+        append("$ENV; tmux rename-session -t ${shellQuote("=$base")} ${shellQuote(name)} || exit 1\n")
+        append("tmux set-option -t ${shellQuote("=${phoneName(base)}:")} @sshpal ${shellQuote(name)} 2>/dev/null\n")
+        append("tmux rename-session -t ${shellQuote("=${phoneName(base)}")} ${shellQuote(phoneName(name))} 2>/dev/null\n:")
+    }
+
+    /** Ends the session with its programs: every phone session shares its windows and has to go too. */
+    fun endSession(session: TmuxSession, all: List<TmuxSession>): String {
+        val ids = all.filter { it.group.isNotEmpty() && it.group == session.group && it.isPhone }.map { it.id } + session.id
+        return "$ENV\n" + ids.distinct().joinToString("\n") { "tmux kill-session -t ${shellQuote(it)}" }
+    }
+
+    /** The window's text with wrapped lines joined, for reading and copying. */
+    fun history(base: String, lines: Int = 3000) =
+        "$ENV; tmux -u capture-pane -p -J -S -$lines -t ${shellQuote("=${phoneName(base)}:")}"
+
+    companion object {
+        /** A command shell without a profile misses the usual places on some systems, and a language: without one, shells mangle diacritics. */
+        const val ENV = "PATH=\"\$PATH:/usr/local/bin:/opt/homebrew/bin:\$HOME/.local/bin\"; export PATH; unset TMUX; " +
+            "[ -n \"\$LC_ALL\$LC_CTYPE\$LANG\" ] || export LANG=C.UTF-8"
+
+        private const val SESSION_FORMAT =
+            "#{session_id}\t#{session_name}\t#{session_activity}\t#{session_group}\t#{session_attached}\t#{session_windows}\t#{@sshpal}"
+        private const val WINDOW_FORMAT =
+            "#{window_id}\t#{window_index}\t#{window_name}\t#{automatic-rename}\t#{pane_title}\t#{window_active}\t" +
+                "#{window_bell_flag}\t#{pane_current_command}\t#{pane_current_path}\t#{host}\t#{pane_in_mode}"
+
+        /** Quoted, with a leading ~ left to the shell. */
+        fun folderArg(folder: String): String = when {
+            folder == "~" -> "\"\$HOME\""
+            folder.startsWith("~/") -> "\"\$HOME\"/" + shellQuote(folder.drop(2))
+            else -> shellQuote(folder)
+        }
+
+        /** A line break would run the command. */
+        fun singleLine(text: String) = text.replace(Regex("[\\r\\n]+"), " ").trim()
+
+        private fun terminalCommand(script: String) =
+            "exec env COLORTERM=truecolor sh -c ${shellQuote(script)}"
+    }
+}

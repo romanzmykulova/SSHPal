@@ -1,0 +1,127 @@
+package cz.netbite.sshpal.ui
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import cz.netbite.sshpal.AppLock
+import cz.netbite.sshpal.BuildConfig
+import cz.netbite.sshpal.R
+import cz.netbite.sshpal.SettingsState
+import cz.netbite.sshpal.SshPalApp
+
+private fun unrestricted(context: Context) =
+    context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+
+@SuppressLint("BatteryLife")
+@Composable
+fun SettingsScreen(app: SshPalApp, nav: Navigator) {
+    val context = LocalContext.current
+    val state by app.settings.state.collectAsStateWithLifecycle()
+    var free by remember { mutableStateOf(unrestricted(context)) }
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(Unit) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { free = unrestricted(context) } }
+    val title = stringResource(R.string.unlock_title)
+
+    SettingsView(
+        state, free, AppLock.available(context), nav::back,
+        onAllow = {
+            runCatching { context.startActivity(Intent(ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))) }
+        },
+        onLock = { on ->
+            // Turning the lock off is worth a fingerprint too.
+            if (on) app.settings.update { it.copy(lock = true) }
+            else app.lock.ask(context as FragmentActivity, title) { app.settings.update { it.copy(lock = false) } }
+        },
+        onChange = app.settings::update,
+    )
+}
+
+@Composable
+fun SettingsView(
+    state: SettingsState,
+    unrestricted: Boolean,
+    lockAvailable: Boolean,
+    onBack: () -> Unit,
+    onAllow: () -> Unit,
+    onLock: (Boolean) -> Unit,
+    onChange: ((SettingsState) -> SettingsState) -> Unit,
+) = Page(stringResource(R.string.settings), onBack) { padding ->
+    Column(
+        Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        SectionTitle(stringResource(R.string.connection))
+        Group {
+            Toggle(R.string.stay_awake, R.string.stay_awake_about, state.stayAwake) { on -> onChange { it.copy(stayAwake = on) } }
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.battery), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    stringResource(if (unrestricted) R.string.battery_allowed else R.string.battery_about),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!unrestricted) Button(onAllow) { Text(stringResource(R.string.battery_allow)) }
+            }
+        }
+        SectionTitle(stringResource(R.string.security))
+        Group {
+            Toggle(
+                R.string.lock_app, if (lockAvailable) R.string.lock_app_about else R.string.lock_app_unavailable,
+                state.lock && lockAvailable, enabled = lockAvailable, onChange = onLock,
+            )
+            Toggle(R.string.block_screenshots, R.string.block_screenshots_about, state.blockScreenshots) { on -> onChange { it.copy(blockScreenshots = on) } }
+        }
+        Text(
+            "SSHPal ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 24.dp, bottom = 24.dp),
+        )
+    }
+}
+
+@Composable
+private fun Group(content: @Composable () -> Unit) =
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = Rounded, modifier = Modifier.fillMaxWidth()) { Column { content() } }
+
+@Composable
+private fun Toggle(title: Int, about: Int, on: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) = Row(
+    Modifier.fillMaxWidth().toggleable(on, enabled = enabled, role = Role.Switch, onValueChange = onChange).padding(16.dp),
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
+) {
+    Column(Modifier.weight(1f)) {
+        Text(stringResource(title), style = MaterialTheme.typography.bodyLarge)
+        Text(stringResource(about), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Switch(on, null, enabled = enabled)
+}

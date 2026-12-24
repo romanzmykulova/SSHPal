@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Nothing goes to the cloud. A direct transfer to a new phone carries the servers, never their keys. -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- Exclude SSH key material; see G2 -->
+        <exclude domain="root" />
+        <exclude domain="file" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+        <exclude domain="external" />
     </cloud-backup>
     <device-transfer>
-        <!-- Exclude SSH key material; see G2 -->
+        <include domain="database" path="sshpal.db" />
     </device-transfer>
 </data-extraction-rules>

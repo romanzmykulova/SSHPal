@@ -1,0 +1,658 @@
+package cz.netbite.sshpal.ui
+
+import android.Manifest
+import android.content.ClipboardManager
+import android.graphics.Typeface
+import android.os.Build
+import android.os.SystemClock
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.splineBasedDecay
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.MonitorHeart
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.res.ResourcesCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import cz.netbite.sshpal.R
+import cz.netbite.sshpal.SshPalApp
+import cz.netbite.sshpal.data.WorkspaceEntity
+import cz.netbite.sshpal.monitor.problemsOf
+import cz.netbite.sshpal.term.ConnState
+import cz.netbite.sshpal.term.Failure
+import cz.netbite.sshpal.term.ServerConnection
+import cz.netbite.sshpal.term.TmuxWindow
+import cz.netbite.sshpal.term.copyPrivately
+import cz.netbite.sshpal.ui.theme.MonoSmall
+import cz.netbite.sshpal.ui.theme.status
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import org.connectbot.terminal.SelectionController
+import org.connectbot.terminal.Terminal
+import org.connectbot.terminal.VTermKey
+import kotlin.math.abs
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
+    val context = LocalContext.current
+    val connection = remember(serverId) { app.connections.get(serverId) }
+    val server by app.repository.dao.observe(serverId).collectAsStateWithLifecycle(null)
+    val commands by app.repository.dao.observeCommands(serverId).collectAsStateWithLifecycle(emptyList())
+    val state by connection.state.collectAsStateWithLifecycle()
+    val windows by connection.windows.collectAsStateWithLifecycle()
+    val session by connection.session.collectAsStateWithLifecycle()
+    val hasTmux by connection.hasTmux.collectAsStateWithLifecycle()
+    val scrolled by connection.scrolled.collectAsStateWithLifecycle()
+    val monitor = remember(serverId) { app.monitors.get(serverId) }
+    val monitorState by monitor.state.collectAsStateWithLifecycle()
+    val settings by app.settings.state.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    var menu by remember { mutableStateOf<TerminalMenu?>(null) }
+    var composer by remember { mutableStateOf(app.settings.composerOpen) }
+    var draft by remember(serverId) { mutableStateOf(app.settings.draft(serverId)) }
+
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(serverId) {
+        if (connection.state.value.let { it == ConnState.Idle }) app.connections.open(serverId)
+        app.settings.openServer = serverId
+        connection.state.first { it == ConnState.Connected }
+        if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(serverId) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            launch {
+                // Fills the badge; watching goes on only on the monitor's own screen.
+                connection.state.first { it == ConnState.Connected }
+                monitor.once()
+            }
+            while (true) {
+                if (connection.state.value == ConnState.Connected) connection.refreshWindows()
+                delay(3_000)
+            }
+        }
+    }
+    DisposableEffect(serverId) {
+        onDispose {
+            connection.remember()
+            app.settings.saveDraft(serverId, draft)
+        }
+    }
+    LaunchedEffect(serverId) { connection.messages.collect { snackbar.showSnackbar(it.take(200)) } }
+    LaunchedEffect(serverId) {
+        app.typedNotice.collect { if (it) { app.typedNotice.value = false; snackbar.showSnackbar(context.getString(R.string.typed_not_run)) } }
+    }
+
+    val modifiers = remember(serverId) { StickyModifiers() }
+    var keyboard by remember { mutableStateOf(false) }
+    val imeVisible = WindowInsets.isImeVisible
+    val composerFocus = remember { FocusRequester() }
+    val shell = windows.firstOrNull { it.active }?.isShell ?: !hasTmux
+    val badge = remember(monitorState) { problemsOf(context, monitorState).size }
+
+    fun paste() {
+        val text = context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(context)
+        if (text.isNullOrEmpty()) scope.launch { snackbar.showSnackbar(context.getString(R.string.nothing_to_paste)) }
+        else if (composer) draft += text
+        else connection.paste(text.toString())
+    }
+
+    /** Claude Code takes Ctrl+J as a new line; a shell would run the command, but continues after a backslash. */
+    fun newline() = if (shell) connection.send("\\\r".toByteArray()) else connection.send("\n".toByteArray())
+
+    Column(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .windowInsetsPadding(WindowInsets.displayCutout).statusBarsPadding().navigationBarsPadding().imePadding(),
+    ) {
+        TerminalTopBar(
+            server?.name.orEmpty(), state, session, badge,
+            compact = imeVisible,
+            onBack = nav::back,
+            onSessions = { if (hasTmux) menu = TerminalMenu.Sessions },
+            onMonitor = { nav.show(Route.Monitor(serverId)) },
+            onMenu = { menu = TerminalMenu.Main },
+        )
+        if (hasTmux && session != null) {
+            WindowTabs(
+                windows, server?.startCommand.orEmpty(),
+                onSelect = connection::selectWindow,
+                onHold = { menu = TerminalMenu.Window(it) },
+                onStart = { connection.newWindow(server?.defaultCwd.orEmpty(), server?.startCommand, run = true) },
+                onNew = { menu = TerminalMenu.NewWindow },
+            )
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().background(ServerConnection.TERMINAL_BACKGROUND)) {
+            TerminalPane(
+                connection, settings.fontSize, scrollable = hasTmux && session != null,
+                keyboardEnabled = !composer, keyboard = keyboard && !composer, modifiers = modifiers,
+                onKeyboard = { keyboard = it },
+                onFontSize = { size -> app.settings.update { it.copy(fontSize = size) } },
+                onPaste = ::paste,
+            )
+            Column(Modifier.align(Alignment.TopCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                StateStrip(state, onRetry = connection::checkNow)
+            }
+            if (scrolled && state == ConnState.Connected) {
+                Surface(
+                    onClick = connection::backToLive,
+                    shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp).testTag("live"),
+                ) {
+                    Text(
+                        "↓ " + stringResource(R.string.back_to_live),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                    )
+                }
+            }
+            ConnectionProblem(
+                state, server,
+                onRetry = { app.connections.open(serverId) },
+                onEdit = { nav.open(Route.EditServer(serverId)) },
+                onForgetHostKey = {
+                    scope.launch {
+                        app.repository.dao.setHostKey(serverId, null)
+                        app.connections.open(serverId)
+                    }
+                },
+            )
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        }
+        if (composer) {
+            Composer(
+                draft, { draft = it }, Modifier.focusRequester(composerFocus),
+                enabled = state == ConnState.Connected,
+                onInsert = { connection.paste(draft); draft = "" },
+                onSend = {
+                    val text = draft
+                    draft = ""
+                    scope.launch {
+                        if (text.isNotEmpty()) {
+                            connection.paste(text)
+                            // Claude Code treats an Enter that arrives with the text as part of the paste.
+                            delay(200)
+                        }
+                        connection.emulator.dispatchKey(0, VTermKey.ENTER)
+                    }
+                },
+            )
+        }
+        KeyRows(
+            connection.emulator, modifiers, imeVisible, composer,
+            onNewline = { if (composer) draft += "\n" else newline() },
+            onPaste = ::paste,
+            onComposer = {
+                composer = !composer
+                app.settings.composerOpen = composer
+                keyboard = !composer
+                if (composer) scope.launch { delay(60); runCatching { composerFocus.requestFocus() } }
+            },
+            onKeyboard = {
+                if (composer && !imeVisible) runCatching { composerFocus.requestFocus() }
+                keyboard = !imeVisible
+                if (composer) app.showKeyboard(context, !imeVisible)
+            },
+        )
+    }
+
+    (state as? ConnState.AskTrust)?.let { ask ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(stringResource(R.string.trust_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.trust_text, server?.host.orEmpty()))
+                    SelectionContainer { Text(ask.fingerprint, style = MonoSmall) }
+                    Text(stringResource(R.string.trust_check))
+                    SelectionContainer { Text("ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub", style = MonoSmall) }
+                }
+            },
+            confirmButton = { Button({ connection.answerTrust(true) }) { Text(stringResource(R.string.trust)) } },
+            dismissButton = { TextButton({ connection.answerTrust(false) }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+
+    menu?.let { open ->
+        TerminalMenus(app, open, connection, server, commands, windows, session, settings.fontSize, { menu = it }) {
+            app.connections.disconnect(serverId)
+            nav.back()
+        }
+    }
+}
+
+@Composable
+fun TerminalTopBar(
+    name: String,
+    state: ConnState,
+    session: String?,
+    problems: Int,
+    compact: Boolean,
+    onBack: () -> Unit,
+    onSessions: () -> Unit,
+    onMonitor: () -> Unit,
+    onMenu: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().height(if (compact) 40.dp else 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = MaterialTheme.colorScheme.onSurface) }
+        Row(
+            Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
+                .combinedClickable(onClickLabel = stringResource(R.string.sessions), onClick = onSessions).padding(vertical = 6.dp, horizontal = 4.dp)
+                .testTag("title"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Dot(
+                when (state) {
+                    ConnState.Connected -> MaterialTheme.status.fine
+                    is ConnState.Failed -> MaterialTheme.status.bad
+                    ConnState.Idle, ConnState.Ended -> MaterialTheme.status.quiet
+                    else -> MaterialTheme.status.warn
+                },
+            )
+            Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (session != null) {
+                Text("$session ▾", style = MonoSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        IconButton(onMonitor) {
+            BadgedBox(badge = { if (problems > 0) Badge { Text("$problems") } }) {
+                Icon(
+                    Icons.Outlined.MonitorHeart,
+                    if (problems > 0) pluralStringResource(R.plurals.monitor_problems, problems, problems) else stringResource(R.string.monitor),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+        IconButton(onMenu) { Icon(Icons.Default.MoreVert, stringResource(R.string.more), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+@Composable
+fun WindowTabs(
+    windows: List<TmuxWindow>,
+    startCommand: String,
+    onSelect: (TmuxWindow) -> Unit,
+    onHold: (TmuxWindow) -> Unit,
+    onStart: () -> Unit,
+    onNew: () -> Unit,
+) {
+    val list = rememberLazyListState()
+    val active = windows.indexOfFirst { it.active }
+    LaunchedEffect(active) { if (active >= 0) list.animateScrollToItem(active, -80) }
+    val program = startCommand.trim().substringBefore(' ').substringAfterLast('/')
+    Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+        LazyRow(
+            Modifier.weight(1f), state = list,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            items(windows, key = { it.id }) { w ->
+                Row(
+                    Modifier.height(34.dp).clip(RoundedCornerShape(8.dp))
+                        .background(if (w.active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .combinedClickable(
+                            onLongClickLabel = stringResource(R.string.window_actions), onLongClick = { onHold(w) },
+                            onClick = { if (w.active) onHold(w) else onSelect(w) },
+                        )
+                        .padding(horizontal = 11.dp).testTag("window:${w.index}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val color = if (w.active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                    if (w.bell) Dot(MaterialTheme.status.warn, 7.dp) else if (w.working) Working(color)
+                    Text("${w.index}", style = MonoSmall, color = color.copy(alpha = 0.7f))
+                    Text(
+                        w.label, style = MaterialTheme.typography.labelLarge, color = color,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp),
+                    )
+                }
+            }
+        }
+        if (program.isNotEmpty()) {
+            Row(
+                Modifier.height(34.dp).clip(RoundedCornerShape(8.dp))
+                    .combinedClickable(onClickLabel = stringResource(R.string.start_program, program), onClick = onStart)
+                    .padding(horizontal = 6.dp).testTag("start"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Default.PlayArrow, null, tint = MaterialTheme.colorScheme.primary)
+                Text(
+                    program, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 80.dp),
+                )
+            }
+        }
+        IconButton(onNew) { Icon(Icons.Default.Add, stringResource(R.string.new_window), tint = MaterialTheme.colorScheme.primary) }
+    }
+}
+
+/** The program says it is busy; still when it waits for the person. */
+@Composable
+private fun Working(color: Color) {
+    val alpha by rememberInfiniteTransition(label = "working").animateFloat(
+        0.25f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "working",
+    )
+    Box(Modifier.graphicsLayer { this.alpha = alpha }) { Dot(color, 7.dp) }
+}
+
+@Composable
+fun TerminalPane(
+    connection: ServerConnection,
+    fontSize: Float,
+    scrollable: Boolean,
+    keyboardEnabled: Boolean,
+    keyboard: Boolean,
+    modifiers: StickyModifiers,
+    onKeyboard: (Boolean) -> Unit,
+    onFontSize: (Float) -> Unit,
+    onPaste: () -> Unit,
+) {
+    val context = LocalContext.current
+    val uris = LocalUriHandler.current
+    val typeface = remember { runCatching { ResourcesCompat.getFont(context, R.font.jetbrains_mono_nl) }.getOrNull() ?: Typeface.MONOSPACE }
+    var selection by remember { mutableStateOf<SelectionController?>(null) }
+    val size by rememberUpdatedState(fontSize)
+    val changeSize by rememberUpdatedState(onFontSize)
+    val canScroll by rememberUpdatedState(scrollable)
+    val slop = LocalViewConfiguration.current.touchSlop
+    val scope = rememberCoroutineScope()
+    val emulator = connection.emulator
+
+    Terminal(
+        terminalEmulator = emulator,
+        modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp).testTag("terminal").pointerInput(connection) {
+            var fling: kotlinx.coroutines.Job? = null
+            // The library knows neither tmux nor its mouse, and forgets a pinch when it ends. Both are
+            // taken here before it sees them; taps, long presses and selection stay with it.
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                fling?.cancel()
+                val pinchFrom = size
+                var zoom = 1f
+                var mode = Gesture.Undecided
+                var moved = Offset.Zero
+                var rest = 0f
+                val cellHeight = this.size.height.toFloat() / emulator.dimensions.rows.coerceAtLeast(1)
+                val cellWidth = this.size.width.toFloat() / emulator.dimensions.columns.coerceAtLeast(1)
+                val column = (down.position.x / cellWidth).toInt() + 1
+                val row = (down.position.y / cellHeight).toInt() + 1
+                val step = cellHeight * LINES_PER_WHEEL
+                val velocity = VelocityTracker()
+
+                fun scrollBy(delta: Float) {
+                    rest += delta
+                    val ticks = (rest / step).toInt()
+                    if (ticks != 0) {
+                        rest -= ticks * step
+                        connection.wheel(up = ticks > 0, column = column, row = row, times = abs(ticks))
+                    }
+                }
+                if (selection?.isSelectionActive == true) return@awaitEachGesture
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val fingers = event.changes.count { it.pressed }
+                    if (mode == Gesture.Undecided && selection?.isSelectionActive == true) break
+                    if (fingers >= 2) mode = Gesture.Pinch
+                    val change = event.changes.first()
+                    if (mode == Gesture.Undecided) {
+                        moved += change.positionChange()
+                        if (canScroll && abs(moved.y) > slop && abs(moved.y) > abs(moved.x)) {
+                            mode = Gesture.Scroll
+                            scrollBy(moved.y)
+                        }
+                    } else if (mode == Gesture.Scroll && fingers == 1) {
+                        velocity.addPosition(change.uptimeMillis, change.position)
+                        scrollBy(change.positionChange().y)
+                    } else if (mode == Gesture.Pinch && fingers >= 2) {
+                        zoom *= event.calculateZoom()
+                        // Half points: every step resizes the remote screen.
+                        val wanted = (Math.round(pinchFrom * zoom * 2) / 2f).coerceIn(MIN_FONT, MAX_FONT)
+                        if (wanted != size) changeSize(wanted)
+                    }
+                    if (mode != Gesture.Undecided) event.changes.forEach { it.consume() }
+                    if (fingers == 0) break
+                }
+                if (mode == Gesture.Scroll) {
+                    val speed = velocity.calculateVelocity().y
+                    if (abs(speed) > 400) fling = scope.launch {
+                        var last = 0f
+                        AnimationState(0f, speed).animateDecay(splineBasedDecay(this@pointerInput)) {
+                            scrollBy(value - last)
+                            last = value
+                        }
+                    }
+                }
+            }
+        },
+        typeface = typeface,
+        initialFontSize = fontSize.sp,
+        backgroundColor = ServerConnection.TERMINAL_BACKGROUND,
+        foregroundColor = ServerConnection.TERMINAL_FOREGROUND,
+        keyboardEnabled = keyboardEnabled,
+        showSoftKeyboard = keyboard,
+        modifierManager = modifiers,
+        onTerminalTap = { onKeyboard(true) },
+        onImeVisibilityChanged = { if (!it && keyboardEnabled) onKeyboard(false) },
+        onSelectionControllerAvailable = { selection = it },
+        onHyperlinkClick = { runCatching { uris.openUri(it) } },
+        onPasteRequest = onPaste,
+    )
+}
+
+private enum class Gesture { Undecided, Scroll, Pinch }
+
+const val MIN_FONT = 6f
+const val MAX_FONT = 24f
+private const val LINES_PER_WHEEL = 3
+
+/** A thin line over the terminal while it is coming back; the last screen stays readable under it. */
+@Composable
+fun StateStrip(state: ConnState, onRetry: () -> Unit) {
+    val text = when (state) {
+        ConnState.Connecting -> stringResource(R.string.state_connecting)
+        is ConnState.Reconnecting -> {
+            var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+            LaunchedEffect(state) {
+                while (true) {
+                    now = SystemClock.elapsedRealtime()
+                    delay(500)
+                }
+            }
+            val wait = state.retryAt?.let { ((it - now) / 1000).toInt() } ?: 0
+            when {
+                state.offline -> stringResource(R.string.reconnecting_offline)
+                wait > 1 -> stringResource(R.string.reconnecting_in, wait)
+                else -> stringResource(R.string.state_reconnecting)
+            }
+        }
+        else -> return
+    }
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().testTag("strip")) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            Dot(MaterialTheme.status.warn)
+            Text(text, Modifier.weight(1f).padding(vertical = 6.dp), style = MaterialTheme.typography.bodyMedium)
+            if ((state as? ConnState.Reconnecting)?.retryAt != null) TextButton(onRetry) { Text(stringResource(R.string.try_now)) }
+        }
+    }
+}
+
+/** Shown when nobody will retry alone. */
+@Composable
+fun ConnectionProblem(
+    state: ConnState,
+    server: WorkspaceEntity?,
+    onRetry: () -> Unit,
+    onEdit: () -> Unit,
+    onForgetHostKey: () -> Unit,
+) {
+    var confirming by remember { mutableStateOf(false) }
+    val failure = state as? ConnState.Failed
+    if (failure == null && state != ConnState.Ended && state != ConnState.Idle) return
+    val (title, text) = when (failure?.why) {
+        null -> stringResource(R.string.ended_title) to stringResource(R.string.ended_text)
+        Failure.HostKeyChanged -> stringResource(R.string.host_changed_title) to stringResource(R.string.host_changed_text, server?.host.orEmpty())
+        Failure.HostKeyRejected -> stringResource(R.string.host_rejected_title) to stringResource(R.string.host_rejected_text)
+        Failure.KeyRefused -> stringResource(R.string.key_refused_title) to stringResource(R.string.key_refused_text, server?.username.orEmpty())
+        Failure.BadKey -> stringResource(R.string.bad_key_title) to stringResource(R.string.key_unreadable)
+        Failure.NoKey -> stringResource(R.string.no_key_title) to stringResource(R.string.no_key_text)
+        Failure.Attach -> stringResource(R.string.attach_failed_title) to failure.detail
+        Failure.Unreachable -> stringResource(R.string.unreachable_title) to stringResource(R.string.unreachable_text, server?.host.orEmpty(), failure.detail)
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } }, contentAlignment = Alignment.Center) {
+        Surface(shape = Rounded, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.padding(24.dp).widthIn(max = 420.dp).testTag("problem")) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                if (text.isNotBlank()) Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (failure?.why == Failure.HostKeyChanged) {
+                    Text(stringResource(R.string.host_changed_keys, failure.stored, failure.detail), style = MonoSmall)
+                }
+                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    when (failure?.why) {
+                        Failure.HostKeyChanged -> TextButton({ confirming = true }) {
+                            Text(stringResource(R.string.host_changed_accept), color = MaterialTheme.colorScheme.error)
+                        }
+                        Failure.NoKey, Failure.BadKey -> Button(onEdit) { Text(stringResource(R.string.set_key)) }
+                        else -> {
+                            Button(onRetry) { Text(stringResource(if (failure == null) R.string.connect else R.string.try_again)) }
+                            if (failure != null) TextButton(onEdit) { Text(stringResource(R.string.edit)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (confirming) {
+        ConfirmDialog(
+            stringResource(R.string.host_forget_title), stringResource(R.string.host_forget_text),
+            stringResource(R.string.host_changed_accept), { confirming = false }, onConfirm = onForgetHostKey,
+        )
+    }
+}
+
+/** An ordinary text field, so that autocorrection, dictation and diacritics work as in any other app. */
+@Composable
+fun Composer(
+    text: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+    onInsert: () -> Unit,
+    onSend: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(start = 8.dp, end = 4.dp, top = 6.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        TextField(
+            text, onChange,
+            modifier.weight(1f).testTag("composer"),
+            placeholder = { Text(stringResource(R.string.composer_hint)) },
+            maxLines = 6,
+            shape = Rounded,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences,
+            ),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+            ),
+        )
+        TextButton(onInsert, enabled = enabled && text.isNotEmpty()) { Text(stringResource(R.string.insert)) }
+        FilledIconButton(onSend, enabled = enabled, modifier = Modifier.padding(bottom = 4.dp).testTag("send")) {
+            Icon(Icons.AutoMirrored.Outlined.Send, stringResource(R.string.send))
+        }
+    }
+}

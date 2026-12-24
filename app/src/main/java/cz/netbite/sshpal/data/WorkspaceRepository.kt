@@ -2,38 +2,26 @@ package cz.netbite.sshpal.data
 
 import kotlinx.coroutines.flow.Flow
 
-class WorkspaceRepository(
-    private val dao: WorkspaceDao,
-    private val claudeDao: ClaudeSessionDao,
-    val keys: KeyVault,
-) {
+class WorkspaceRepository(val dao: WorkspaceDao, keyVault: () -> KeyVault) {
+
+    /** Opening the vault asks the Android keystore, which is slow: never touch it on the main thread at start. */
+    val keys: KeyVault by lazy(keyVault)
+
     fun observeAll(): Flow<List<WorkspaceEntity>> = dao.observeAll()
 
     suspend fun byId(id: Long): WorkspaceEntity? = dao.byId(id)
 
-    suspend fun upsert(workspace: WorkspaceEntity): Long = dao.upsert(workspace)
+    /** Saves the server and returns its id. A new address forgets the trusted host key. */
+    suspend fun save(workspace: WorkspaceEntity): Long {
+        if (workspace.id == 0L) return dao.insert(workspace)
+        val old = dao.byId(workspace.id)
+        val moved = old != null && (old.host != workspace.host || old.port != workspace.port)
+        dao.update(if (moved) workspace.copy(knownHostKeyFingerprint = null) else workspace)
+        return workspace.id
+    }
 
     suspend fun delete(workspace: WorkspaceEntity) {
         dao.delete(workspace)
         keys.clear(workspace.id)
     }
-
-    suspend fun rememberHostKey(workspaceId: Long, fingerprint: String) {
-        dao.setHostKey(workspaceId, fingerprint)
-    }
-
-    suspend fun claudeSessions(workspaceId: Long): List<ClaudeSessionEntity> =
-        claudeDao.byWorkspace(workspaceId)
-
-    suspend fun insertClaudeSession(session: ClaudeSessionEntity): Long =
-        claudeDao.insert(session)
-
-    suspend fun setClaudeSessionUrl(id: Long, url: String) =
-        claudeDao.setUrl(id, url)
-
-    suspend fun setClaudeSessionLabel(id: Long, label: String?) =
-        claudeDao.setLabel(id, label)
-
-    suspend fun deleteClaudeSession(id: Long) =
-        claudeDao.deleteById(id)
 }

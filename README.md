@@ -1,33 +1,56 @@
 # SSHPal
 
-A native Android companion that turns your phone into a thin client
-for an SSH-reachable developer workstation. Browse files over SFTP,
-edit them inline, run git, and talk to a remote Claude Code session
-— without ever opening a terminal.
+An Android app for looking after a Linux server from a phone. Two things, nothing else:
 
-This is the v1 skeleton (G1 in the plan). It builds an APK that opens
-to an empty Material 3 surface. No real features yet.
+- **Terminal.** Tap a server and you are in your own tmux session, with the programs you left open (Claude Code, for
+  example). The connection reconnects by itself and returns to the same window. A key row adds what phone keyboards
+  lack: Esc, Tab, Shift+Tab, sticky Ctrl and Alt, arrows. A message field takes autocorrection, dictation and
+  diacritics; text is selected and copied by touch.
+- **Monitor.** What is wrong comes first: load, memory, disks, failed units, services you chose, and checks of your own.
+  Actions open the terminal with the command typed in. You press Enter.
+
+Nothing is installed on the server. The monitor reads with ordinary commands over the same SSH connection, only while
+its screen is open (opening the terminal takes one reading for the badge).
+
+## How it joins tmux
+
+The phone does not run a plain `tmux attach`. It adds its own session to the group of yours
+(`tmux new-session -t yours -s yours-phone-xxxx`): the same windows, but its own current window, so a computer attached
+to the same session is not dragged along. tmux still has one size per window, so a window open on both is narrow on the
+computer until somebody types there or the phone leaves. The phone's session disappears when the phone does
+(`destroy-unattached keep-last`, tmux 3.4 or newer; with older versions one waits for the next visit). No windows are
+ever closed by leaving. Without tmux the app opens a plain shell, which ends with the connection.
+
+## Checks
+
+A check is a name, a command that only reads, and how to read its answer: exit code, a number with two limits, a text it
+must contain, silence, or a list. Templates: CRM site, website, CRM AI engine, Linux server. A set of checks can be
+copied from one phone and pasted on another.
+
+The list is one line per thing, fields separated by tabs, and suits one command that reports on tens of sites:
+
+    ok|info|warn|bad <TAB> name <TAB> detail
+
+## Security
+
+- Private keys are encrypted by the Android keystore and leave the phone neither in backups nor in a transfer to a new one.
+- The app asks for a fingerprint or the phone's PIN when opened, and after 3 minutes away.
+- A changed host key is a hard stop. Nothing is sent until a person forgets the old key and trusts the new one.
+- The app switcher shows no terminal (Android 13 or newer); screenshots are allowed unless switched off in the settings.
+  Text copied from the terminal is marked as sensitive.
+- `app/debug.p12` is public, so it proves nothing about who built an APK. See `tools/README.md` for the private key.
 
 ## Build
 
-Requires JDK 17 and the Android SDK (compile-sdk 34).
+JDK 17 and Android SDK 37.1.
 
-```bash
-./gradlew assembleDebug
-# APK lands at app/build/outputs/apk/debug/app-debug.apk
-```
+    ./gradlew assembleRelease        # app/build/outputs/apk/release/app-release.apk
+    ./gradlew testDebugUnitTest
 
-Install on a connected device:
+Tests against a real sshd, tmux and terminal need Linux; see `tools/README.md`.
 
-```bash
-./gradlew installDebug
-```
+## Parts by others
 
-## Where the plan lives
-
-See `../plan-ssh-pal-v1.md` for the goal-oriented roadmap (G1–G7) and
-`../CLAUDE.md` for the workdir conventions.
-
-## Package
-
-`cz.netbite.sshpal` (locked at scaffold time).
+[termlib](https://github.com/connectbot/termlib) (Apache-2.0, with libvterm, MIT), [sshj](https://github.com/hierynomus/sshj)
+(Apache-2.0), Bouncy Castle (MIT), [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (OFL 1.1, `licenses/`; a few
+symbols were added so that Android does not draw them as emoji).

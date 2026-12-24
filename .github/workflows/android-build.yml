@@ -2,7 +2,7 @@ name: Android build
 
 on:
   push:
-    branches: [main]
+    branches: [main, terminal-monitor]
     tags: ['v*']
   pull_request:
     branches: [main]
@@ -14,42 +14,43 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Build and test
+        run: ./gradlew assembleRelease testDebugUnitTest --stacktrace
 
-      - name: Make gradlew executable
-        run: chmod +x ./gradlew
+      # The owner's key, once it exists (tools/README.md). Never available to pull requests.
+      - name: Sign with the private key
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SSHPAL_KEYSTORE_BASE64 }}
+          SSHPAL_KEYSTORE_PASSWORD: ${{ secrets.SSHPAL_KEYSTORE_PASSWORD }}
+        run: |
+          apk=app/build/outputs/apk/release/app-release.apk
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            umask 077; echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/key.p12"
+            SSHPAL_KEYSTORE="$RUNNER_TEMP/key.p12" tools/sign-release.sh "$apk" sshpal.apk
+            rm -f "$RUNNER_TEMP/key.p12"
+          else
+            echo "::warning::No private key: signed with the public debug key."
+            cp "$apk" sshpal.apk
+          fi
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --stacktrace
-
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: ssh-pal-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: sshpal-apk
+          path: sshpal.apk
           if-no-files-found: error
-
-      - name: Build release APK (tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: ./gradlew assembleRelease --stacktrace
 
       - name: Publish release (tags only)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/release/app-release-unsigned.apk
+          files: sshpal.apk
           generate_release_notes: true

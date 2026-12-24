@@ -1,32 +1,43 @@
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
 }
 
+// A private signing key arrives only through the environment (tools/README.md).
+// Without it every build is signed with the public debug key in the repository.
+val privateKeystore: String? = System.getenv("SSHPAL_KEYSTORE")?.takeIf { it.isNotBlank() }
+
 android {
     namespace = "cz.netbite.sshpal"
-    compileSdk = 34
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "cz.netbite.sshpal"
         minSdk = 30
-        targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        targetSdk = 36
+        versionCode = 10
+        versionName = "1.0.0"
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
     signingConfigs {
-        // Stable debug keystore committed at app/debug.p12 so APKs across
-        // CI runs share the same signature — sideload updates without
-        // having to uninstall the previous app first.
         getByName("debug") {
             storeFile = file("debug.p12")
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
             storeType = "PKCS12"
+        }
+        if (privateKeystore != null) {
+            create("private") {
+                storeFile = file(privateKeystore)
+                storePassword = System.getenv("SSHPAL_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("SSHPAL_KEY_ALIAS") ?: "sshpal"
+                keyPassword = System.getenv("SSHPAL_KEY_PASSWORD") ?: System.getenv("SSHPAL_KEYSTORE_PASSWORD")
+            }
         }
     }
 
@@ -35,11 +46,10 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
         release {
-            isMinifyEnabled = false
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName(if (privateKeystore != null) "private" else "debug")
         }
     }
 
@@ -48,12 +58,25 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     buildFeatures {
         compose = true
+        buildConfig = true
+    }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                // The terminal is native code: tools/host-terminal.sh builds it for this machine.
+                it.jvmArgs("-Djava.library.path=" + (System.getenv("SSHPAL_HOST_JNI") ?: ""))
+                it.systemProperty("robolectric.graphicsMode", "NATIVE")
+                it.systemProperty("roborazzi.test.record", "true")
+                it.outputs.upToDateWhen { false }
+                it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+                it.maxHeapSize = "2g"
+                it.testLogging { showStandardStreams = true }
+            }
+        }
     }
 
     packaging {
@@ -61,20 +84,22 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             excludes += "/META-INF/DEPENDENCIES"
             excludes += "/META-INF/INDEX.LIST"
-            excludes += "/META-INF/io.netty.versions.properties"
+            excludes += "/META-INF/versions/9/OSGI-INF/MANIFEST.MF"
         }
     }
 }
 
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.lifecycle.runtime.ktx)
-    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.biometric)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.ui)
-    implementation(libs.androidx.ui.graphics)
-    implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
 
@@ -87,6 +112,12 @@ dependencies {
     implementation(libs.bouncycastle.bcprov)
     implementation(libs.eddsa)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.termlib)
 
-    debugImplementation(libs.androidx.ui.tooling)
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.ui.test.junit4)
+    debugImplementation(libs.androidx.ui.test.manifest)
 }

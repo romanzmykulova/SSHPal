@@ -1,0 +1,301 @@
+package cz.netbite.sshpal
+
+import android.content.Context
+import android.os.Looper
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.test.core.app.ApplicationProvider
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import cz.netbite.sshpal.data.CheckEntity
+import cz.netbite.sshpal.data.KeyVault
+import cz.netbite.sshpal.data.SavedCommandEntity
+import cz.netbite.sshpal.data.WorkspaceEntity
+import cz.netbite.sshpal.monitor.CheckResult
+import cz.netbite.sshpal.monitor.Disk
+import cz.netbite.sshpal.monitor.Level
+import cz.netbite.sshpal.monitor.Machine
+import cz.netbite.sshpal.monitor.MonitorState
+import cz.netbite.sshpal.monitor.Proc
+import cz.netbite.sshpal.monitor.Reader
+import cz.netbite.sshpal.monitor.Row
+import cz.netbite.sshpal.monitor.ServiceState
+import cz.netbite.sshpal.term.ConnState
+import cz.netbite.sshpal.term.TmuxSession
+import cz.netbite.sshpal.ui.AppRoot
+import cz.netbite.sshpal.ui.MonitorActions
+import cz.netbite.sshpal.ui.MonitorView
+import cz.netbite.sshpal.ui.Navigator
+import cz.netbite.sshpal.ui.Page
+import cz.netbite.sshpal.ui.Route
+import cz.netbite.sshpal.ui.theme.SshPalTheme
+import kotlinx.coroutines.runBlocking
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+class TestApp : SshPalApp() {
+    override fun openVault() = KeyVault(getSharedPreferences("plain-keys", Context.MODE_PRIVATE))
+}
+
+/** Draws the real screens to PNG files in SSHPAL_SHOTS, with the lab server behind the terminal. Example data only. */
+@OptIn(ExperimentalRoborazziApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], application = TestApp::class, qualifiers = "w384dp-h832dp-night-xhdpi")
+class ShotTest {
+
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val lab = System.getenv("SSHPAL_LAB").orEmpty()
+    private val out = System.getenv("SSHPAL_SHOTS").orEmpty()
+    private val app get() = ApplicationProvider.getApplicationContext<TestApp>()
+
+    @Before fun setUp() {
+        assumeTrue(lab.isNotEmpty() && out.isNotEmpty())
+        lab("stop")
+        lab("start")
+    }
+
+    private fun lab(action: String) = ProcessBuilder("bash", "../tools/lab-sshd.sh", action, lab, "2299").inheritIO().start().waitFor()
+
+    private fun tmux(vararg args: String) = ProcessBuilder("tmux", "-u", *args).apply {
+        environment()["TMUX_TMPDIR"] = "$lab/tmux"
+        environment()["HOME"] = "$lab/home"
+        environment()["SHELL"] = "/bin/bash"
+        environment()["LANG"] = "C.UTF-8"
+        environment().remove("TMUX")
+        directory(File("$lab/home"))
+    }.start().waitFor()
+
+    private fun shot(name: String) {
+        rule.waitForIdle()
+        captureScreenRoboImage("$out/$name.png")
+    }
+
+    private fun until(what: String, seconds: Int = 20, condition: () -> Boolean) {
+        val end = System.currentTimeMillis() + seconds * 1000
+        while (System.currentTimeMillis() < end) {
+            shadowOf(Looper.getMainLooper()).idle()
+            rule.mainClock.advanceTimeBy(50)
+            if (condition()) return
+            Thread.sleep(30)
+        }
+        throw AssertionError("not in time: $what")
+    }
+
+    private fun settle(ms: Long = 900) {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) {
+            shadowOf(Looper.getMainLooper()).idle()
+            rule.mainClock.advanceTimeBy(50)
+            Thread.sleep(20)
+        }
+    }
+
+    private fun show(nav: Navigator) = rule.activity.runOnUiThread { rule.activity.setContent { SshPalTheme { AppRoot(app, nav) } } }
+
+    private fun seed(): Long = runBlocking {
+        val id = app.repository.save(WorkspaceEntity(name = "Studio box", host = "127.0.0.1", port = 2299, username = System.getProperty("user.name")!!, defaultCwd = ""))
+        app.repository.keys.savePrivateKey(id, File(lab, "client").readText(), null)
+        app.repository.dao.saveCommand(SavedCommandEntity(workspaceId = id, label = "Free space", command = "df -h"))
+        app.repository.dao.saveCommand(SavedCommandEntity(workspaceId = id, label = "Follow the web log", command = "tail -f /var/log/nginx/error.log"))
+        id
+    }
+
+    private fun claude() {
+        File(lab, "home/fake.sh").writeText(FAKE)
+        tmux("new-session", "-d", "-s", "work", "-x", "150", "-y", "45", "bash $lab/home/fake.sh")
+        tmux("new-window", "-d", "-t", "=work:", "bash $lab/home/fake.sh '⠂ Write the release notes'")
+        tmux("new-window", "-d", "-t", "=work:")
+        Thread.sleep(500)
+    }
+
+    private fun openTerminal(): Pair<Long, Navigator> {
+        val id = seed()
+        claude()
+        app.settings.update { it.copy(fontSize = 12f) }
+        val nav = Navigator().apply { show(Route.Terminal(id)) }
+        show(nav)
+        val c = app.connections.get(id)
+        until("trust") { c.state.value is ConnState.AskTrust }
+        return id to nav
+    }
+
+    @Test fun terminal() {
+        val (id) = openTerminal()
+        shot("01-trust")
+        val c = app.connections.get(id)
+        c.answerTrust(true)
+        until("connected") { c.state.value == ConnState.Connected && c.windows.value.size == 3 }
+        settle(1500)
+        shot("02-terminal")
+        rule.onNodeWithContentDescription("ctrl").performClick()
+        rule.onNodeWithContentDescription("Write a message").performClick()
+        rule.onNodeWithTag("composer").performTextInput("Prosím, oprav tu chybu s kódováním a pak pusť testy. Žádné jiné změny.")
+        settle(500)
+        shot("03-composer")
+        rule.onNodeWithContentDescription("Write a message").performClick()
+        rule.onNodeWithContentDescription("More").performClick()
+        settle(500)
+        shot("04-menu")
+    }
+
+    @Test fun terminalSheets() {
+        val (id) = openTerminal()
+        val c = app.connections.get(id)
+        c.answerTrust(true)
+        until("connected") { c.state.value == ConnState.Connected && c.windows.value.size == 3 }
+        rule.onNodeWithTag("title").performClick()
+        settle(1200)
+        shot("05-sessions")
+        rule.activity.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+    }
+
+    @Test fun scrolledAndLost() {
+        val (id) = openTerminal()
+        val c = app.connections.get(id)
+        c.answerTrust(true)
+        until("connected") { c.state.value == ConnState.Connected && c.windows.value.size == 3 }
+        settle()
+        rule.onNodeWithTag("terminal").performTouchInput { swipeDown(startY = top + 80f, endY = bottom - 40f, durationMillis = 300) }
+        until("scrolled") { c.scrolled.value }
+        settle()
+        shot("06-scrolled")
+        lab("down")
+        until("lost") { c.state.value is ConnState.Reconnecting }
+        settle(5000)
+        shot("07-reconnecting")
+    }
+
+    @Test @Config(qualifiers = "w832dp-h384dp-night-xhdpi") fun landscape() {
+        val (id) = openTerminal()
+        val c = app.connections.get(id)
+        c.answerTrust(true)
+        until("connected") { c.state.value == ConnState.Connected && c.windows.value.size == 3 }
+        settle()
+        shot("08-landscape")
+    }
+
+    @Test @Config(qualifiers = "w384dp-h832dp-notnight-xhdpi") fun listsLight() = lists("light")
+    @Test fun listsDark() = lists("dark")
+
+    private fun lists(theme: String) {
+        val nav = Navigator()
+        show(nav)
+        settle(400)
+        if (theme == "light") shot("10-empty-$theme")
+        val id = seed()
+        runBlocking { app.repository.save(WorkspaceEntity(name = "Client shop", host = "shop.example.com", username = "admin", defaultCwd = "/srv/shop")) }
+        settle(400)
+        shot("11-servers-$theme")
+        nav.open(Route.EditServer(null)); settle(400)
+        rule.onNodeWithText("Make a key").performClick(); settle(300)
+        shot("12-edit-$theme"); nav.back()
+        nav.open(Route.Settings); settle(400); shot("13-settings-$theme"); nav.back()
+        nav.open(Route.AddCheck(id)); settle(400); shot("14-add-check-$theme")
+        rule.onNodeWithText("CRM site").performClick(); settle(400); shot("15-template-$theme"); nav.back()
+        nav.open(Route.EditCheck(id, null)); settle(400)
+        rule.onNodeWithText("A number").performClick(); settle(300); shot("16-own-check-$theme")
+    }
+
+    private val none = object : MonitorActions {
+        override fun type(command: String) = Unit
+        override fun openTerminal(session: String?) = Unit
+        override fun checkNow() = Unit
+        override fun addCheck() = Unit
+        override fun editCheck(id: Long) = Unit
+        override fun editServices() = Unit
+    }
+
+    private fun monitor(name: String, state: MonitorState, checks: List<CheckEntity>, services: List<String>) {
+        rule.activity.runOnUiThread { rule.activity.setContent { SshPalTheme { Page("Studio box", {}, "Running for 51 days") { p -> Box(Modifier.padding(p)) { MonitorView(state, checks, services, none) } } } } }
+        settle(500)
+        shot(name)
+    }
+
+    @Test fun monitorTroubleDark() = trouble("dark")
+    @Test @Config(qualifiers = "w384dp-h832dp-notnight-xhdpi") fun monitorTroubleLight() = trouble("light")
+    @Test @Config(qualifiers = "w360dp-h740dp-night-xhdpi", fontScale = 1.5f) fun monitorBigText() = trouble("bigtext")
+
+    private fun check(id: Long, name: String) = CheckEntity(id, 1, name, "true", Reader.List.name)
+    private fun site(backup: Row) = listOf(
+        Row(Level.Fine, "Answers", "48 ms"), Row(Level.Info, "Release", "17.0.23 (845d5bc1)"),
+        Row(Level.Fine, "Scheduler", "all 37 recurring hooks scheduled and none overdue"), backup, Row(Level.Fine, "Certificate", "62 days left"), Row(Level.Fine, "Fatals", "none in 24 h"),
+    )
+
+    private fun machine(disk: Int, failed: List<String>, php: String) = Machine(
+        "server", Triple(2.4, 2.1, 1.9), 8, 10L to 20L, 32L * 1024 * 1024, 13L * 1024 * 1024, 4L * 1024 * 1024, 3L * 1024 * 1024, 51L * 86400,
+        listOf(Disk("/", 387L * 1024 * 1024, 387L * 1024 * 1024 * disk / 100, disk)), failed,
+        listOf(ServiceState("nginx", "active", "running"), ServiceState("mariadb", "active", "running"), ServiceState("php-fpm", php, if (php == "active") "running" else "dead")),
+        listOf(Proc(812, "mysql", 22.0, 4_100_000, 900000, "/usr/sbin/mariadbd"), Proc(9120, "root", 14.0, 610_000, 7200, "claude"), Proc(77, "www", 3.0, 180_000, 8000, "php-fpm: pool www")),
+        listOf(Proc(9120, "root", 14.0, 610_000, 7200, "claude"), Proc(9400, "root", 0.4, 540_000, 86000, "claude")), 31,
+    )
+
+    private fun trouble(theme: String) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val orgs = (1..42).map { Row(if (it == 17) Level.Bad else Level.Fine, "org-$it.example.com", if (it == 17) "scheduler stopped 40 min ago" else "") }
+        monitor(
+            "20-monitor-trouble-$theme",
+            MonitorState(
+                machine(88, listOf("certbot.service"), "inactive"), sessions = listOf(TmuxSession("$0", "work", 0, "", 0, 4, "")),
+                results = mapOf(
+                    1L to CheckResult(site(Row(Level.Bad, "Backup", "61 h old")), now), 2L to CheckResult(site(Row(Level.Fine, "Backup", "5 h old")), now),
+                    3L to CheckResult(orgs, now),
+                ),
+            ),
+            listOf(check(1, "crm.example.com"), check(2, "app.example.com"), check(3, "Organizations")), listOf("nginx", "mariadb", "php-fpm"),
+        )
+        rule.onNodeWithTag("monitor").performTouchInput { swipeUp(durationMillis = 400) }
+        settle(400)
+        shot("21-monitor-below-$theme")
+    }
+
+    @Test fun monitorFine() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        monitor(
+            "22-monitor-fine",
+            MonitorState(machine(61, emptyList(), "active"), sessions = listOf(TmuxSession("$0", "work", 0, "", 0, 4, "")), results = mapOf(1L to CheckResult(site(Row(Level.Fine, "Backup", "5 h old")), now), 2L to CheckResult(site(Row(Level.Fine, "Backup", "5 h old")), now))),
+            listOf(check(1, "crm.example.com"), check(2, "app.example.com")), listOf("nginx", "mariadb", "php-fpm"),
+        )
+    }
+
+    private companion object {
+        /** Looks like a coding agent at work; no such program runs. */
+        val FAKE = """
+            title="${'$'}{1:-✳ Fix the import encoding}"
+            printf '\033]2;%s\007' "${'$'}title"
+            for i in ${'$'}(seq 1 40); do echo "  earlier line ${'$'}i"; done
+            printf '\n\033[1m> \033[0mThe CSV import breaks on ž and ř. Find out why.\n\n'
+            printf '\033[38;2;215;119;87m⏺\033[0m I will read the importer first.\n\n'
+            printf '\033[32m⏺\033[0m \033[1mRead\033[0m(src/Import/CsvReader.php)\n  ⎿  Read 142 lines\n\n'
+            printf '\033[32m⏺\033[0m \033[1mUpdate\033[0m(src/Import/CsvReader.php)\n  ⎿  Added 2 lines, removed 1 line\n'
+            printf '     \033[48;2;60;20;24m 41 - ${'$'}row = utf8_encode(${'$'}line); \033[0m\n'
+            printf '     \033[48;2;20;52;30m 41 + ${'$'}row = mb_convert_encoding( \033[0m\n'
+            printf '     \033[48;2;20;52;30m 42 +   ${'$'}line, "UTF-8", ${'$'}from);   \033[0m\n\n'
+            printf '\033[38;2;215;119;87m⏺\033[0m The file was read as Latin-1. Run the\n  tests now?\n\n'
+            printf ' \033[34m❯ 1. Yes\033[0m\n   2. Yes, and do not ask again\n   3. No, tell me what to change\n\n'
+            printf '\033[2m──────────────────────────────────────────\033[0m\n'
+            sleep 600
+        """.trimIndent()
+    }
+}

@@ -8,14 +8,12 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [WorkspaceEntity::class, ClaudeSessionEntity::class],
-    version = 3,
-    exportSchema = false,
+    entities = [WorkspaceEntity::class, SavedCommandEntity::class, CheckEntity::class],
+    version = 4,
 )
 abstract class AppDatabase : RoomDatabase() {
 
     abstract fun workspaceDao(): WorkspaceDao
-    abstract fun claudeSessionDao(): ClaudeSessionDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
@@ -26,27 +24,6 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        /**
-         * v2 → v3: Claude pane gains multi-session support. Each workspace
-         * can now hold N persisted remote-control sessions (= tabs in the
-         * UI), not just one URL on the workspace row. The existing
-         * `workspaces.claudeUrl` column is kept as legacy until a future
-         * release — the new code reads `claude_sessions` instead, but
-         * leaving the column around means a forced downgrade still works.
-         *
-         * Backfill: for every workspace whose claudeUrl is set, seed one
-         * row in claude_sessions so the user's existing tab survives the
-         * upgrade. cwd is the workspace's defaultCwd (best guess —
-         * pre-v3 we never persisted per-session cwd).
-         */
-        /**
-         * SQL tightened to match what Room's codegen would emit byte-for-byte:
-         * backticked identifiers, explicit `ON UPDATE NO ACTION` on the FK,
-         * and a leading DROP to neutralise any half-created table left over
-         * from a previous failed run. Room's schema validator otherwise
-         * throws an IllegalStateException at first DB query, which is what
-         * crashed the app on the first multi-session push.
-         */
         private val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("DROP TABLE IF EXISTS `claude_sessions`")
@@ -79,15 +56,48 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Drops the web sessions and their column, adds the start command, watched services,
+         * saved commands and checks. Row ids stay: the private keys are stored under them.
+         */
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS `claude_sessions`")
+                db.execSQL(
+                    "CREATE TABLE `workspaces_new` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`name` TEXT NOT NULL, `host` TEXT NOT NULL, `port` INTEGER NOT NULL, " +
+                        "`username` TEXT NOT NULL, `defaultCwd` TEXT NOT NULL, `knownHostKeyFingerprint` TEXT, " +
+                        "`startCommand` TEXT NOT NULL DEFAULT 'claude', `services` TEXT NOT NULL DEFAULT '')",
+                )
+                db.execSQL(
+                    "INSERT INTO `workspaces_new` (`id`, `name`, `host`, `port`, `username`, `defaultCwd`, `knownHostKeyFingerprint`) " +
+                        "SELECT `id`, `name`, `host`, `port`, `username`, `defaultCwd`, `knownHostKeyFingerprint` FROM `workspaces`",
+                )
+                db.execSQL("DROP TABLE `workspaces`")
+                db.execSQL("ALTER TABLE `workspaces_new` RENAME TO `workspaces`")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `saved_commands` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`workspaceId` INTEGER NOT NULL, `label` TEXT NOT NULL, `command` TEXT NOT NULL, " +
+                        "FOREIGN KEY(`workspaceId`) REFERENCES `workspaces`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_saved_commands_workspaceId` ON `saved_commands` (`workspaceId`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `checks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`workspaceId` INTEGER NOT NULL, `name` TEXT NOT NULL, `command` TEXT NOT NULL, `reader` TEXT NOT NULL, " +
+                        "`warnAt` REAL, `badAt` REAL, `unit` TEXT NOT NULL, `expect` TEXT NOT NULL, `everySeconds` INTEGER NOT NULL, " +
+                        "FOREIGN KEY(`workspaceId`) REFERENCES `workspaces`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_checks_workspaceId` ON `checks` (`workspaceId`)")
+            }
+        }
+
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
                 "sshpal.db",
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
-                .fallbackToDestructiveMigration()
-                .fallbackToDestructiveMigrationOnDowngrade()
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
                 .also { instance = it }
         }

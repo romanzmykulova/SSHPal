@@ -1,48 +1,53 @@
-name: Smoke test
+name: Emulator test
 
-# Boots an x86_64 emulator, installs the debug APK, launches MainActivity,
-# waits a few seconds, and dumps logcat. Fails if any FATAL EXCEPTION /
-# AndroidRuntime error is logged in the package's PID — meaning the app
-# crashed at startup. Use this when on-device dogfood reports "app stopped"
-# and you don't have adb access to the phone.
+# Installs the last version before 1.0, lets it save a server and a key, updates it to this build and
+# uses the app against a throwaway sshd on the runner. Screenshots and the verdict go to the orphan
+# branch ci-shots, which is overwritten every time and has nothing to do with main.
 
 on:
   push:
-    branches: [main]
+    branches: [main, terminal-monitor]
   workflow_dispatch:
 
 permissions:
   contents: write
 
+env:
+  OLD_COMMIT: b259b71
+
 jobs:
-  smoke:
+  emulator:
     runs-on: ubuntu-latest
-
-    # Emulator runner needs KVM, which the standard ubuntu-latest image
-    # provides via /dev/kvm. The matrix is just for documentation — single
-    # API level keeps wall time down.
-    strategy:
-      matrix:
-        api-level: [34]
-
+    timeout-minutes: 60
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Build the old and the new app
+        run: |
+          mkdir -p /tmp/apk
+          git worktree add /tmp/old "$OLD_COMMIT"
+          (cd /tmp/old && ./gradlew assembleDebug --quiet)
+          cp /tmp/old/app/build/outputs/apk/debug/app-debug.apk /tmp/apk/old.apk
+          ./gradlew assembleRelease --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk /tmp/apk/new.apk
+          keytool -genkeypair -storetype PKCS12 -keystore /tmp/apk/throwaway.p12 -storepass throwaway -alias sshpal \
+            -keyalg RSA -keysize 3072 -validity 100 -dname CN=throwaway
+          SSHPAL_KEYSTORE=/tmp/apk/throwaway.p12 SSHPAL_KEYSTORE_PASSWORD=throwaway tools/sign-release.sh /tmp/apk/new.apk /tmp/apk/rotated.apk
 
-      - name: Make gradlew executable
-        run: chmod +x ./gradlew
-
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --stacktrace
+      - name: Start a throwaway SSH server
+        run: |
+          sudo apt-get install -y -q tmux openssh-server >/dev/null
+          sudo mkdir -p /run/sshd
+          # Without PAM sshd refuses an account whose password is locked.
+          sudo usermod -p '*' "$USER"
+          tools/lab-sshd.sh start /tmp/lab 2299
 
       - name: Enable KVM
         run: |
@@ -50,123 +55,24 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: AVD cache
-        uses: actions/cache@v4
-        id: avd-cache
-        with:
-          path: |
-            ~/.android/avd/*
-            ~/.android/adb*
-          key: avd-${{ matrix.api-level }}
-
-      - name: Create AVD and generate snapshot for caching
-        if: steps.avd-cache.outputs.cache-hit != 'true'
+      - name: Use the app
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: ${{ matrix.api-level }}
+          api-level: 34
           arch: x86_64
-          force-avd-creation: false
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          disable-animations: true
-          script: echo "AVD warm-up complete"
-
-      - name: Run smoke test on emulator
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: ${{ matrix.api-level }}
-          arch: x86_64
-          force-avd-creation: false
+          profile: pixel_6
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: |
-            # Write every interesting state into /tmp/smoke-verdict.log
-            # explicitly. No exec/set -x — past attempts to capture shell
-            # trace via redirects all came back empty, suggesting the
-            # action's wrapper interferes. Plain `echo … >> file` works.
-            LOG=/tmp/smoke-verdict.log
-            : > "$LOG"
-            echo "=== smoke run start $(date -u) ===" >> "$LOG"
+          script: timeout 1500 python3 tools/emulator_test.py /tmp/apk/old.apk /tmp/apk/new.apk /tmp/apk/rotated.apk /tmp/lab /tmp/shots
 
-            set +e
-            adb wait-for-device
-            echo "STAGE: device ready, rc=$?" >> "$LOG"
-
-            adb shell input keyevent 82 || true
-
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            echo "STAGE: install rc=$?" >> "$LOG"
-
-            adb logcat -c
-            echo "STAGE: logcat cleared, rc=$?" >> "$LOG"
-
-            adb shell am start -W -n cz.netbite.sshpal/.MainActivity
-            START_RC=$?
-            echo "STAGE: am start rc=$START_RC" >> "$LOG"
-
-            sleep 10
-            echo "STAGE: 10s sleep done" >> "$LOG"
-
-            adb logcat -d > /tmp/logcat-full.txt
-            echo "STAGE: logcat dumped, lines=$(wc -l < /tmp/logcat-full.txt)" >> "$LOG"
-
-            adb shell run-as cz.netbite.sshpal cat files/crash.log >> "$LOG" 2>/dev/null
-            echo "STAGE: crash.log read attempted" >> "$LOG"
-
-            CRASHED=0
-            FATAL_HITS=$(grep -cE "FATAL EXCEPTION|signal 11" /tmp/logcat-full.txt)
-            AR_HITS=$(grep -cE "AndroidRuntime.*cz\\.netbite\\.sshpal" /tmp/logcat-full.txt)
-            DISPLAYED_HITS=$(grep -c "Displayed cz.netbite.sshpal" /tmp/logcat-full.txt)
-            echo "GREP: FATAL=$FATAL_HITS AR=$AR_HITS DISPLAYED=$DISPLAYED_HITS" >> "$LOG"
-
-            if [ "$FATAL_HITS" -gt 0 ]; then CRASHED=1; echo "FAIL: FATAL EXCEPTION present" >> "$LOG"; fi
-            if [ "$AR_HITS" -gt 0 ]; then CRASHED=1; echo "FAIL: AndroidRuntime for our package" >> "$LOG"; fi
-            if [ "$DISPLAYED_HITS" -eq 0 ]; then CRASHED=1; echo "FAIL: never reached Displayed" >> "$LOG"; fi
-
-            adb shell ps -A 2>/dev/null | grep -i sshpal >> "$LOG" || echo "(no sshpal in ps)" >> "$LOG"
-
-            echo "VERDICT: CRASHED=$CRASHED $([ $CRASHED -eq 0 ] && echo PASS || echo FAIL)" >> "$LOG"
-
-            if [ "$CRASHED" -ne 0 ]; then
-              exit 1
-            fi
-            echo "Smoke test PASSED"
-            exit 0
-
-      - name: Upload full logcat
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: logcat-api-${{ matrix.api-level }}
-          path: /tmp/logcat-full.txt
-          if-no-files-found: warn
-
-      # Always commit logs back to main so we can pull and diagnose without
-      # GitHub auth (the artifact + step-log endpoints need a token we
-      # don't have on the dev host). Push via HEAD:main so we don't need
-      # to leave detached HEAD set by actions/checkout. A publish-debug
-      # snapshot of /tmp contents goes alongside the logcat so we can see
-      # whether the previous step's files even exist.
-      - name: Publish logs to repo (always)
+      - name: Publish screenshots to ci-shots
         if: always()
         run: |
-          mkdir -p ci-logs
-          PREFIX="ci-logs/smoke-${{ github.run_id }}-api${{ matrix.api-level }}"
-          {
-            echo "=== publish step at $(date -u) ==="
-            echo "pwd: $(pwd)"
-            echo "files in /tmp:"
-            ls -la /tmp/ 2>&1 | grep -E "logcat|smoke|sshpal" || echo "(no matches)"
-            echo "logcat-full.txt: $([ -f /tmp/logcat-full.txt ] && echo "yes ($(wc -l < /tmp/logcat-full.txt) lines)" || echo "missing")"
-            echo "smoke-verdict.log: $([ -f /tmp/smoke-verdict.log ] && echo "yes ($(wc -l < /tmp/smoke-verdict.log) lines)" || echo "missing")"
-          } > "${PREFIX}-publish.log"
-
-          cp /tmp/logcat-full.txt "${PREFIX}.log" 2>/dev/null || echo "(no logcat to copy)" >> "${PREFIX}-publish.log"
-          cp /tmp/smoke-verdict.log "${PREFIX}-verdict.log" 2>/dev/null || echo "(no verdict to copy)" >> "${PREFIX}-publish.log"
-
+          mkdir -p /tmp/shots; cd /tmp/shots
+          [ -f result.txt ] || echo "no result: the test did not finish" > result.txt
+          echo "commit ${{ github.sha }}" >> result.txt
+          git init -q; git checkout -q -b ci-shots
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git fetch origin main
-          git add ci-logs/
-          git diff --cached --stat
-          git commit -m "ci: smoke logs from run ${{ github.run_id }}" || echo "nothing to commit"
-          git push origin HEAD:main || echo "push failed"
+          git add -A; git commit -q -m "Screenshots of ${{ github.sha }}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-shots

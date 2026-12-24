@@ -1,0 +1,386 @@
+package cz.netbite.sshpal
+
+import android.app.Application
+import android.os.Looper
+import cz.netbite.sshpal.data.WorkspaceEntity
+import cz.netbite.sshpal.monitor.Checks
+import cz.netbite.sshpal.monitor.Machine
+import cz.netbite.sshpal.monitor.Reader
+import cz.netbite.sshpal.monitor.Templates
+import cz.netbite.sshpal.ssh.ConnectOutcome
+import cz.netbite.sshpal.ssh.SshConnector
+import cz.netbite.sshpal.term.ConnState
+import cz.netbite.sshpal.term.ConnectionHost
+import cz.netbite.sshpal.term.Failure
+import cz.netbite.sshpal.term.ServerConnection
+import cz.netbite.sshpal.term.Tmux
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
+import net.i2p.crypto.eddsa.EdDSASecurityProvider
+import org.bouncycastle.jce.provider.BouncyCastleProvider
+import org.connectbot.terminal.VTermKey
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.io.File
+import java.security.Security
+import java.util.concurrent.TimeUnit
+
+/**
+ * The app's own connection against a real sshd and tmux: `tools/lab-sshd.sh start <folder>`, then run with
+ * SSHPAL_LAB=<folder> and SSHPAL_HOST_JNI=<folder of the host-built terminal library>. Skipped otherwise.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class LabTest {
+
+    private val lab = System.getenv("SSHPAL_LAB").orEmpty()
+    private val port = System.getenv("SSHPAL_LAB_PORT")?.toIntOrNull() ?: 2299
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val host = Host()
+    private val open = mutableListOf<ServerConnection>()
+
+    private inner class Host : ConnectionHost {
+        var server = WorkspaceEntity(1, "lab", "127.0.0.1", port, System.getProperty("user.name")!!, "")
+        var key = if (lab.isEmpty()) "" else File(lab, "client").readText()
+        var online = true
+        var last: Pair<String, Long>? = null
+        var copied: String? = null
+        override suspend fun server(id: Long) = server
+        override suspend fun connect(server: WorkspaceEntity, onUnknownHost: suspend (String) -> Boolean): ConnectOutcome? =
+            if (key.isEmpty()) null else SshConnector().connect(server, key, null, onUnknownHost)
+        override suspend fun trustHostKey(id: Long, fingerprint: String) { server = server.copy(knownHostKeyFingerprint = fingerprint) }
+        override fun isOnline() = online
+        override fun lastSession(id: Long) = last
+        override fun rememberSession(id: Long, name: String, at: Long) { last = name to at }
+        override fun copyFromServer(text: String) { copied = text }
+    }
+
+    @Before fun setUp() {
+        assumeTrue(lab.isNotEmpty())
+        Security.addProvider(EdDSASecurityProvider())
+        Security.removeProvider("BC")
+        Security.insertProviderAt(BouncyCastleProvider(), 1)
+        server("start")
+        tmux("kill-server")
+    }
+
+    @After fun tearDown() {
+        if (lab.isEmpty()) return
+        open.forEach { it.disconnect() }
+        Thread.sleep(300)
+        tmux("kill-server")
+    }
+
+    private fun sh(vararg command: String): String {
+        val p = ProcessBuilder(*command).redirectErrorStream(true).apply {
+            environment()["TMUX_TMPDIR"] = "$lab/tmux"
+            environment()["HOME"] = "$lab/home"
+            environment()["SHELL"] = "/bin/bash"
+            environment().remove("TMUX")
+        }.start()
+        val out = p.inputStream.bufferedReader().readText()
+        p.waitFor(10, TimeUnit.SECONDS)
+        return out.trim()
+    }
+
+    private fun tmux(vararg args: String) = sh("tmux", "-u", *args)
+    private fun server(action: String) = sh("bash", File("../tools/lab-sshd.sh").path, action, lab, port.toString())
+    private fun sessions() = tmux("list-sessions", "-F", "#{session_name}").lines().filter { it.isNotBlank() }
+
+    private fun until(what: String, seconds: Int = 15, condition: () -> Boolean) {
+        val end = System.currentTimeMillis() + seconds * 1000
+        while (System.currentTimeMillis() < end) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (condition()) return
+            Thread.sleep(40)
+        }
+        throw AssertionError("not in time: $what; state=${open.lastOrNull()?.state?.value}\n${screen()}")
+    }
+
+    private fun screen() = open.lastOrNull()?.emulator?.text().orEmpty()
+
+    private fun connect(tag: String = "test", trust: Boolean = true): ServerConnection {
+        val c = ServerConnection(1, Tmux(tag), host, scope).also { open += it }
+        c.connect()
+        until("trust or connected") { c.state.value.let { it is ConnState.AskTrust || !(it is ConnState.Connecting || it is ConnState.Idle) } }
+        if (c.state.value is ConnState.AskTrust) c.answerTrust(trust)
+        until("decided") { c.state.value.let { it is ConnState.Connected || it is ConnState.Failed } }
+        return c
+    }
+
+    private fun type(c: ServerConnection, text: String) = text.codePoints().forEach { c.emulator.dispatchCharacter(0, it) }
+
+    @Test fun joinsTheMostRecentSessionAndLeavesNothingBehind() {
+        tmux("new-session", "-d", "-s", "old", "-x", "180", "-y", "50")
+        Thread.sleep(1100)
+        tmux("new-session", "-d", "-s", "work", "-x", "180", "-y", "50")
+        tmux("new-window", "-t", "=work:", "-n", "second")
+        tmux("select-window", "-t", "=work:0")
+        val c = connect()
+        assertEquals("work", c.session.value)
+        until("windows") { c.windows.value.size == 2 }
+        c.selectWindow(c.windows.value[1])
+        until("phone moved") { tmux("display-message", "-p", "-t", "=work-phone-test:", "#{window_index}") == "1" }
+        assertEquals("the computer's window must not move", "0", tmux("display-message", "-p", "-t", "=work:", "#{window_index}"))
+        assertEquals("on", tmux("show-options", "-v", "-A", "-t", "=work:", "status"))
+        assertEquals("off", tmux("show-options", "-v", "-A", "-t", "=work-phone-test:", "status"))
+        c.disconnect()
+        until("phone session gone") { sessions() == listOf("old", "work") }
+        assertEquals("2", tmux("display-message", "-p", "-t", "=work:", "#{session_windows}"))
+    }
+
+    @Test fun createsASessionOnlyWhenThereIsNone() {
+        val c = connect()
+        assertEquals("main", c.session.value)
+        until("both") { sessions() == listOf("main", "main-phone-test") }
+        c.disconnect()
+        until("one stays") { sessions() == listOf("main") }
+    }
+
+    @Test fun typesCzechAndKeysAndPastes() {
+        val c = connect()
+        until("prompt") { screen().contains("demo@server") }
+        type(c, "echo Příliš žluťoučký kůň")
+        c.emulator.dispatchKey(0, VTermKey.ENTER)
+        until("czech") { screen().lines().any { it.startsWith("Příliš žluťoučký kůň") } }
+        type(c, "cat -v")
+        c.emulator.dispatchKey(0, VTermKey.ENTER)
+        Thread.sleep(300)
+        c.emulator.dispatchCharacter(4, 'a'.code)
+        c.emulator.dispatchKey(1, VTermKey.TAB)
+        c.emulator.dispatchKey(0, VTermKey.UP)
+        c.emulator.dispatchKey(0, VTermKey.ENTER)
+        until("keys") { screen().contains(Regex("\\^A\\^\\[\\[Z\\^\\[[\\[O]A")) }
+        c.emulator.dispatchCharacter(4, 'c'.code)
+        Thread.sleep(300)
+        c.paste("echo one\necho two")
+        until("bracketed paste waits") { screen().contains("echo two") }
+        Thread.sleep(300)
+        assertFalse("a pasted line break must not run it", screen().lines().any { it.trim() == "one" })
+        c.emulator.dispatchKey(0, VTermKey.ENTER)
+        until("pasted ran") { screen().lines().any { it.trim() == "two" } }
+    }
+
+    @Test fun comesBackToTheSameWindowAfterADrop() {
+        tmux("new-session", "-d", "-s", "work")
+        tmux("new-window", "-t", "=work:")
+        tmux("select-window", "-t", "=work:0")
+        val c = connect()
+        until("windows") { c.windows.value.size == 2 }
+        c.selectWindow(c.windows.value[1])
+        until("second") { c.windows.value.lastOrNull()?.active == true }
+        type(c, "echo before-the-drop")
+        c.emulator.dispatchKey(0, VTermKey.ENTER)
+        until("typed") { screen().lines().any { it.trim() == "before-the-drop" } }
+        // Something newer on the server must not pull the phone elsewhere.
+        tmux("new-session", "-d", "-s", "newer")
+        server("down")
+        until("reconnecting") { c.state.value is ConnState.Reconnecting }
+        assertTrue("the last screen stays", screen().contains("before-the-drop"))
+        type(c, "LOST")
+        Thread.sleep(2500)
+        server("start")
+        val began = System.currentTimeMillis()
+        c.checkNow()
+        until("back") { c.state.value == ConnState.Connected }
+        println("reconnected in ${System.currentTimeMillis() - began} ms")
+        assertEquals("work", c.session.value)
+        until("same window") { tmux("display-message", "-p", "-t", "=work-phone-test:", "#{window_index}") == "1" }
+        until("redrawn") { screen().contains("before-the-drop") }
+        assertFalse("keys typed into a dead line are not replayed", screen().contains("LOST"))
+    }
+
+    @Test fun noticesASilentLineAndTakesItsPlace() {
+        tmux("new-session", "-d", "-s", "work")
+        val c = connect()
+        type(c, "echo here")
+        c.emulator.dispatchKey(0, VTermKey.ENTER)
+        until("typed") { screen().lines().any { it.trim() == "here" } }
+        server("freeze")
+        c.checkNow()
+        val began = System.currentTimeMillis()
+        until("noticed") { c.state.value is ConnState.Reconnecting }
+        until("back") { c.state.value == ConnState.Connected }
+        println("silent line replaced in ${System.currentTimeMillis() - began} ms")
+        assertEquals(listOf("work", "work-phone-test"), sessions())
+        type(c, "echo again")
+        c.emulator.dispatchKey(0, VTermKey.ENTER)
+        until("works") { screen().lines().any { it.trim() == "again" } }
+    }
+
+    @Test fun survivesTheEndOfTheSessionItJoined() {
+        tmux("new-session", "-d", "-s", "work")
+        val c = connect()
+        until("joined") { sessions().size == 2 }
+        tmux("kill-session", "-t", "=work")
+        Thread.sleep(300)
+        assertEquals(ConnState.Connected, c.state.value)
+        c.disconnect()
+        until("alone") { tmux("list-sessions", "-F", "#{session_attached}") == "0" }
+        val again = connect()
+        assertEquals("work", again.session.value)
+        until("renamed back") { sessions() == listOf("work", "work-phone-test") }
+        assertEquals("on", tmux("show-options", "-v", "-A", "-t", "=work:", "status"))
+    }
+
+    @Test fun switchesCreatesRenamesAndEndsSessions() {
+        tmux("new-session", "-d", "-s", "a")
+        val c = connect()
+        c.switchSession("b")
+        until("b made") { c.session.value == "b" && c.state.value == ConnState.Connected }
+        until("a is alone") { sessions() == listOf("a", "b", "b-phone-test") }
+        c.renameSession("b", "beta x")
+        until("renamed") { c.session.value == "beta x" }
+        until("still works") { runBlocking { c.refreshWindows() }; c.windows.value.isNotEmpty() }
+        assertEquals(listOf("a", "beta x", "beta x-phone-test"), sessions())
+        val (own, all) = runBlocking { c.sessions() }
+        assertEquals(setOf("a", "beta x"), own.map { it.name }.toSet())
+        c.endSession(own.first { it.name == "beta x" }, all)
+        until("ended") { c.state.value == ConnState.Ended }
+        assertEquals(listOf("a"), sessions())
+    }
+
+    @Test fun typesACommandWithoutRunningIt() {
+        tmux("new-session", "-d", "-s", "work")
+        val c = connect()
+        c.newWindow("/tmp", "echo it's \$HOME\nrm x")
+        until("typed") { screen().contains("echo it's \$HOME rm x") }
+        Thread.sleep(500)
+        assertFalse(screen().contains("it's $lab"))
+        assertTrue(screen().contains("/tmp"))
+        assertEquals("the computer stays", "0", tmux("display-message", "-p", "-t", "=work:", "#{window_index}"))
+        c.newWindow("~", "echo started-\$((40+2))", run = true)
+        until("ran") { screen().contains("started-42") }
+    }
+
+    @Test fun scrollsBackAndTypingReturnsToThePresent() {
+        val c = connect()
+        type(c, "seq 1 300")
+        c.emulator.dispatchKey(0, VTermKey.ENTER)
+        until("listed") { screen().contains("300") }
+        c.wheel(up = true, column = 5, row = 5, times = 4)
+        until("scrolled") { !screen().lines().any { it.trim() == "300" } }
+        until("noticed") { c.scrolled.value }
+        type(c, "echo quick")
+        c.emulator.dispatchKey(0, VTermKey.ENTER)
+        until("typed into the shell") { screen().lines().any { it.trim() == "quick" } }
+        assertFalse(c.scrolled.value)
+        assertTrue(runBlocking { c.history() }!!.lines().containsAll(listOf("1", "300", "quick")))
+    }
+
+    @Test fun drawsFullScreenProgramsAndFollowsTheSize() {
+        val c = connect()
+        type(c, "seq 1 500 | less")
+        c.emulator.dispatchKey(0, VTermKey.ENTER)
+        until("less") { screen().trimEnd().lines().last().startsWith(":") }
+        c.emulator.resize(12, 60)
+        until("resized") { tmux("display-message", "-p", "-t", "=main-phone-test:", "#{window_width}x#{window_height}") == "60x12" }
+        Thread.sleep(300)
+        until("settled") { screen().lines().first().trim().toIntOrNull() != null }
+        val top = screen().lines().first().trim().toInt()
+        c.emulator.dispatchKey(0, VTermKey.PAGEDOWN)
+        until("next page") { screen().lines().first().trim() == "${top + 11}" }
+        type(c, "q")
+        until("prompt") { screen().trimEnd().endsWith("$") }
+        type(c, "printf '\\033[38;2;10;200;30mTRUE\\033[0m\\n'; printf '\\033]52;c;aGVsbG8=\\a'; tput colors")
+        c.emulator.dispatchKey(0, VTermKey.ENTER)
+        until("color") { screen().contains("TRUE") }
+    }
+
+    @Test fun stopsHardWhenTheHostKeyChanges() {
+        host.server = host.server.copy(knownHostKeyFingerprint = "SHA256:" + "A".repeat(43))
+        val c = connect()
+        val failed = c.state.value as ConnState.Failed
+        assertEquals(Failure.HostKeyChanged, failed.why)
+        assertTrue(failed.detail.startsWith("SHA256:"))
+        assertEquals("nothing may reach the server", listOf<String>(), sessions().filter { it.contains("phone") })
+        Thread.sleep(1500)
+        assertTrue("no retry", c.state.value is ConnState.Failed)
+    }
+
+    @Test fun upgradesAFingerprintSavedByTheOldApp() {
+        val md5 = sh("ssh-keygen", "-l", "-E", "md5", "-f", "$lab/host_ed25519.pub").split(' ')[1].removePrefix("MD5:")
+        host.server = host.server.copy(knownHostKeyFingerprint = "SHA256:$md5")
+        assertEquals(ConnState.Connected, connect().state.value)
+        assertEquals(sh("ssh-keygen", "-lf", "$lab/host_ed25519.pub").split(' ')[1], host.server.knownHostKeyFingerprint)
+    }
+
+    @Test fun trustsAnotherKeyOfTheSameServer() {
+        val rsa = sh("ssh-keygen", "-lf", "$lab/host_rsa.pub").split(' ')[1]
+        host.server = host.server.copy(knownHostKeyFingerprint = rsa)
+        assertEquals(ConnState.Connected, connect().state.value)
+    }
+
+    @Test fun refusalsAreFinalAndExplained() {
+        val c = connect(trust = false)
+        assertEquals(Failure.HostKeyRejected, (c.state.value as ConnState.Failed).why)
+        assertEquals(null, host.server.knownHostKeyFingerprint)
+        host.key = cz.netbite.sshpal.ssh.KeyPairGenerator.generateEd25519("x").privatePem
+        assertEquals(Failure.KeyRefused, (connect().state.value as ConnState.Failed).why)
+        host.key = "nonsense"
+        assertEquals(Failure.BadKey, (connect().state.value as ConnState.Failed).why)
+        host.key = File(lab, "client").readText()
+        host.server = host.server.copy(port = 1)
+        assertEquals(Failure.Unreachable, (connect().state.value as ConnState.Failed).why)
+    }
+
+    @Test fun aGeneratedKeyOpensTheServer() {
+        val made = cz.netbite.sshpal.ssh.KeyPairGenerator.generateEd25519("my phone")
+        val file = File(lab, "authorized")
+        val before = file.readText()
+        try {
+            file.appendText(made.publicSshLine + "\n")
+            host.key = made.privatePem
+            assertEquals(ConnState.Connected, connect().state.value)
+            assertEquals(made.publicSshLine.split(' ')[1], cz.netbite.sshpal.ssh.KeyPairGenerator.publicLine(made.privatePem, null)!!.split(' ')[1])
+        } finally {
+            file.writeText(before)
+        }
+    }
+
+    @Test fun readsThisMachineAndChecks() = runBlocking {
+        val c = connect()
+        val first = Machine.parse(c.exec(Machine.script(listOf("ssh", "no-such-unit")))!!.output)!!
+        Thread.sleep(700)
+        val second = Machine.parse(c.exec(Machine.script(emptyList()))!!.output)!!
+        val cpu = Machine.cpuPercent(first.cpuTicks, second.cpuTicks)
+        println("machine: cores=${first.cores} load=${first.load} mem=${first.memPercent}% disks=${first.disks.size} failed=${first.failedUnits?.size} cpu=$cpu top=${first.processes.size} claude=${first.claudes.size}")
+        assertTrue(first.memTotalKb > 100_000 && first.disks.isNotEmpty() && first.processes.isNotEmpty())
+        assertNotEquals(null, cpu)
+        assertEquals(listOf("ssh", "no-such-unit"), first.services.map { it.unit })
+        assertFalse(first.services[1].ok)
+        val slow = c.exec("sleep 9", 700)!!
+        assertTrue(slow.timedOut)
+        val linux = Templates.all.last().build(mapOf("backups" to "$lab/home"))
+        val rows = Checks.read(linux, c.exec(linux.command)!!)
+        println("linux: " + rows.joinToString { "${it.level} ${it.name} ${it.detail}" })
+        assertEquals(Reader.List.name, linux.reader)
+        assertTrue(rows.size >= 4)
+    }
+
+    @Test fun staysOpenWhileNothingHappens() {
+        val c = connect()
+        until("prompt") { screen().contains("demo@server") }
+        // Longer than every handshake timeout: silence must not count as a failure.
+        val end = System.currentTimeMillis() + 50_000
+        while (System.currentTimeMillis() < end) {
+            assertEquals(ConnState.Connected, c.state.value)
+            Thread.sleep(500)
+        }
+        type(c, "echo alive")
+        c.emulator.dispatchKey(0, VTermKey.ENTER)
+        until("alive") { screen().lines().any { it.trim() == "alive" } }
+    }
+}

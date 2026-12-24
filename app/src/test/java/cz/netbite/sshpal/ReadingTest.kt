@@ -1,0 +1,78 @@
+package cz.netbite.sshpal
+
+import android.app.Application
+import cz.netbite.sshpal.data.CheckEntity
+import cz.netbite.sshpal.monitor.Checks
+import cz.netbite.sshpal.monitor.Level
+import cz.netbite.sshpal.monitor.Reader
+import cz.netbite.sshpal.ssh.ExecResult
+import cz.netbite.sshpal.term.AttachPlan
+import cz.netbite.sshpal.term.Tmux
+import cz.netbite.sshpal.term.TmuxWindow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class ReadingTest {
+
+    private fun level(reader: Reader, output: String, exit: Int? = 0, warn: Double? = null, bad: Double? = null, expect: String = "", timedOut: Boolean = false) =
+        Checks.read(CheckEntity(1, 1, "x", "c", reader.name, warn, bad, expect = expect), ExecResult(exit, output, timedOut)).first().level
+
+    @Test fun readsAnswers() {
+        assertEquals(listOf(Level.Fine, Level.Warn, Level.Bad), listOf(0, 1, 2).map { level(Reader.ExitCode, "", it) })
+        assertEquals(listOf(Level.Fine, Level.Warn, Level.Bad), listOf("70 %", "85", "disk 97,5").map { level(Reader.Number, it, warn = 80.0, bad = 95.0) })
+        assertEquals("fewer days left is worse", listOf(Level.Fine, Level.Warn, Level.Bad), listOf("60", "20", "3").map { level(Reader.Number, it, warn = 20.0, bad = 7.0) })
+        assertEquals(Level.Unknown, level(Reader.Number, "no idea"))
+        assertEquals(Level.Fine, level(Reader.Contains, "status: ok", expect = "ok"))
+        assertEquals(Level.Bad, level(Reader.Contains, "", expect = "ok"))
+        assertEquals(Level.Fine, level(Reader.Silent, ""))
+        assertEquals(Level.Bad, level(Reader.Silent, "boom"))
+        assertEquals("a command that failed silently answered nothing", Level.Unknown, level(Reader.Silent, "", 2))
+        assertEquals("a missing command is not a verdict", Level.Unknown, level(Reader.ExitCode, "sh: x: not found", 127))
+        assertEquals(Level.Unknown, level(Reader.Show, "", null, timedOut = true))
+    }
+
+    @Test fun readsLists() {
+        val rows = Checks.read(CheckEntity(1, 1, "orgs", "c", Reader.List.name), ExecResult(0, "ok\tone\t\nnoise\nbad\ttwo\tlate\twith tab"))
+        assertEquals(listOf("one", "two"), rows.map { it.name })
+        assertEquals("late with tab", rows[1].detail)
+        assertEquals(Level.Unknown, Checks.read(CheckEntity(1, 1, "orgs", "c", Reader.List.name), ExecResult(0, "")).single().level)
+    }
+
+    @Test fun checksTravelBetweenPhones() {
+        val checks = listOf(CheckEntity(5, 1, "A", "echo \"1\"\ndf", Reader.Number.name, 80.0, 95.0, "%", "", 120), CheckEntity(6, 1, "B", "true", Reader.List.name))
+        assertEquals(checks.map { it.copy(id = 0, workspaceId = 9) }, Checks.import(Checks.export(checks), 9))
+        assertEquals(null, Checks.import("hello", 9))
+        assertEquals(null, Checks.import(Checks.export(checks).replace("\"List\"", "\"Nonsense\""), 9))
+    }
+
+    private val tmux = Tmux("t")
+    private fun probe(version: String, vararg sessions: String) = tmux.parseProbe("tmux $version\n1000\n" + sessions.joinToString("\n"))
+
+    @Test fun choosesHowToJoin() {
+        val two = probe("3.6", "$0\told\t100\t\t0\t1\t", "$1\tnew\t200\t\t1\t2\t")
+        assertEquals("new", (tmux.plan(two, null, null, null, "") as AttachPlan.Tmux).session)
+        assertEquals("work from the phone counts", "old", (tmux.plan(two, null, "old" to 300L, null, "") as AttachPlan.Tmux).session)
+        assertEquals("newer work on the computer wins", "new", (tmux.plan(two, null, "old" to 150L, null, "") as AttachPlan.Tmux).session)
+        assertTrue(tmux.plan(two, null, null, null, "").command.contains("keep-last"))
+        assertFalse("unknown there, and fatal to the chain", tmux.plan(probe("3.2a", "$0\told\t100\t\t0\t1\t"), null, null, null, "").command.contains("destroy-unattached"))
+        assertFalse(tmux.plan(probe("3.0", "$0\told\t100\t\t0\t1\t"), null, null, null, "").command.contains("-T RGB"))
+        assertTrue(tmux.plan(tmux.parseProbe("none"), null, null, null, "") is AttachPlan.PlainShell)
+    }
+
+    @Test fun namesWindowsAsAPersonWould() {
+        fun window(name: String, auto: Boolean, title: String, command: String) = TmuxWindow("@1", 0, name, auto, title, true, false, command, "/", "box")
+        assertEquals("deploy", window("deploy", false, "✳ Fix it", "claude").label)
+        assertEquals("Fix it", window("claude", true, "✳ Fix it", "claude").label)
+        assertEquals("Fix it", window("claude", true, "⠂ Fix it", "claude").label)
+        assertTrue(window("claude", true, "⠂ Fix it", "claude").working)
+        assertFalse(window("claude", true, "✳ Fix it", "claude").working)
+        assertEquals("bash", window("bash", true, "box", "bash").label)
+    }
+}
