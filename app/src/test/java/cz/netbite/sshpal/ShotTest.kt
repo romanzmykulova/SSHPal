@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.activity.ComponentActivity
@@ -171,8 +172,11 @@ class ShotTest {
         val c = app.connections.get(id)
         c.answerTrust(true)
         until("connected") { c.state.value == ConnState.Connected && c.windows.value.size == 3 }
+        tmux("new-session", "-d", "-s", "desktop", "bash $lab/home/fake.sh '⠂ Prepare the client presentation'")
+        tmux("new-window", "-d", "-t", "=desktop:")
+        app.settings.pinSession(id, "work")
         rule.onNodeWithTag("title").performClick()
-        settle(1200)
+        settle(2500)
         shot("05-sessions")
         rule.activity.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
     }
@@ -206,10 +210,16 @@ class ShotTest {
         tmux("select-pane", "-t", "=work:1", "-T", "✳ Write the release notes")
         until("finished") { runBlocking { c.refreshWindows() }; c.finished.value.size == 1 }
         settle()
+        tmux("new-session", "-d", "-s", "desktop", "bash $lab/home/fake.sh '⠂ Prepare the client presentation'")
+        tmux("new-window", "-d", "-t", "=desktop:")
+        tmux("kill-window", "-t", "=work:4"); tmux("kill-window", "-t", "=work:3"); tmux("kill-window", "-t", "=work:2")
+        until("sessions") { runBlocking { c.refreshWindows(); c.refreshOverview() }; c.sessionsSeen.value!!.sessions.size == 2 && c.windows.value.size == 2 }
+        settle(400)
         shot("40-tabs-$theme")
-        rule.onNodeWithTag("all-windows").performClick()
+        rule.onNodeWithTag("tab:desktop").performTouchInput { longClick() }
         settle(600)
-        shot("41-all-windows-$theme")
+        shot("42-session-menu-$theme")
+        rule.activity.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
     }
 
     @Test @Config(qualifiers = "w832dp-h384dp-night-xhdpi") fun landscape() {

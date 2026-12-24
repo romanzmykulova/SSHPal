@@ -112,7 +112,15 @@ class Connections(
 
     override suspend fun trustHostKey(id: Long, fingerprint: String) = repository.dao.setHostKey(id, fingerprint)
     override fun isOnline(): Boolean = online
-    override fun lastSession(id: Long) = settings.lastSession(id)
+    /** A pinned session wins over any newer work; when it is gone, the most recently used one opens. */
+    override fun lastSession(id: Long) = settings.pinnedSession(id)?.let { it to Long.MAX_VALUE } ?: settings.lastSession(id)
+    override fun sessionRenamed(id: Long, from: String, to: String) {
+        if (settings.pinnedSession(id) == from) settings.pinSession(id, to)
+        if (from in settings.hiddenSessions(id)) {
+            settings.hideSession(id, from, false)
+            settings.hideSession(id, to, true)
+        }
+    }
     override fun rememberSession(id: Long, name: String, at: Long) = settings.rememberSession(id, name, at)
     override fun copyFromServer(text: String) {
         scope.launch { copyPrivately(context, text) }

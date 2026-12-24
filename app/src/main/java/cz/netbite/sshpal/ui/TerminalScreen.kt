@@ -44,7 +44,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -115,7 +115,9 @@ import cz.netbite.sshpal.data.WorkspaceEntity
 import cz.netbite.sshpal.monitor.problemsOf
 import cz.netbite.sshpal.term.ConnState
 import cz.netbite.sshpal.term.Failure
+import cz.netbite.sshpal.term.Overview
 import cz.netbite.sshpal.term.ServerConnection
+import cz.netbite.sshpal.term.TmuxSession
 import cz.netbite.sshpal.term.TmuxWindow
 import cz.netbite.sshpal.term.copyPrivately
 import cz.netbite.sshpal.ui.festive.LocalSeason
@@ -141,6 +143,12 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
     val state by connection.state.collectAsStateWithLifecycle()
     val windows by connection.windows.collectAsStateWithLifecycle()
     val finished by connection.finished.collectAsStateWithLifecycle()
+    val overview by connection.sessionsSeen.collectAsStateWithLifecycle()
+    var hidden by remember(serverId) { mutableStateOf(app.settings.hiddenSessions(serverId)) }
+    fun hide(name: String, hide: Boolean) {
+        app.settings.hideSession(serverId, name, hide)
+        hidden = app.settings.hiddenSessions(serverId)
+    }
     val session by connection.session.collectAsStateWithLifecycle()
     val hasTmux by connection.hasTmux.collectAsStateWithLifecycle()
     val scrolled by connection.scrolled.collectAsStateWithLifecycle()
@@ -169,7 +177,10 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
                 monitor.once()
             }
             while (true) {
-                if (connection.state.value == ConnState.Connected) connection.refreshWindows()
+                if (connection.state.value == ConnState.Connected) {
+                    connection.refreshWindows()
+                    connection.refreshOverview()
+                }
                 delay(3_000)
             }
         }
@@ -216,12 +227,14 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
         )
         if (hasTmux && session != null) {
             WindowTabs(
-                windows, finished, server?.startCommand.orEmpty(),
+                tabsOf(windows, overview, session.orEmpty(), if (settings.sessionTabs) hidden else null), finished, server?.startCommand.orEmpty(),
                 onSelect = connection::selectWindow,
                 onMenu = { menu = TerminalMenu.Window(it) },
+                onSession = { connection.switchSession(it.name) },
+                onSessionMenu = { menu = TerminalMenu.Session(it) },
                 onStart = { connection.newWindow(server?.defaultCwd.orEmpty(), server?.startCommand, run = true) },
                 onNew = { menu = TerminalMenu.NewWindow },
-                onAll = { menu = TerminalMenu.Windows },
+                onAll = { menu = TerminalMenu.Sessions },
             )
         }
         Box(Modifier.weight(1f).fillMaxWidth().background(ServerConnection.TERMINAL_BACKGROUND)) {
@@ -316,7 +329,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
     }
 
     menu?.let { open ->
-        TerminalMenus(app, open, connection, server, commands, windows, session, settings.fontSize, { menu = it }) {
+        TerminalMenus(app, open, connection, server, commands, windows, session, settings.fontSize, hidden, ::hide, { menu = it }) {
             app.connections.disconnect(serverId)
             nav.back()
         }
@@ -380,35 +393,76 @@ fun TerminalTopBar(
     }
 }
 
+sealed interface Tab {
+    val key: String
+
+    data class Window(val window: TmuxWindow, override val key: String = window.id) : Tab
+
+    /** Another running session, folded into one tab. */
+    data class Session(val session: TmuxSession, val windows: List<TmuxWindow>, override val key: String = session.id) : Tab {
+        /** Sessions tmux named itself are called 0, 1, 2: then the work in them says more. */
+        val label: String
+            get() = (windows.singleOrNull() ?: windows.firstOrNull { it.active }.takeIf { session.name.all(Char::isDigit) })?.label ?: session.name
+    }
+}
+
+/**
+ * The open session's windows, and the other sessions in the order they were made, so that switching
+ * unfolds one and folds another without moving anything. [hidden] is null when only windows are wanted.
+ */
+fun tabsOf(windows: List<TmuxWindow>, overview: Overview?, current: String, hidden: Set<String>?): List<Tab> {
+    val open = windows.map { Tab.Window(it) }
+    if (overview == null || hidden == null) return open
+    val sessions = overview.sessions.sortedBy { it.first.id.drop(1).toIntOrNull() ?: 0 }
+    if (sessions.none { it.first.name == current }) return open
+    return sessions.flatMap { (s, inside) ->
+        if (s.name == current) open else if (s.name in hidden) emptyList() else listOf(Tab.Session(s, inside))
+    }
+}
+
 /** Browser-like tabs: the open one runs into the terminal below it and carries the menu of its window. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun WindowTabs(
-    windows: List<TmuxWindow>,
+    tabs: List<Tab>,
     finished: Set<String>,
     startCommand: String,
     onSelect: (TmuxWindow) -> Unit,
     onMenu: (TmuxWindow) -> Unit,
+    onSession: (TmuxSession) -> Unit,
+    onSessionMenu: (TmuxSession) -> Unit,
     onStart: () -> Unit,
     onNew: () -> Unit,
     onAll: () -> Unit,
 ) {
     val list = rememberLazyListState()
-    val active = windows.indexOfFirst { it.active }
-    LaunchedEffect(active, windows.size) { if (active >= 0) list.animateScrollToItem(active, -60) }
+    val active = tabs.indexOfFirst { it is Tab.Window && it.window.active }
+    LaunchedEffect(active, tabs.size) { if (active >= 0) list.animateScrollToItem(active, -60) }
     val program = startCommand.trim().substringBefore(' ').substringAfterLast('/')
     Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.Bottom) {
         BoxWithConstraints(Modifier.weight(1f)) {
             // A few tabs share the room; more of them keep a readable width and scroll.
             val room = maxWidth - 6.dp
-            val fair = room / windows.size.coerceAtLeast(1)
+            val fair = room / tabs.size.coerceAtLeast(1)
             val open = fair.coerceIn(172.dp.coerceAtMost(room), 210.dp.coerceAtLeast(172.dp.coerceAtMost(room)))
-            val each = ((room - open) / (windows.size - 1).coerceAtLeast(1)).coerceIn(104.dp, 210.dp)
+            val each = ((room - open) / (tabs.size - 1).coerceAtLeast(1)).coerceIn(104.dp, 210.dp)
             LazyRow(state = list, contentPadding = PaddingValues(start = 6.dp)) {
-                items(windows, key = { it.id }) { w -> WindowTab(w, w.id in finished, Modifier.width(if (w.active) open else each), onSelect, onMenu) }
+                itemsIndexed(tabs, key = { _, t -> t.key }) { i, tab ->
+                    val before = tabs.getOrNull(i - 1)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        // A line where one session ends and another begins.
+                        if (before != null && (before is Tab.Session || tab is Tab.Session)) {
+                            Box(Modifier.padding(end = 1.dp).size(1.dp, 18.dp).background(MaterialTheme.colorScheme.outlineVariant))
+                        }
+                        when (tab) {
+                            is Tab.Window -> WindowTab(tab.window, tab.window.id in finished, Modifier.width(if (tab.window.active) open else each), onSelect, onMenu)
+                            is Tab.Session -> SessionTab(tab, finished, Modifier.width(each), onSession, onSessionMenu)
+                        }
+                    }
+                }
             }
         }
-        if (windows.size > 3) {
+        if (tabs.size > 3) {
             val others = finished.isNotEmpty()
             Box(
                 Modifier.height(40.dp).combinedClickable(onClickLabel = stringResource(R.string.all_windows), onClick = onAll).padding(horizontal = 6.dp).testTag("all-windows"),
@@ -416,7 +470,7 @@ fun WindowTabs(
             ) {
                 val color = if (others) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 Text(
-                    "${windows.size}", style = MonoSmall, color = color,
+                    "${tabs.size}", style = MonoSmall, color = color,
                     modifier = Modifier.border(1.5.dp, color, RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
@@ -454,6 +508,31 @@ private fun WindowTab(w: TmuxWindow, finished: Boolean, modifier: Modifier, onSe
             fontWeight = if (finished) FontWeight.Bold else null, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         if (w.active) Icon(Icons.Default.MoreVert, null, Modifier.size(16.dp), tint = color.copy(alpha = 0.7f))
+    }
+}
+
+/** Another session: a tap opens it, holding offers to hide the tab or to stop the session. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SessionTab(tab: Tab.Session, finished: Set<String>, modifier: Modifier, onOpen: (TmuxSession) -> Unit, onMenu: (TmuxSession) -> Unit) {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    val ready = tab.windows.any { it.id in finished || it.bell }
+    Row(
+        modifier.padding(end = 2.dp).height(36.dp).clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
+            .combinedClickable(
+                onLongClickLabel = stringResource(R.string.session_actions), onLongClick = { onMenu(tab.session) },
+                onClickLabel = stringResource(R.string.open_session), onClick = { onOpen(tab.session) },
+            )
+            .testTag("tab:${tab.session.name}").padding(start = 9.dp, end = 7.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        (tab.windows.firstOrNull { it.id in finished || it.bell } ?: tab.windows.firstOrNull { it.working } ?: tab.windows.firstOrNull { it.active } ?: tab.windows.firstOrNull())
+            ?.let { WindowMark(it, it.id in finished, color) }
+        Text(
+            tab.label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = color,
+            fontWeight = if (ready) FontWeight.Bold else null, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        if (tab.windows.size > 1) Text("${tab.windows.size}", style = MonoSmall, color = color.copy(alpha = 0.7f))
     }
 }
 

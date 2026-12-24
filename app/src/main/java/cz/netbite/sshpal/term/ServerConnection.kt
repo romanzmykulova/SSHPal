@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -57,6 +59,7 @@ interface ConnectionHost {
     fun isOnline(): Boolean
     fun lastSession(id: Long): Pair<String, Long>?
     fun rememberSession(id: Long, name: String, at: Long)
+    fun sessionRenamed(id: Long, from: String, to: String) = Unit
     fun copyFromServer(text: String)
 }
 
@@ -88,6 +91,11 @@ class ServerConnection(
 
     /** Windows whose program stopped working while the person looked at another one. */
     val finished: StateFlow<Set<String>> = _finished.asStateFlow()
+
+    private val wasWorking = HashMap<String, Boolean>()
+
+    private val _sessions = MutableStateFlow<Overview?>(null)
+    val sessionsSeen: StateFlow<Overview?> = _sessions.asStateFlow()
 
     private val _scrolled = MutableStateFlow(false)
 
@@ -219,16 +227,26 @@ class ServerConnection(
         val result = exec(tmux.windowsScript(base)) ?: return false
         val list = if (result.exit == 0) tmux.parseWindows(result.output) else emptyList()
         if (list.isEmpty() || base != _session.value) return false
-        val before = _windows.value.associateBy { it.id }
-        val active = list.firstOrNull { it.active }
-        val stopped = list.filter { !it.working && before[it.id]?.working == true }.map { it.id }
-        val busy = list.filter { it.working }.map { it.id }.toSet()
-        _finished.value = (_finished.value + stopped).filter { id -> id != active?.id && id !in busy && list.any { it.id == id } }.toSet()
         _windows.value = list
-        if (active == null) return true
+        val active = list.firstOrNull { it.active } ?: return true
         windowId = active.id
+        noteWork(list, complete = false)
         _scrolled.value = active.scrolled
         return true
+    }
+
+    /** Every session on the server; also notices work that ended in the ones not open. */
+    suspend fun refreshOverview() {
+        val seen = overview() ?: return
+        _sessions.value = seen
+        noteWork(seen.sessions.flatMap { it.second }, complete = true)
+    }
+
+    private fun noteWork(list: List<TmuxWindow>, complete: Boolean) {
+        val stopped = list.filter { !it.working && wasWorking[it.id] == true }.map { it.id }
+        if (complete) wasWorking.keys.retainAll(list.map { it.id }.toSet())
+        list.forEach { wasWorking[it.id] = it.working }
+        _finished.value = (_finished.value + stopped).filter { id -> id != windowId && wasWorking[id] == false }.toSet()
     }
 
     fun selectWindow(window: TmuxWindow) {
@@ -270,12 +288,18 @@ class ServerConnection(
         return tmux.ownSessions(state) to state.sessions
     }
 
-    /** Joins another session over the same connection; a missing one is created. */
-    fun switchSession(name: String) {
-        if (name == _session.value && _state.value == ConnState.Connected) return
+    suspend fun overview(): Overview? = exec(tmux.overviewScript())?.takeIf { it.exit == 0 }?.let { tmux.parseOverview(it.output) }
+
+    /** Joins another session over the same connection, at [window] if given; a missing one is created. */
+    fun switchSession(name: String, window: TmuxWindow? = null) {
+        if (name == _session.value && _state.value == ConnState.Connected) {
+            window?.let(::selectWindow)
+            return
+        }
         remember()
         wanted = name
-        windowId = null
+        windowId = window?.id
+        window?.let { _finished.value -= it.id }
         switching = true
         val current = terminal
         if (current != null) scope.launch(Dispatchers.IO) { current.close() } else wake.trySend(Unit)
@@ -285,6 +309,7 @@ class ServerConnection(
         scope.launch {
             val result = exec(tmux.renameSession(from, to))
             if (result?.exit == 0) {
+                host.sessionRenamed(serverId, from, to)
                 if (_session.value == from) {
                     _session.value = to
                     wanted = to
@@ -296,7 +321,18 @@ class ServerConnection(
         }
     }
 
-    fun endSession(session: TmuxSession, all: List<TmuxSession>) = act(tmux.endSession(session, all))
+    /** Stops a session and its programs. Leaves it first when it is the open one and there is a [next] to go to. */
+    fun endSession(session: TmuxSession, all: List<TmuxSession>, next: String? = null) {
+        scope.launch {
+            if (session.name == _session.value && next != null) {
+                switchSession(next)
+                withTimeoutOrNull(10_000) { combine(_session, _state) { name, state -> name == next && state == ConnState.Connected }.first { it } } ?: return@launch
+            }
+            val result = exec(tmux.endSession(session, all))
+            if (result != null && result.exit != 0) result.output.lines().lastOrNull { it.isNotBlank() }?.let(_messages::tryEmit)
+            refreshOverview()
+        }
+    }
 
     suspend fun history(): String? {
         val base = _session.value ?: return null

@@ -64,6 +64,9 @@ data class TmuxState(val version: Double?, val sessions: List<TmuxSession>, val 
     val installed: Boolean get() = version != null
 }
 
+/** The person's sessions with their windows; [all] also has the phones' own ones. */
+data class Overview(val sessions: List<Pair<TmuxSession, List<TmuxWindow>>>, val all: List<TmuxSession>, val now: Long)
+
 /** How the terminal gets to the person's windows. */
 sealed interface AttachPlan {
     /** Run beside the terminal first; may be empty. */
@@ -195,7 +198,14 @@ class Tmux(private val phoneTag: String) {
         TmuxWindow(f[0], f[1].toIntOrNull() ?: 0, f[2], f[3] == "1", f[4], f[5] == "1", f[6] == "1", f[7], f[8], f[9], (f.getOrNull(10)?.toIntOrNull() ?: 0) > 0, f.getOrNull(11)?.toIntOrNull() ?: 1, f.getOrNull(12) == "1")
     }
 
-    fun sessionsScript(): String = "$ENV; tmux -u list-sessions -F '$SESSION_FORMAT'"
+    /** Every session with every window in it. */
+    fun overviewScript(): String = probeScript().removeSuffix("exit 0").trimEnd() + "\necho '$WINDOWS_FOLLOW'\ntmux -u list-windows -a -F '#{session_id}\t$WINDOW_FORMAT' 2>/dev/null\nexit 0"
+
+    fun parseOverview(output: String): Overview {
+        val state = parseProbe(output.substringBefore(WINDOWS_FOLLOW))
+        val windows = output.substringAfter(WINDOWS_FOLLOW, "").lines().filter { '\t' in it }.groupBy({ it.substringBefore('\t') }, { it.substringAfter('\t') })
+        return Overview(ownSessions(state).map { it to parseWindows(windows[it.id].orEmpty().joinToString("\n")) }, state.sessions, state.now)
+    }
 
     fun selectWindow(base: String, windowId: String) =
         "$ENV; tmux select-window -t ${shellQuote("=${phoneName(base)}:$windowId")}"
@@ -259,6 +269,8 @@ class Tmux(private val phoneTag: String) {
         "$ENV; tmux -u capture-pane -p -J -S -$lines -t ${shellQuote("=${phoneName(base)}:")}"
 
     companion object {
+        private const val WINDOWS_FOLLOW = "## windows"
+
         /** A command shell without a profile misses the usual places on some systems, and a language: without one, shells mangle diacritics. */
         const val ENV = "PATH=\"\$PATH:/usr/local/bin:/opt/homebrew/bin:\$HOME/.local/bin\"; export PATH; unset TMUX; " +
             "[ -n \"\$LC_ALL\$LC_CTYPE\$LANG\" ] || export LANG=C.UTF-8"

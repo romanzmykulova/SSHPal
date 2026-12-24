@@ -6,6 +6,8 @@ An Android app for looking after a Linux server from a phone. Two things, nothin
   example). The connection reconnects by itself and returns to the same window. A key row adds what phone keyboards
   lack: Esc, Tab, Shift+Tab, sticky Ctrl and Alt, arrows. A message field takes autocorrection, dictation and
   diacritics; text is selected and copied by touch.
+  Every running tmux session has a tab: open it, hide it on the phone, or stop it on the server. One of them can be
+  pinned, so the phone keeps its own while the computer uses another.
 - **Monitor.** What is wrong comes first: load, memory, disks, failed units, services you chose, and checks of your own.
   Actions open the terminal with the command typed in. You press Enter. For slow performance it shows what work waits
   for (processor, disk, memory), what lies in swap, and MariaDB or MySQL. A saved command that contains

@@ -249,6 +249,29 @@ def _():
     until("back", lambda: tmux("display-message", "-p", "-t", f"={phone()}:", "#{window_index}") == "0")
 
 
+@step("another session has a tab, opens by a tap, and stops on the server only when told to")
+def _():
+    names = lambda: tmux("list-sessions", "-F", "#{session_name}").splitlines()
+    tmux("new-session", "-d", "-s", "desk")
+    def hold(tag):
+        for _ in range(4):
+            if there(tag=tag): break
+            shell("input swipe 700 305 300 305 300"); time.sleep(0.5)
+        x, y = middle(find(tag=tag)); shell(f"input swipe {x} {y} {x} {y} 900"); time.sleep(0.8)
+    time.sleep(3.5)
+    hold("tab:desk"); shot("session-menu"); tap(text="Hide tab"); time.sleep(0.8)
+    assert not there(tag="tab:desk") and "desk" in names(), "hiding must only hide"
+    tap(tag="title"); time.sleep(1); shot("sessions")
+    tap(tag="session:desk")
+    until("switched", lambda: phone().startswith("desk-phone-"))
+    time.sleep(4)
+    tap(tag="window:0")
+    tap(text="Stop session desk on the server"); tap(text="Stop")
+    until("stopped, and back at work", lambda: "desk" not in names() and phone().startswith("work-phone-"))
+    assert "work" in names()
+    time.sleep(3.5)
+
+
 @step("a drag scrolls tmux back and the button returns")
 def _():
     tap(tag="terminal"); type_text("seq 1 400"); shell("input keyevent 66"); time.sleep(1)

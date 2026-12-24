@@ -281,6 +281,46 @@ class LabTest {
         assertEquals("the only pane is never closed", listOf(first), panes())
     }
 
+    @Test fun showsEverySessionAndJumpsToAnyWindow() {
+        tmux("new-session", "-d", "-s", "desk", "-n", "mail")
+        tmux("new-window", "-d", "-t", "=desk:", "-n", "build")
+        tmux("new-session", "-d", "-s", "phone work")
+        host.last = "phone work" to Long.MAX_VALUE
+        val c = connect()
+        assertEquals("the pinned one opens, whatever is newer", "phone work", c.session.value)
+        val seen = runBlocking { c.overview() }!!
+        assertEquals(setOf("desk", "phone work"), seen.sessions.map { it.first.name }.toSet())
+        val (desk, windows) = seen.sessions.first { it.first.name == "desk" }
+        assertEquals(listOf("mail", "build"), windows.map { it.label })
+        c.switchSession(desk.name, windows[1])
+        until("at that window") { c.session.value == "desk" && tmux("display-message", "-p", "-t", "=desk-phone-test:", "#{window_name}") == "build" }
+        assertEquals("the computer's window stays", "mail", tmux("display-message", "-p", "-t", "=desk:", "#{window_name}"))
+        assertEquals(listOf("desk", "desk-phone-test", "phone work"), sessions())
+        until("listed") { c.windows.value.size == 2 }
+        c.switchSession("desk", c.windows.value[0])
+        until("moved inside") { tmux("display-message", "-p", "-t", "=desk-phone-test:", "#{window_name}") == "mail" }
+    }
+
+    @Test fun stopsTheOpenSessionAndMovesToAnother() {
+        tmux("new-session", "-d", "-s", "keep")
+        tmux("new-session", "-d", "-s", "rid")
+        host.last = "rid" to Long.MAX_VALUE
+        val c = connect()
+        runBlocking { c.refreshOverview() }
+        val seen = c.sessionsSeen.value!!
+        val tabs = cz.netbite.sshpal.ui.tabsOf(listOf(), seen, "rid", emptySet())
+        assertEquals("the other one is a tab", listOf("keep"), tabs.map { (it as cz.netbite.sshpal.ui.Tab.Session).session.name })
+        assertTrue("a hidden one is not", cz.netbite.sshpal.ui.tabsOf(listOf(), seen, "rid", setOf("keep")).isEmpty())
+        c.endSession(seen.sessions.first { it.first.name == "rid" }.first, seen.all, "keep")
+        until("moved and gone") { c.session.value == "keep" && sessions() == listOf("keep", "keep-phone-test") }
+        assertEquals(ConnState.Connected, c.state.value)
+        until("listed") { c.sessionsSeen.value!!.sessions.size == 1 }
+        // The last one leaves nowhere to go.
+        c.endSession(c.sessionsSeen.value!!.sessions.single().first, c.sessionsSeen.value!!.all)
+        until("closed") { c.state.value == ConnState.Ended }
+        assertTrue(sessions().none { it == "keep" })
+    }
+
     @Test fun saysWhichWindowFinishedBehindYourBack() {
         tmux("new-session", "-d", "-s", "work")
         tmux("new-window", "-d", "-t", "=work:")

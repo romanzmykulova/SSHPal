@@ -17,6 +17,8 @@ data class SettingsState(
     /** The person has decided about battery limits; do not ask again. */
     val batteryAsked: Boolean = false,
     val festive: FestiveMode = FestiveMode.Auto,
+    /** Other running tmux sessions stand beside the windows of the open one. */
+    val sessionTabs: Boolean = true,
 )
 
 class Settings(context: Context) {
@@ -29,6 +31,7 @@ class Settings(context: Context) {
             fontSize = prefs.getFloat("fontSize", 11f),
             batteryAsked = prefs.getBoolean("batteryAsked", false),
             festive = FestiveMode.entries.firstOrNull { it.name == prefs.getString("festive", null) } ?: FestiveMode.Auto,
+            sessionTabs = prefs.getBoolean("sessionTabs", true),
         ),
     )
     val state: StateFlow<SettingsState> = _state.asStateFlow()
@@ -43,6 +46,7 @@ class Settings(context: Context) {
             putFloat("fontSize", new.fontSize)
             putBoolean("batteryAsked", new.batteryAsked)
             putString("festive", new.festive.name)
+            putBoolean("sessionTabs", new.sessionTabs)
         }
     }
 
@@ -58,6 +62,16 @@ class Settings(context: Context) {
     fun lastSession(server: Long): Pair<String, Long>? =
         prefs.getString("session:$server", null)?.let { it to prefs.getLong("sessionAt:$server", 0) }
 
+    /** The session this phone always opens first, whatever the computer uses. */
+    fun pinnedSession(server: Long): String? = prefs.getString("pinned:$server", null)
+    fun pinSession(server: Long, name: String?) = prefs.edit { putString("pinned:$server", name) }
+
+    /** Sessions without a tab on this phone; they run on. */
+    fun hiddenSessions(server: Long): Set<String> = prefs.getStringSet("hidden:$server", null).orEmpty().toSet()
+    fun hideSession(server: Long, name: String, hide: Boolean) = prefs.edit {
+        putStringSet("hidden:$server", if (hide) hiddenSessions(server) + name else hiddenSessions(server) - name)
+    }
+
     fun rememberSession(server: Long, name: String, at: Long) = prefs.edit {
         putString("session:$server", name)
         putLong("sessionAt:$server", at)
@@ -71,7 +85,7 @@ class Settings(context: Context) {
         set(value) = prefs.edit { putBoolean("composer", value) }
 
     fun forget(server: Long) = prefs.edit {
-        listOf("session", "sessionAt", "draft").forEach { remove("$it:$server") }
+        listOf("session", "sessionAt", "draft", "pinned", "hidden").forEach { remove("$it:$server") }
         if (openServer == server) remove("openServer")
     }
 }
