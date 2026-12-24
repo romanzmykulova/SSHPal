@@ -31,11 +31,14 @@ jobs:
 
       - name: Build the old and the new app
         run: |
-          mkdir -p /tmp/apk
+          mkdir -p /tmp/apk /tmp/shots
+          # Downloads fail now and then; the end of a failed build is published with the screenshots.
+          set -o pipefail
+          build() { ./gradlew "$@" 2>&1 | tee /tmp/build.log || { sleep 20; ./gradlew "$@" 2>&1 | tee /tmp/build.log; } || { tail -n 60 /tmp/build.log > /tmp/shots/build-failed.txt; return 1; }; }
           git worktree add /tmp/old "$OLD_COMMIT"
-          (cd /tmp/old && ./gradlew assembleDebug --quiet)
+          (cd /tmp/old && build assembleDebug --quiet)
           cp /tmp/old/app/build/outputs/apk/debug/app-debug.apk /tmp/apk/old.apk
-          ./gradlew assembleRelease --stacktrace
+          build assembleRelease
           cp app/build/outputs/apk/release/app-release.apk /tmp/apk/new.apk
           keytool -genkeypair -storetype PKCS12 -keystore /tmp/apk/throwaway.p12 -storepass throwaway -alias sshpal \
             -keyalg RSA -keysize 3072 -validity 100 -dname CN=throwaway
