@@ -25,3 +25,6 @@ tmux socket. `stop` ends it together with its tmux.
 - `SSHPAL_HOST_JNI` holds `libjni_cb_term.so`, termlib's native part built for this machine from its tag 0.4.0.
 - `emulator_test.py` drives the real app on an emulator; `.github/workflows/smoke-test.yml` shows how. Its screenshots
   are on the branch `ci-shots`.
+  There is no picture of the app lock: while Android's own PIN dialog is open, `screencap` returns nothing. The app's
+  "Block screenshots" is off in the test, so this is most likely Android protecting its dialog. That the terminal stays
+  hidden until the PIN is typed is checked from the list of things on the screen instead.

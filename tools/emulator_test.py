@@ -371,7 +371,7 @@ def _():
     shell("locksettings set-pin 1234"); shell(f"am force-stop {PKG}")
     launch(); time.sleep(2)
     assert not there(tag="terminal"), "the terminal is visible before unlocking"
-    shot("locked")
+    # No picture: Android gives none while its PIN dialog is open (README).
     type_text("1234"); shell("input keyevent 66"); time.sleep(2)
     find(30, tag="terminal")
     shell("locksettings clear --old 1234")

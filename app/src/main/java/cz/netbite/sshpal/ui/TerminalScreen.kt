@@ -351,7 +351,8 @@ fun TerminalTopBar(
                     ConnState.Connecting, is ConnState.AskTrust -> stringResource(R.string.state_connecting)
                     else -> stringResource(R.string.state_failed)
                 }
-                Text(
+                // The low bar over an open keyboard has room for one line; the dot still tells the state.
+                if (!compact) Text(
                     if (session != null) stringResource(R.string.state_session, word, session) + " ▾" else word,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
