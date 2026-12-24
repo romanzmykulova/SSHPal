@@ -281,6 +281,22 @@ class LabTest {
         assertEquals("the only pane is never closed", listOf(first), panes())
     }
 
+    @Test fun saysWhichWindowFinishedBehindYourBack() {
+        tmux("new-session", "-d", "-s", "work")
+        tmux("new-window", "-d", "-t", "=work:")
+        tmux("select-pane", "-t", "=work:1", "-T", "⠂ Fix it")
+        val c = connect()
+        fun refresh() = runBlocking { c.refreshWindows() }
+        until("working") { refresh(); c.windows.value.getOrNull(1)?.working == true }
+        assertTrue(c.finished.value.isEmpty())
+        tmux("select-pane", "-t", "=work:1", "-T", "✳ Fix it")
+        until("finished") { refresh(); c.finished.value == setOf(c.windows.value[1].id) }
+        refresh()
+        assertEquals("stays until looked at", 1, c.finished.value.size)
+        c.selectWindow(c.windows.value[1])
+        until("seen") { refresh(); c.finished.value.isEmpty() && c.windows.value[1].active }
+    }
+
     @Test fun typesACommandWithoutRunningIt() {
         tmux("new-session", "-d", "-s", "work")
         val c = connect()

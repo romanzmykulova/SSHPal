@@ -84,6 +84,11 @@ class ServerConnection(
     private val _windows = MutableStateFlow<List<TmuxWindow>>(emptyList())
     val windows: StateFlow<List<TmuxWindow>> = _windows.asStateFlow()
 
+    private val _finished = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Windows whose program stopped working while the person looked at another one. */
+    val finished: StateFlow<Set<String>> = _finished.asStateFlow()
+
     private val _scrolled = MutableStateFlow(false)
 
     /** The pane shows its history instead of the present. */
@@ -214,8 +219,13 @@ class ServerConnection(
         val result = exec(tmux.windowsScript(base)) ?: return false
         val list = if (result.exit == 0) tmux.parseWindows(result.output) else emptyList()
         if (list.isEmpty() || base != _session.value) return false
+        val before = _windows.value.associateBy { it.id }
+        val active = list.firstOrNull { it.active }
+        val stopped = list.filter { !it.working && before[it.id]?.working == true }.map { it.id }
+        val busy = list.filter { it.working }.map { it.id }.toSet()
+        _finished.value = (_finished.value + stopped).filter { id -> id != active?.id && id !in busy && list.any { it.id == id } }.toSet()
         _windows.value = list
-        val active = list.firstOrNull { it.active } ?: return true
+        if (active == null) return true
         windowId = active.id
         _scrolled.value = active.scrolled
         return true
@@ -224,6 +234,7 @@ class ServerConnection(
     fun selectWindow(window: TmuxWindow) {
         val base = _session.value ?: return
         windowId = window.id
+        _finished.value -= window.id
         _windows.value = _windows.value.map { it.copy(active = it.id == window.id, bell = it.bell && it.id != window.id) }
         // In the input queue: what is typed right after the tap belongs to the new window.
         commands.trySend { runBlocking { exec(tmux.selectWindow(base, window.id), PROBE_TIMEOUT) } }

@@ -15,13 +15,19 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.splineBasedDecay
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
@@ -41,6 +47,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -49,7 +56,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
@@ -94,6 +100,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -133,6 +140,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
     val commands by app.repository.dao.observeCommands(serverId).collectAsStateWithLifecycle(emptyList())
     val state by connection.state.collectAsStateWithLifecycle()
     val windows by connection.windows.collectAsStateWithLifecycle()
+    val finished by connection.finished.collectAsStateWithLifecycle()
     val session by connection.session.collectAsStateWithLifecycle()
     val hasTmux by connection.hasTmux.collectAsStateWithLifecycle()
     val scrolled by connection.scrolled.collectAsStateWithLifecycle()
@@ -208,11 +216,12 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
         )
         if (hasTmux && session != null) {
             WindowTabs(
-                windows, server?.startCommand.orEmpty(),
+                windows, finished, server?.startCommand.orEmpty(),
                 onSelect = connection::selectWindow,
-                onHold = { menu = TerminalMenu.Window(it) },
+                onMenu = { menu = TerminalMenu.Window(it) },
                 onStart = { connection.newWindow(server?.defaultCwd.orEmpty(), server?.startCommand, run = true) },
                 onNew = { menu = TerminalMenu.NewWindow },
+                onAll = { menu = TerminalMenu.Windows },
             )
         }
         Box(Modifier.weight(1f).fillMaxWidth().background(ServerConnection.TERMINAL_BACKGROUND)) {
@@ -371,64 +380,98 @@ fun TerminalTopBar(
     }
 }
 
+/** Browser-like tabs: the open one runs into the terminal below it and carries the menu of its window. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun WindowTabs(
     windows: List<TmuxWindow>,
+    finished: Set<String>,
     startCommand: String,
     onSelect: (TmuxWindow) -> Unit,
-    onHold: (TmuxWindow) -> Unit,
+    onMenu: (TmuxWindow) -> Unit,
     onStart: () -> Unit,
     onNew: () -> Unit,
+    onAll: () -> Unit,
 ) {
     val list = rememberLazyListState()
     val active = windows.indexOfFirst { it.active }
-    LaunchedEffect(active) { if (active >= 0) list.animateScrollToItem(active, -80) }
+    LaunchedEffect(active, windows.size) { if (active >= 0) list.animateScrollToItem(active, -60) }
     val program = startCommand.trim().substringBefore(' ').substringAfterLast('/')
-    Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
-        LazyRow(
-            Modifier.weight(1f), state = list,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            items(windows, key = { it.id }) { w ->
-                Row(
-                    Modifier.height(34.dp).clip(RoundedCornerShape(8.dp))
-                        .background(if (w.active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .combinedClickable(
-                            onLongClickLabel = stringResource(R.string.window_actions), onLongClick = { onHold(w) },
-                            onClick = { if (w.active) onHold(w) else onSelect(w) },
-                        )
-                        .padding(horizontal = 11.dp).testTag("window:${w.index}"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    val color = if (w.active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                    if (w.bell) Dot(MaterialTheme.status.warn, 7.dp) else if (w.working) Working(color)
-                    Text("${w.index}", style = MonoSmall, color = color.copy(alpha = 0.7f))
-                    Text(
-                        w.label, style = MaterialTheme.typography.labelLarge, color = color,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp),
-                    )
-                    // Tapping the open window shows what can be done with it.
-                    if (w.active) Text("▾", color = color)
-                }
+    Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.Bottom) {
+        BoxWithConstraints(Modifier.weight(1f)) {
+            // A few tabs share the room; more of them keep a readable width and scroll.
+            val room = maxWidth - 6.dp
+            val fair = room / windows.size.coerceAtLeast(1)
+            val open = fair.coerceIn(172.dp.coerceAtMost(room), 210.dp.coerceAtLeast(172.dp.coerceAtMost(room)))
+            val each = ((room - open) / (windows.size - 1).coerceAtLeast(1)).coerceIn(104.dp, 210.dp)
+            LazyRow(state = list, contentPadding = PaddingValues(start = 6.dp)) {
+                items(windows, key = { it.id }) { w -> WindowTab(w, w.id in finished, Modifier.width(if (w.active) open else each), onSelect, onMenu) }
             }
         }
-        if (program.isNotEmpty()) {
-            Row(
-                Modifier.height(34.dp).clip(RoundedCornerShape(8.dp))
-                    .combinedClickable(onClickLabel = stringResource(R.string.start_program, program), onClick = onStart)
-                    .padding(horizontal = 6.dp).testTag("start"),
-                verticalAlignment = Alignment.CenterVertically,
+        if (windows.size > 3) {
+            val others = finished.isNotEmpty()
+            Box(
+                Modifier.height(40.dp).combinedClickable(onClickLabel = stringResource(R.string.all_windows), onClick = onAll).padding(horizontal = 6.dp).testTag("all-windows"),
+                contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Default.PlayArrow, null, tint = MaterialTheme.colorScheme.primary)
+                val color = if (others) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 Text(
-                    program, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 80.dp),
+                    "${windows.size}", style = MonoSmall, color = color,
+                    modifier = Modifier.border(1.5.dp, color, RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
         }
-        IconButton(onNew) { Icon(Icons.Default.Add, stringResource(R.string.new_window), tint = MaterialTheme.colorScheme.primary) }
+        Box(
+            Modifier.size(44.dp, 40.dp).combinedClickable(
+                onClickLabel = stringResource(R.string.new_window), onClick = onNew,
+                onLongClickLabel = stringResource(R.string.start_program, program).takeIf { program.isNotEmpty() },
+                onLongClick = onStart.takeIf { program.isNotEmpty() },
+            ).testTag("new-window"),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Default.Add, stringResource(R.string.new_window), tint = MaterialTheme.colorScheme.primary) }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun WindowTab(w: TmuxWindow, finished: Boolean, modifier: Modifier, onSelect: (TmuxWindow) -> Unit, onMenu: (TmuxWindow) -> Unit) {
+    val shape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
+    // The terminal is dark in both themes, so the open tab is too.
+    val color = if (w.active) ServerConnection.TERMINAL_FOREGROUND else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier.padding(end = 2.dp).height(36.dp).clip(shape)
+            .background(if (w.active) ServerConnection.TERMINAL_BACKGROUND else Color.Transparent)
+            .combinedClickable(
+                onLongClickLabel = stringResource(R.string.window_actions), onLongClick = { onMenu(w) },
+                onClick = { if (w.active) onMenu(w) else onSelect(w) },
+            )
+            .testTag("window:${w.index}").padding(start = 11.dp, end = if (w.active) 5.dp else 9.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        WindowMark(w, finished, color)
+        Text(
+            w.label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = color,
+            fontWeight = if (finished) FontWeight.Bold else null, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        if (w.active) Icon(Icons.Default.MoreVert, null, Modifier.size(16.dp), tint = color.copy(alpha = 0.7f))
+    }
+}
+
+/** Pulsing: works. Solid: finished or rang while nobody looked. A faint ring: a program at rest. A prompt: a shell. */
+@Composable
+fun WindowMark(w: TmuxWindow, finished: Boolean, color: Color) {
+    val said = when {
+        w.working -> stringResource(R.string.window_working)
+        finished || w.bell -> stringResource(R.string.window_finished)
+        else -> ""
+    }
+    Box(Modifier.width(14.dp).semantics { if (said.isNotEmpty()) contentDescription = said }, contentAlignment = Alignment.Center) {
+        when {
+            w.working -> Working(MaterialTheme.status.fine)
+            finished || w.bell -> Dot(MaterialTheme.status.warn, 9.dp)
+            w.isShell && !w.isClaude -> Text(">_", style = MonoSmall, color = color.copy(alpha = 0.6f), softWrap = false, maxLines = 1, fontSize = 10.sp)
+            else -> Box(Modifier.size(8.dp).border(1.5.dp, color.copy(alpha = 0.6f), CircleShape))
+        }
     }
 }
 

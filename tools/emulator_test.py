@@ -238,6 +238,17 @@ def _():
     until("one pane", lambda: panes() == "1")
 
 
+@step("plus opens an empty shell and the first window is a tap away")
+def _():
+    before = int(tmux("display-message", "-p", "-t", "=work:", "#{session_windows}"))
+    tap(tag="new-window"); find(text="Start claude"); shot("new-window")
+    tap(text="Empty shell")
+    until("one more", lambda: int(tmux("display-message", "-p", "-t", "=work:", "#{session_windows}")) == before + 1)
+    time.sleep(3.5); shot("tabs")
+    tap(tag="window:0")
+    until("back", lambda: tmux("display-message", "-p", "-t", f"={phone()}:", "#{window_index}") == "0")
+
+
 @step("a drag scrolls tmux back and the button returns")
 def _():
     tap(tag="terminal"); type_text("seq 1 400"); shell("input keyevent 66"); time.sleep(1)

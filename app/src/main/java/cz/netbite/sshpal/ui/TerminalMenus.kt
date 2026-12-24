@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Edit
@@ -39,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +72,7 @@ import kotlinx.coroutines.launch
 sealed interface TerminalMenu {
     data object Main : TerminalMenu
     data object NewWindow : TerminalMenu
+    data object Windows : TerminalMenu
     data object Sessions : TerminalMenu
     data object NewSession : TerminalMenu
     data object ReadText : TerminalMenu
@@ -174,6 +177,26 @@ fun TerminalMenus(
             }
         }
 
+        TerminalMenu.Windows -> Sheet(close) {
+            val finished by connection.finished.collectAsState()
+            MenuTitle(stringResource(R.string.all_windows))
+            // What waits for the person first, then what is still working.
+            windows.sortedBy { if (it.id in finished || it.bell) 0 else if (it.working) 1 else 2 }.forEach { w ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { close(); if (!w.active) connection.selectWindow(w) }.padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    WindowMark(w, w.id in finished, MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.weight(1f)) {
+                        Text(w.label, style = MaterialTheme.typography.bodyLarge, color = if (w.active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(w.path, style = MonoSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.StartEllipsis)
+                    }
+                    IconButton({ show(TerminalMenu.Window(w)) }) { Icon(Icons.Default.MoreVert, stringResource(R.string.window_actions)) }
+                }
+            }
+            MenuRow(stringResource(R.string.new_window), Icons.Default.Add) { show(TerminalMenu.NewWindow) }
+        }
+
         TerminalMenu.NewWindow -> Sheet(close) {
             var where by remember { mutableStateOf(folder) }
             val here = windows.firstOrNull { it.active }?.path
@@ -195,7 +218,7 @@ fun TerminalMenus(
         }
 
         is TerminalMenu.Window -> Sheet(close) {
-            MenuTitle("${menu.window.index}  ${menu.window.label}")
+            MenuTitle(menu.window.label)
             Text(menu.window.path, style = MonoSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp))
             MenuRow(stringResource(R.string.read_text), Icons.Outlined.Subject) {
                 if (!menu.window.active) connection.selectWindow(menu.window)

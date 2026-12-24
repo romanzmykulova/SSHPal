@@ -43,7 +43,7 @@
     <string name="folder">Folder</string>
     <string name="folder_help">New windows open here. Empty means the home folder.</string>
     <string name="start_command">Start command</string>
-    <string name="start_command_help">One tap in the terminal starts it in a new window.</string>
+    <string name="start_command_help">Offered under + in the terminal. Holding + starts it at once.</string>
     <string name="key">Key</string>
     <string name="key_none">No key yet. Make one here, or import one you already use.</string>
     <string name="key_stored">A key is saved on this phone.</string>
@@ -94,6 +94,9 @@
     <string name="template_php_about">OPcache, busy workers and whether their limit was reached.</string>
     <string name="field_phplog">PHP log</string>
     <string name="field_phplog_hint">The log of PHP-FPM.</string>
+    <string name="all_windows">All windows</string>
+    <string name="window_working">Working</string>
+    <string name="window_finished">Finished, not seen yet</string>
     <string name="festive">Christmas and New Year</string>
     <string name="festive_about">Automatic from 20 December to 6 January. The terminal keeps all its room.</string>
     <string name="festive_auto">Automatic</string>

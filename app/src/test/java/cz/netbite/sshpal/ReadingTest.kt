@@ -79,6 +79,7 @@ class ReadingTest {
         assertEquals("Fix it", window("claude", true, "⠂ Fix it", "claude").label)
         assertTrue(window("claude", true, "⠂ Fix it", "claude").working)
         assertFalse(window("claude", true, "✳ Fix it", "claude").working)
-        assertEquals("bash", window("bash", true, "box", "bash").label)
+        assertEquals("/", window("bash", true, "box", "bash").label)
+        assertEquals("shop", window("bash", true, "box", "bash").copy(path = "/srv/shop").label)
     }
 }

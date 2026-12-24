@@ -193,6 +193,25 @@ class ShotTest {
         shot("07-reconnecting")
     }
 
+    @Test @Config(qualifiers = "w384dp-h832dp-notnight-xhdpi") fun manyWindowsLight() = manyWindows("light")
+    @Test fun manyWindowsDark() = manyWindows("dark")
+
+    private fun manyWindows(theme: String) {
+        val (id) = openTerminal()
+        for (t in listOf("⠂ Repair the nightly import", "✳ Review the invoices page")) tmux("new-window", "-d", "-t", "=work:", "bash $lab/home/fake.sh '$t'")
+        val c = app.connections.get(id)
+        c.answerTrust(true)
+        until("connected") { c.state.value == ConnState.Connected && c.windows.value.size == 5 }
+        until("busy") { c.windows.value.count { it.working } == 2 }
+        tmux("select-pane", "-t", "=work:1", "-T", "✳ Write the release notes")
+        until("finished") { runBlocking { c.refreshWindows() }; c.finished.value.size == 1 }
+        settle()
+        shot("40-tabs-$theme")
+        rule.onNodeWithTag("all-windows").performClick()
+        settle(600)
+        shot("41-all-windows-$theme")
+    }
+
     @Test @Config(qualifiers = "w832dp-h384dp-night-xhdpi") fun landscape() {
         val (id) = openTerminal()
         val c = app.connections.get(id)

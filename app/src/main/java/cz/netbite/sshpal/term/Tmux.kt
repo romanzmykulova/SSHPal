@@ -40,11 +40,15 @@ data class TmuxWindow(
         get() = when {
             !autoNamed -> name
             title.isNotBlank() && title != host && !title.startsWith("$host:") -> title.dropWhile { it in MARKS || it.isWhitespace() || it in BRAILLE }.ifBlank { command }
+            // Five tabs called bash say nothing; the folder does.
+            isShell -> path.trimEnd('/').substringAfterLast('/').ifEmpty { "/" }
             else -> command.ifBlank { name }
         }
 
     /** Claude Code spins a braille mark in its title while it works and rests on a star. */
     val working: Boolean get() = title.firstOrNull()?.let { it in BRAILLE } == true
+
+    val isClaude: Boolean get() = working || title.startsWith("✳") || command == "claude"
 
     val isShell: Boolean get() = command in SHELLS
 
