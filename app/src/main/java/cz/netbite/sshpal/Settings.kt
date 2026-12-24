@@ -13,6 +13,8 @@ data class SettingsState(
     /** Keeps the processor awake so the connection survives a dark screen. */
     val stayAwake: Boolean,
     val fontSize: Float,
+    /** The person has decided about battery limits; do not ask again. */
+    val batteryAsked: Boolean = false,
 )
 
 class Settings(context: Context) {
@@ -23,6 +25,7 @@ class Settings(context: Context) {
             blockScreenshots = prefs.getBoolean("blockScreenshots", false),
             stayAwake = prefs.getBoolean("stayAwake", true),
             fontSize = prefs.getFloat("fontSize", 11f),
+            batteryAsked = prefs.getBoolean("batteryAsked", false),
         ),
     )
     val state: StateFlow<SettingsState> = _state.asStateFlow()
@@ -35,6 +38,7 @@ class Settings(context: Context) {
             putBoolean("blockScreenshots", new.blockScreenshots)
             putBoolean("stayAwake", new.stayAwake)
             putFloat("fontSize", new.fontSize)
+            putBoolean("batteryAsked", new.batteryAsked)
         }
     }
 

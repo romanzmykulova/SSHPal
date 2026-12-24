@@ -5,7 +5,7 @@ usage: emulator_test.py <old.apk> <new.apk> <rotated.apk> <lab folder> <output f
 
 The old app makes the server, the key and the trust; everything after the update has to live with them.
 """
-import getpass, os, re, subprocess, sys, time, traceback
+import getpass, os, re, subprocess, sys, time
 import xml.etree.ElementTree as ET
 
 OLD, NEW, ROTATED, LAB, OUT = sys.argv[1:6]
@@ -108,12 +108,16 @@ def pane():
 
 def step(name):
     def wrap(f):
+        if any(r[0] == "FAIL" for r in results[:2]):
+            results.append(("FAIL", name, "not tried: the first two steps carry the rest"))
+            return
         try:
             f()
             results.append(("ok", name, ""))
         except Exception as e:
             shot(f"FAILED-{len(results):02d}")
-            results.append(("FAIL", name, f"{e}\n{traceback.format_exc()[-700:]}"))
+            seen = [t for n in nodes() for t in (n.attrib.get("text"), n.attrib.get("content-desc")) if t]
+            results.append(("FAIL", name, f"{e}\non screen: {seen[:40]}"))
         print(*results[-1], flush=True)
     return wrap
 
@@ -127,7 +131,15 @@ def launch():
 def _():
     adb("install", "-r", OLD, check=True)
     launch()
-    tap(text="Add")
+    # That button has no name for accessibility: it is the clickable thing low on the right.
+    find(contains="No workspaces")
+    height = max(int(re.findall(r"\d+", n.attrib["bounds"])[3]) for n in nodes())
+    def is_add(n):
+        x, y = middle(n)
+        return n.attrib.get("clickable") == "true" and x > 700 and 0.75 * height < y < 0.89 * height
+    until("the add button", lambda: any(is_add(n) for n in nodes()))
+    x, y = middle(next(n for n in nodes() if is_add(n)))
+    shell(f"input tap {x} {y}"); time.sleep(1)
     fields = {"Name": "Studio box", "Host": "10.0.2.2", "Port": PORT, "Username": getpass.getuser(), "Default cwd": "/tmp"}
     for label, value in fields.items():
         for _ in range(4):

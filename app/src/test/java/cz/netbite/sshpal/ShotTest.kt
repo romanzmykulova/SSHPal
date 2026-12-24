@@ -239,7 +239,7 @@ class ShotTest {
 
     private fun check(id: Long, name: String) = CheckEntity(id, 1, name, "true", Reader.List.name)
     private fun site(backup: Row) = listOf(
-        Row(Level.Fine, "Answers", "48 ms"), Row(Level.Info, "Release", "17.0.23 (845d5bc1)"),
+        Row(Level.Fine, "Answers", "48 ms"), Row(Level.Info, "Release", "1.4.2 (0a1b2c3d)"),
         Row(Level.Fine, "Scheduler", "all 37 recurring hooks scheduled and none overdue"), backup, Row(Level.Fine, "Certificate", "62 days left"), Row(Level.Fine, "Fatals", "none in 24 h"),
     )
 

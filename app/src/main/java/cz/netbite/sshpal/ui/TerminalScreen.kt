@@ -578,7 +578,16 @@ fun ConnectionProblem(
 ) {
     var confirming by remember { mutableStateOf(false) }
     val failure = state as? ConnState.Failed
-    if (failure == null && state != ConnState.Ended && state != ConnState.Idle) return
+    // Idle is also the blink before a connection starts; only staying idle is worth a word.
+    var idle by remember { mutableStateOf(false) }
+    LaunchedEffect(state) {
+        idle = false
+        if (state == ConnState.Idle) {
+            delay(600)
+            idle = true
+        }
+    }
+    if (failure == null && state != ConnState.Ended && !idle) return
     val (title, text) = when (failure?.why) {
         null -> stringResource(R.string.ended_title) to stringResource(R.string.ended_text)
         Failure.HostKeyChanged -> stringResource(R.string.host_changed_title) to stringResource(R.string.host_changed_text, server?.host.orEmpty())

@@ -48,6 +48,19 @@ class MainActivity : FragmentActivity() {
 
     private fun unlock() = app.lock.unlock(this, getString(R.string.unlock_title))
 
+    // Older Androids photograph the screen for the app switcher unless it is secured in time.
+    override fun onPause() {
+        if (Build.VERSION.SDK_INT < 33) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (Build.VERSION.SDK_INT < 33 && !app.settings.state.value.blockScreenshots) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         app.lock.onReturn()

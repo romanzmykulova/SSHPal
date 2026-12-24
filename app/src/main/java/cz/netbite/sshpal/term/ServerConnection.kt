@@ -7,6 +7,7 @@ import cz.netbite.sshpal.ssh.ConnectOutcome
 import cz.netbite.sshpal.ssh.ExecResult
 import cz.netbite.sshpal.ssh.SshLink
 import cz.netbite.sshpal.ssh.TerminalChannel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -200,7 +201,7 @@ class ServerConnection(
     suspend fun exec(script: String, timeoutMs: Long = 15_000): ExecResult? {
         val current = link ?: return null
         return runCatching { current.exec(script, timeoutMs) }.getOrElse {
-            if (it is kotlinx.coroutines.CancellationException) throw it
+            if (it is CancellationException) throw it
             null
         }
     }
@@ -302,7 +303,14 @@ class ServerConnection(
         var failures = 0
         while (true) {
             val server = host.server(serverId) ?: return fail(Failure.Unreachable)
-            val outcome = host.connect(server, ::askTrust) ?: return fail(Failure.NoKey)
+            val outcome = try {
+                host.connect(server, ::askTrust)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The phone's keystore can refuse to open the vault, for example after its lock was reset.
+                return fail(Failure.BadKey, e.message.orEmpty())
+            } ?: return fail(Failure.NoKey)
             var reason: String? = null
             when (outcome) {
                 is ConnectOutcome.Success -> {

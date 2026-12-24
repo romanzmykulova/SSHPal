@@ -36,7 +36,7 @@ The list is one line per thing, fields separated by tabs, and suits one command 
 - Private keys are encrypted by the Android keystore and leave the phone neither in backups nor in a transfer to a new one.
 - The app asks for a fingerprint or the phone's PIN when opened, and after 3 minutes away.
 - A changed host key is a hard stop. Nothing is sent until a person forgets the old key and trusts the new one.
-- The app switcher shows no terminal (Android 13 or newer); screenshots are allowed unless switched off in the settings.
+- The app switcher shows no terminal; screenshots are allowed unless switched off in the settings.
   Text copied from the terminal is marked as sensitive.
 - `app/debug.p12` is public, so it proves nothing about who built an APK. See `tools/README.md` for the private key.
 

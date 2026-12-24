@@ -370,6 +370,30 @@ class LabTest {
         assertTrue(rows.size >= 4)
     }
 
+    /** Reads only. SSHPAL_CRM_SITES names sites this machine can reach, separated by spaces. */
+    @Test fun readsCrmSites() = runBlocking {
+        val sites = System.getenv("SSHPAL_CRM_SITES").orEmpty().split(' ').filter { it.isNotBlank() }
+        assumeTrue(sites.isNotEmpty())
+        val c = connect()
+        val engine = Templates.all[2].build(mapOf("url" to System.getenv("SSHPAL_ENGINE_URL").orEmpty(), "unit" to System.getenv("SSHPAL_ENGINE_UNIT").orEmpty()))
+        val checks = sites.map { Templates.all[0].build(mapOf("host" to it, "backups" to "$lab/home", "errorlog" to "$lab/error.log")) }
+        System.getenv("SSHPAL_EXPORT")?.let { file ->
+            // For pasting into the app; paths may hold a star for the site.
+            val real = sites.map { site ->
+                fun path(name: String) = System.getenv(name).orEmpty().replace("*", site)
+                Templates.all[0].build(mapOf("host" to site, "backups" to path("SSHPAL_BACKUPS"), "errorlog" to path("SSHPAL_ERRORLOG")))
+            }
+            File(file).writeText(Checks.export(real + engine))
+        }
+        for (check in checks + engine) {
+            val began = System.currentTimeMillis()
+            val rows = Checks.read(check, c.exec(check.command, 45_000)!!)
+            println("OUT ${check.name} ${System.currentTimeMillis() - began} ms")
+            rows.forEach { println("OUT    ${it.level} | ${it.name} | ${it.detail}") }
+            assertTrue(rows.size >= 2)
+        }
+    }
+
     @Test fun staysOpenWhileNothingHappens() {
         val c = connect()
         until("prompt") { screen().contains("demo@server") }

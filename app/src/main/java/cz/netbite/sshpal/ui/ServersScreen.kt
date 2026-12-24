@@ -23,11 +23,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,12 +46,19 @@ import cz.netbite.sshpal.ui.theme.status
 fun ServersScreen(app: SshPalApp, nav: Navigator) {
     val servers by app.repository.observeAll().collectAsStateWithLifecycle(null)
     val states by app.connections.states.collectAsStateWithLifecycle(emptyMap())
+    val settings by app.settings.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     ServersView(
         servers, states,
         onOpen = { nav.show(Route.Terminal(it.id)) },
         onMonitor = { nav.show(Route.Monitor(it.id)) },
         onEdit = { nav.open(Route.EditServer(it?.id)) },
         onSettings = { nav.open(Route.Settings) },
+        askBattery = !settings.batteryAsked && !unrestricted(context),
+        onBattery = { allow ->
+            app.settings.update { it.copy(batteryAsked = true) }
+            if (allow) askForBattery(context)
+        },
     )
 }
 
@@ -61,6 +70,8 @@ fun ServersView(
     onMonitor: (WorkspaceEntity) -> Unit,
     onEdit: (WorkspaceEntity?) -> Unit,
     onSettings: () -> Unit,
+    askBattery: Boolean = false,
+    onBattery: (Boolean) -> Unit = {},
 ) {
     Page(
         title = stringResource(R.string.app_name),
@@ -70,7 +81,8 @@ fun ServersView(
             if (!servers.isNullOrEmpty()) {
                 ExtendedFloatingActionButton(
                     onClick = { onEdit(null) },
-                    icon = { Icon(Icons.Default.Add, null) },
+                    // The label is hidden from accessibility by the component; the icon has to speak.
+                    icon = { Icon(Icons.Default.Add, stringResource(R.string.add_server)) },
                     text = { Text(stringResource(R.string.add_server)) },
                 )
             }
@@ -96,6 +108,16 @@ fun ServersView(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (askBattery) item {
+                    Column(Modifier.fillMaxWidth().padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(stringResource(R.string.battery), style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.battery_about), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row {
+                            TextButton({ onBattery(true) }) { Text(stringResource(R.string.battery_allow)) }
+                            TextButton({ onBattery(false) }) { Text(stringResource(R.string.not_now)) }
+                        }
+                    }
+                }
                 items(servers, key = { it.id }) { ServerCard(it, states[it.id] ?: ConnState.Idle, onOpen, onMonitor, onEdit) }
             }
         }

@@ -91,9 +91,12 @@ object Templates {
                     """
                     headers=${'$'}(curl -sI -m 10 "https://${'$'}host/" | tr -d '\r')
                     version=${'$'}(echo "${'$'}headers" | sed -n 's/^x-crm-version: *//Ip'); release=${'$'}(echo "${'$'}headers" | sed -n 's/^x-crm-release: *//Ip' | cut -c1-8)
-                    [ -n "${'$'}version" ] && row info Release "${'$'}version (${'$'}release)" || row unknown Release 'not shown by the site'
-                    jobs=${'$'}(timeout 25 crm --host="${'$'}host" cron:status 2>&1); code=${'$'}?
-                    summary=${'$'}(echo "${'$'}jobs" | grep -E '^(Success|Error)' | tail -n 1 | sed -e 's/^[A-Za-z]*: *//' -e "s/^${'$'}host: *//" | cut -c1-160)
+                    [ -n "${'$'}version" ] && row info Release "${'$'}version (${'$'}release)" || row info Release 'not shown by the site'
+                    # Root reads as the owner of the program, so that no file of the site ever becomes root's.
+                    cd /; as=''; owner=${'$'}(stat -Lc %U "${'$'}(command -v crm)" 2>/dev/null)
+                    [ "${'$'}(id -u)" = 0 ] && [ -n "${'$'}owner" ] && [ "${'$'}owner" != root ] && as="runuser -u ${'$'}owner --"
+                    jobs=${'$'}(timeout 25 ${'$'}as crm --host="${'$'}host" cron:status 2>&1); code=${'$'}?
+                    summary=${'$'}(echo "${'$'}jobs" | grep -E '^(Success|Error)' | tail -n 1 | sed -e 's/^[A-Za-z]*: *//' -e 's/^cron:status[^a-z]*//' | cut -c1-160)
                     case ${'$'}code in
                       0) row ok Scheduler "${'$'}{summary:-running}" ;;
                       1) row bad Scheduler "${'$'}{summary:-jobs are late or missing}" ;;

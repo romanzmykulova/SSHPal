@@ -43,10 +43,14 @@ import cz.netbite.sshpal.R
 import cz.netbite.sshpal.SettingsState
 import cz.netbite.sshpal.SshPalApp
 
-private fun unrestricted(context: Context) =
+@SuppressLint("BatteryLife")
+fun askForBattery(context: Context) {
+    runCatching { context.startActivity(Intent(ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))) }
+}
+
+fun unrestricted(context: Context) =
     context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
 
-@SuppressLint("BatteryLife")
 @Composable
 fun SettingsScreen(app: SshPalApp, nav: Navigator) {
     val context = LocalContext.current
@@ -58,9 +62,7 @@ fun SettingsScreen(app: SshPalApp, nav: Navigator) {
 
     SettingsView(
         state, free, AppLock.available(context), nav::back,
-        onAllow = {
-            runCatching { context.startActivity(Intent(ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))) }
-        },
+        onAllow = { askForBattery(context) },
         onLock = { on ->
             // Turning the lock off is worth a fingerprint too.
             if (on) app.settings.update { it.copy(lock = true) }

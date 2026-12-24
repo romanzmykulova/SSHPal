@@ -189,7 +189,7 @@
     <string name="check_command_help">Runs by itself, so it must only read.</string>
     <string name="reader">How to read the answer</string>
     <string name="warn_at">Warn at</string>
-    <string name="bad_at">Problem at</string>
+    <string name="bad_at">Bad at</string>
     <string name="unit">Unit</string>
     <string name="expected_text">Expected text</string>
     <string name="every_seconds">Read every … seconds</string>
@@ -199,7 +199,7 @@
     <string name="reader_list">A list</string>
     <string name="reader_list_about">One line per thing: ok, info, warn or bad, then a tab, a name, a tab and a detail. Good for many sites or organizations at once.</string>
     <string name="reader_number">A number</string>
-    <string name="reader_number_about">The first number in the answer. If the problem limit is lower than the warning, less is worse.</string>
+    <string name="reader_number_about">The first number in the answer. If the bad limit is lower than the warning, less is worse.</string>
     <string name="reader_exit">The exit code</string>
     <string name="reader_exit_about">0 is fine, 1 is a warning, anything else is a problem.</string>
     <string name="reader_contains">Contains a text</string>
@@ -233,6 +233,7 @@
     <string name="battery_about">Android cuts sleeping apps off the network. Allow SSHPal to work without limits, or the connection drops when the phone lies still.</string>
     <string name="battery_allowed">SSHPal may work without limits.</string>
     <string name="battery_allow">Allow</string>
+    <string name="not_now">Not now</string>
     <string name="security">Security</string>
     <string name="lock_app">Lock the app</string>
     <string name="lock_app_about">Asks for your fingerprint or PIN when you open it or return after 3 minutes.</string>
