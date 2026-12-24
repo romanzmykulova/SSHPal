@@ -94,6 +94,14 @@
     <string name="template_php_about">OPcache, busy workers and whether their limit was reached.</string>
     <string name="field_phplog">PHP log</string>
     <string name="field_phplog_hint">The log of PHP-FPM.</string>
+    <string name="festive">Christmas and New Year</string>
+    <string name="festive_about">Automatic from 20 December to 6 January. The terminal keeps all its room.</string>
+    <string name="festive_auto">Automatic</string>
+    <string name="festive_always">Always</string>
+    <string name="festive_off">Off</string>
+    <string name="merry_christmas">Merry Christmas</string>
+    <string name="happy_new_year">Happy New Year</string>
+    <string name="all_calm">All is calm</string>
     <string name="public_key">Public key of this phone</string>
     <string name="public_key_about">Add it to the SSH keys in your hosting panel. It is not secret. The private key stays on this phone.</string>
     <string name="copy_public_key">Copy public key</string>

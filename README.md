@@ -7,7 +7,9 @@ An Android app for looking after a Linux server from a phone. Two things, nothin
   lack: Esc, Tab, Shift+Tab, sticky Ctrl and Alt, arrows. A message field takes autocorrection, dictation and
   diacritics; text is selected and copied by touch.
 - **Monitor.** What is wrong comes first: load, memory, disks, failed units, services you chose, and checks of your own.
-  Actions open the terminal with the command typed in. You press Enter.
+  Actions open the terminal with the command typed in. You press Enter. For slow performance it shows what work waits
+  for (processor, disk, memory), what lies in swap, and MariaDB or MySQL. A saved command that contains
+  `systemctl restart <service>` is used instead of the plain one.
 
 Nothing is installed on the server. The monitor reads with ordinary commands over the same SSH connection, only while
 its screen is open (opening the terminal takes one reading for the badge).
@@ -24,12 +26,18 @@ ever closed by leaving. Without tmux the app opens a plain shell, which ends wit
 ## Checks
 
 A check is a name, a command that only reads, and how to read its answer: exit code, a number with two limits, a text it
-must contain, silence, or a list. Templates: CRM site, website, CRM AI engine, Linux server. A set of checks can be
+must contain, silence, or a list. Templates: CRM site, website, CRM AI engine, PHP, Linux server. A set of checks can be
 copied from one phone and pasted on another.
 
 The list is one line per thing, fields separated by tabs, and suits one command that reports on tens of sites:
 
     ok|info|warn|bad <TAB> name <TAB> detail
+
+## Christmas
+
+From 20 December to 6 January the app dresses up; the settings can keep that on or off. Every server is a cottage whose
+windows shine while it is connected, and every bulb over the monitor is something it watches. The scenes are drawn in
+code, stand still when animations are off or the phone saves power, and take no room from the terminal.
 
 ## Security
 

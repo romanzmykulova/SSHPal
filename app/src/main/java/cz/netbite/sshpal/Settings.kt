@@ -2,6 +2,7 @@ package cz.netbite.sshpal
 
 import android.content.Context
 import androidx.core.content.edit
+import cz.netbite.sshpal.ui.festive.FestiveMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,6 +16,7 @@ data class SettingsState(
     val fontSize: Float,
     /** The person has decided about battery limits; do not ask again. */
     val batteryAsked: Boolean = false,
+    val festive: FestiveMode = FestiveMode.Auto,
 )
 
 class Settings(context: Context) {
@@ -26,6 +28,7 @@ class Settings(context: Context) {
             stayAwake = prefs.getBoolean("stayAwake", true),
             fontSize = prefs.getFloat("fontSize", 11f),
             batteryAsked = prefs.getBoolean("batteryAsked", false),
+            festive = FestiveMode.entries.firstOrNull { it.name == prefs.getString("festive", null) } ?: FestiveMode.Auto,
         ),
     )
     val state: StateFlow<SettingsState> = _state.asStateFlow()
@@ -39,6 +42,7 @@ class Settings(context: Context) {
             putBoolean("stayAwake", new.stayAwake)
             putFloat("fontSize", new.fontSize)
             putBoolean("batteryAsked", new.batteryAsked)
+            putString("festive", new.festive.name)
         }
     }
 

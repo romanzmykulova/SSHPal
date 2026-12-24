@@ -40,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.currentCompositeKeyHash
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,6 +75,10 @@ import cz.netbite.sshpal.monitor.size
 import cz.netbite.sshpal.term.ConnState
 import cz.netbite.sshpal.term.TmuxSession
 import cz.netbite.sshpal.term.shellQuote
+import cz.netbite.sshpal.ui.festive.HealthLights
+import cz.netbite.sshpal.ui.festive.LocalSeason
+import cz.netbite.sshpal.ui.festive.Season
+import cz.netbite.sshpal.ui.festive.snowCap
 import cz.netbite.sshpal.ui.theme.MonoBody
 import cz.netbite.sshpal.ui.theme.MonoSmall
 import cz.netbite.sshpal.ui.theme.status
@@ -192,6 +197,7 @@ fun MonitorView(
         Modifier.fillMaxSize().testTag("monitor"),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 40.dp),
     ) {
+        item { FestiveLights(state) }
         item { Headline(problems, machine != null || state.results.isNotEmpty(), state.running.isNotEmpty()) }
         if (problems.isNotEmpty()) {
             item { Panel { problems.forEachIndexed { i, p -> if (i > 0) Divider(); ProblemRow(p, actions) } } }
@@ -259,6 +265,28 @@ fun MonitorView(
     }
 }
 
+/** One bulb each for load, memory, disk speed, the database, each disk, each chosen service and each row of the checks. */
+@Composable
+private fun FestiveLights(state: MonitorState) {
+    if (LocalSeason.current == Season.None) return
+    val levels = buildList {
+        state.machine?.let { m ->
+            add(maxOf(m.loadLevel, m.memLevel))
+            val p = m.pressure
+            add(maxOf(Machine.memoryPressureLevel(p.memory), Machine.swapInLevel(p.swapInKbPerSecond)))
+            add(Machine.ioPressureLevel(p.io))
+            m.database?.let { add(maxOf(Machine.databaseSwapLevel(it.swapKb), Machine.longQueryLevel(it.longestSeconds))) }
+            m.disks.forEach { add(Machine.diskLevel(it)) }
+            m.services.forEach { add(if (it.ok) Level.Fine else Level.Bad) }
+        }
+        state.results.values.forEach { r -> r.rows.forEach { if (it.level != Level.Info) add(it.level) } }
+    }
+    if (levels.isEmpty()) return
+    // Too many to hang: every bad one, then as many fine ones as fit.
+    val shown = if (levels.size <= 20) levels else levels.filter { it >= Level.Unknown }.take(20).let { bad -> (bad + List(20 - bad.size) { Level.Fine }).shuffled(kotlin.random.Random(levels.size)) }
+    HealthLights(shown.map { levelColor(it) }, shown.map { it >= Level.Unknown }, MaterialTheme.colorScheme.outline, Modifier.fillMaxWidth().height(52.dp))
+}
+
 @Composable
 private fun Heading(text: String, action: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -269,7 +297,7 @@ private fun Heading(text: String, action: @Composable () -> Unit) {
 
 @Composable
 private fun Panel(content: @Composable () -> Unit) =
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = Rounded, modifier = Modifier.fillMaxWidth()) { Column { content() } }
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = Rounded, modifier = Modifier.snowCap(LocalSeason.current != Season.None, currentCompositeKeyHash.let { (it and 0xff) }).fillMaxWidth()) { Column { content() } }
 
 @Composable
 private fun Divider() = HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
@@ -287,7 +315,7 @@ private fun Headline(problems: List<Problem>, known: Boolean, running: Boolean) 
         } else {
             Dot(if (bad > 0) MaterialTheme.status.bad else if (problems.isNotEmpty()) MaterialTheme.status.warn else MaterialTheme.status.fine, 14.dp)
             Text(
-                if (problems.isEmpty()) stringResource(if (running) R.string.fine_so_far else R.string.all_fine)
+                if (problems.isEmpty()) stringResource(if (running) R.string.fine_so_far else if (LocalSeason.current == Season.None) R.string.all_fine else R.string.all_calm)
                 else pluralStringResource(R.plurals.needs_attention, problems.size, problems.size),
                 style = MaterialTheme.typography.titleLarge,
             )

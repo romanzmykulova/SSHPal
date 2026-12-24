@@ -17,6 +17,9 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -42,6 +45,7 @@ import cz.netbite.sshpal.BuildConfig
 import cz.netbite.sshpal.R
 import cz.netbite.sshpal.SettingsState
 import cz.netbite.sshpal.SshPalApp
+import cz.netbite.sshpal.ui.festive.FestiveMode
 
 @SuppressLint("BatteryLife")
 fun askForBattery(context: Context) {
@@ -104,6 +108,20 @@ fun SettingsView(
                 state.lock && lockAvailable, enabled = lockAvailable, onChange = onLock,
             )
             Toggle(R.string.block_screenshots, R.string.block_screenshots_about, state.blockScreenshots) { on -> onChange { it.copy(blockScreenshots = on) } }
+        }
+        SectionTitle(stringResource(R.string.festive))
+        Group {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(stringResource(R.string.festive_about), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val names = mapOf(FestiveMode.Auto to R.string.festive_auto, FestiveMode.Always to R.string.festive_always, FestiveMode.Off to R.string.festive_off)
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    FestiveMode.entries.forEachIndexed { i, mode ->
+                        SegmentedButton(state.festive == mode, { onChange { it.copy(festive = mode) } }, SegmentedButtonDefaults.itemShape(i, FestiveMode.entries.size)) {
+                            Text(stringResource(names.getValue(mode)), maxLines = 1)
+                        }
+                    }
+                }
+            }
         }
         Text(
             "SSHPal ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.bodySmall,

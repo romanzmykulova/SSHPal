@@ -40,6 +40,7 @@ import cz.netbite.sshpal.ui.MonitorView
 import cz.netbite.sshpal.ui.Navigator
 import cz.netbite.sshpal.ui.Page
 import cz.netbite.sshpal.ui.Route
+import cz.netbite.sshpal.ui.festive.Season
 import cz.netbite.sshpal.ui.theme.SshPalTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
@@ -76,6 +77,8 @@ class ShotTest {
         lab("start")
     }
 
+    private var season = Season.None
+
     private fun lab(action: String) = ProcessBuilder("bash", "../tools/lab-sshd.sh", action, lab, "2299").inheritIO().start().waitFor()
 
     private fun tmux(vararg args: String) = ProcessBuilder("tmux", "-u", *args).apply {
@@ -88,7 +91,7 @@ class ShotTest {
     }.start().waitFor()
 
     private fun shot(name: String) {
-        rule.waitForIdle()
+        if (rule.mainClock.autoAdvance) rule.waitForIdle()
         captureScreenRoboImage("$out/$name.png")
     }
 
@@ -112,7 +115,7 @@ class ShotTest {
         }
     }
 
-    private fun show(nav: Navigator) = rule.activity.runOnUiThread { rule.activity.setContent { SshPalTheme { AppRoot(app, nav) } } }
+    private fun show(nav: Navigator) = rule.activity.runOnUiThread { rule.activity.setContent { SshPalTheme(season) { AppRoot(app, nav) } } }
 
     private fun seed(): Long = runBlocking {
         val id = app.repository.save(WorkspaceEntity(name = "Studio box", host = "127.0.0.1", port = 2299, username = System.getProperty("user.name")!!, defaultCwd = ""))
@@ -221,6 +224,45 @@ class ShotTest {
         rule.onNodeWithText("A number").performClick(); settle(300); shot("16-own-check-$theme")
     }
 
+    @Test fun christmasHome() = festiveHome(Season.Christmas, "dark")
+    @Test @Config(qualifiers = "w384dp-h832dp-notnight-xhdpi") fun christmasHomeLight() = festiveHome(Season.Christmas, "light")
+    @Test fun newYearHome() = festiveHome(Season.NewYear, "dark")
+    @Test @Config(qualifiers = "w832dp-h384dp-night-xhdpi") fun christmasSideways() = festiveHome(Season.Christmas, "sideways")
+
+    private fun festiveHome(which: Season, name: String) {
+        season = which
+        val server = WorkspaceEntity(1, "Studio box", "studio.example.com", 22, "root", "")
+        val servers = listOf(server, server.copy(id = 2, name = "Client shop", host = "shop.example.com"), server.copy(id = 3, name = "Backup", host = "backup.example.com"))
+        rule.mainClock.autoAdvance = false
+        rule.activity.runOnUiThread {
+            rule.activity.setContent {
+                SshPalTheme(season) { cz.netbite.sshpal.ui.ServersView(servers, mapOf(1L to ConnState.Connected, 3L to ConnState.Reconnecting(null, null, false)), {}, {}, {}, {}) }
+            }
+        }
+        rule.mainClock.advanceTimeBy(1500)
+        captureScreenRoboImage("$out/30-$which-home-$name.png")
+    }
+
+    @Test fun christmasLock() {
+        season = Season.Christmas
+        rule.mainClock.autoAdvance = false
+        rule.activity.runOnUiThread { rule.activity.setContent { SshPalTheme(season) { cz.netbite.sshpal.ui.LockScreen {} } } }
+        rule.mainClock.advanceTimeBy(1500)
+        captureScreenRoboImage("$out/31-christmas-lock.png")
+    }
+
+    @Test fun christmasTerminal() {
+        season = Season.Christmas
+        val (id) = openTerminal()
+        val c = app.connections.get(id)
+        c.answerTrust(true)
+        until("connected") { c.state.value == ConnState.Connected && c.windows.value.size == 3 }
+        settle()
+        shot("32-christmas-terminal")
+    }
+
+    @Test fun christmasMonitor() { season = Season.Christmas; rule.mainClock.autoAdvance = false; trouble("christmas") }
+
     private val none = object : MonitorActions {
         override fun type(command: String) = Unit
         override fun openTerminal(session: String?) = Unit
@@ -231,7 +273,7 @@ class ShotTest {
     }
 
     private fun monitor(name: String, state: MonitorState, checks: List<CheckEntity>, services: List<String>) {
-        rule.activity.runOnUiThread { rule.activity.setContent { SshPalTheme { Page("Studio box", {}, "Running for 51 days") { p -> Box(Modifier.padding(p)) { MonitorView(state, checks, services, none) } } } } }
+        rule.activity.runOnUiThread { rule.activity.setContent { SshPalTheme(season) { Page("Studio box", {}, "Running for 51 days") { p -> Box(Modifier.padding(p)) { MonitorView(state, checks, services, none) } } } } }
         settle(500)
         shot(name)
     }

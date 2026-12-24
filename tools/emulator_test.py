@@ -225,6 +225,19 @@ def _():
     until("back", lambda: tmux("display-message", "-p", "-t", f"={phone()}:", "#{window_index}") == "0")
 
 
+@step("a window splits and the last split closes")
+def _():
+    panes = lambda: tmux("display-message", "-p", "-t", f"={phone()}:", "#{window_panes}")
+    tap(tag="window:0"); tap(text="Split side by side")
+    until("two panes", lambda: panes() == "2")
+    time.sleep(3.5); shot("split")
+    tap(tag="window:0"); tap(text="Close the last split")
+    find(contains="The newest pane closes")
+    x, y = middle([n for n in nodes() if matches(n, text="Close the last split")][-1])
+    shell(f"input tap {x} {y}")
+    until("one pane", lambda: panes() == "1")
+
+
 @step("a drag scrolls tmux back and the button returns")
 def _():
     tap(tag="terminal"); type_text("seq 1 400"); shell("input keyevent 66"); time.sleep(1)

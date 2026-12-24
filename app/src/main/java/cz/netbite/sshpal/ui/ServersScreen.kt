@@ -2,6 +2,11 @@ package cz.netbite.sshpal.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,14 +26,18 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -39,8 +48,15 @@ import cz.netbite.sshpal.R
 import cz.netbite.sshpal.SshPalApp
 import cz.netbite.sshpal.data.WorkspaceEntity
 import cz.netbite.sshpal.term.ConnState
+import cz.netbite.sshpal.ui.festive.Festive
+import cz.netbite.sshpal.ui.festive.Light
+import cz.netbite.sshpal.ui.festive.LocalSeason
+import cz.netbite.sshpal.ui.festive.Season
+import cz.netbite.sshpal.ui.festive.Village
+import cz.netbite.sshpal.ui.festive.snowCap
 import cz.netbite.sshpal.ui.theme.MonoSmall
 import cz.netbite.sshpal.ui.theme.status
+import java.time.LocalDate
 
 @Composable
 fun ServersScreen(app: SshPalApp, nav: Navigator) {
@@ -73,6 +89,11 @@ fun ServersView(
     askBattery: Boolean = false,
     onBattery: (Boolean) -> Unit = {},
 ) {
+    val season = LocalSeason.current
+    if (season != Season.None && servers != null) {
+        FestiveServers(season, servers, states, onOpen, onMonitor, onEdit, onSettings, askBattery, onBattery)
+        return
+    }
     Page(
         title = stringResource(R.string.app_name),
         onBack = null,
@@ -108,18 +129,83 @@ fun ServersView(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (askBattery) item {
-                    Column(Modifier.fillMaxWidth().padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(stringResource(R.string.battery), style = MaterialTheme.typography.titleSmall)
-                        Text(stringResource(R.string.battery_about), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row {
-                            TextButton({ onBattery(true) }) { Text(stringResource(R.string.battery_allow)) }
-                            TextButton({ onBattery(false) }) { Text(stringResource(R.string.not_now)) }
-                        }
-                    }
-                }
+                if (askBattery) item { BatteryHint(onBattery) }
                 items(servers, key = { it.id }) { ServerCard(it, states[it.id] ?: ConnState.Idle, onOpen, onMonitor, onEdit) }
             }
+        }
+    }
+}
+
+@Composable
+private fun BatteryHint(onBattery: (Boolean) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(stringResource(R.string.battery), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
+        Text(stringResource(R.string.battery_about), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row {
+            TextButton({ onBattery(true) }) { Text(stringResource(R.string.battery_allow)) }
+            TextButton({ onBattery(false) }) { Text(stringResource(R.string.not_now)) }
+        }
+    }
+}
+
+/** The list under a winter village in which every server has its cottage. */
+@Composable
+private fun FestiveServers(
+    season: Season,
+    servers: List<WorkspaceEntity>,
+    states: Map<Long, ConnState>,
+    onOpen: (WorkspaceEntity) -> Unit,
+    onMonitor: (WorkspaceEntity) -> Unit,
+    onEdit: (WorkspaceEntity?) -> Unit,
+    onSettings: () -> Unit,
+    askBattery: Boolean,
+    onBattery: (Boolean) -> Unit,
+) = Scaffold(
+    contentWindowInsets = WindowInsets.navigationBars,
+    floatingActionButton = {
+        if (servers.isNotEmpty()) ExtendedFloatingActionButton(
+            onClick = { onEdit(null) }, icon = { Icon(Icons.Default.Add, stringResource(R.string.add_server)) }, text = { Text(stringResource(R.string.add_server)) },
+        )
+    },
+) { padding ->
+    val year = remember { Festive.newYear(LocalDate.now()) }
+    val low = LocalConfiguration.current.screenHeightDp < 480
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp + padding.calculateBottomPadding()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Box(Modifier.fillMaxWidth().height(if (low) 200.dp else 330.dp)) {
+                Village(
+                    season,
+                    servers.map {
+                        when (states[it.id]) {
+                            ConnState.Connected -> Light.Lit
+                            null, ConnState.Idle, ConnState.Ended -> Light.Dark
+                            else -> Light.Trouble
+                        }
+                    },
+                    MaterialTheme.colorScheme.background, year, Modifier.fillMaxSize(),
+                )
+                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, color = Color.White)
+                        Text(
+                            stringResource(if (season == Season.NewYear) R.string.happy_new_year else R.string.merry_christmas),
+                            style = MaterialTheme.typography.bodyMedium, color = Color(0xFFFFE9B8),
+                        )
+                    }
+                    IconButton(onSettings) { Icon(Icons.Outlined.Settings, stringResource(R.string.settings), tint = Color.White) }
+                }
+            }
+        }
+        if (askBattery && servers.isNotEmpty()) item { Box(Modifier.padding(horizontal = 16.dp)) { BatteryHint(onBattery) } }
+        if (servers.isEmpty()) item {
+            Column(Modifier.fillMaxWidth().padding(32.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(stringResource(R.string.no_servers), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
+                Text(stringResource(R.string.no_servers_text), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 340.dp))
+                Button({ onEdit(null) }) { Text(stringResource(R.string.add_server)) }
+            }
+        }
+        items(servers, key = { it.id }) {
+            Box(Modifier.padding(horizontal = 16.dp).snowCap(true, it.id.toInt())) { ServerCard(it, states[it.id] ?: ConnState.Idle, onOpen, onMonitor, onEdit) }
         }
     }
 }

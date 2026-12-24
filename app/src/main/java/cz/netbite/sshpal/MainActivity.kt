@@ -7,6 +7,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -14,10 +16,15 @@ import cz.netbite.sshpal.ui.AppRoot
 import cz.netbite.sshpal.ui.LockScreen
 import cz.netbite.sshpal.ui.Navigator
 import cz.netbite.sshpal.ui.Route
+import cz.netbite.sshpal.ui.festive.Festive
 import cz.netbite.sshpal.ui.theme.SshPalTheme
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 class MainActivity : FragmentActivity() {
+
+    /** Looked at again on every return, so the season begins and ends without a restart. */
+    private var today by mutableStateOf(LocalDate.now())
 
     private val app get() = application as SshPalApp
 
@@ -36,7 +43,8 @@ class MainActivity : FragmentActivity() {
             lifecycleScope.launch { if (app.repository.byId(id) != null) nav.show(Route.Terminal(id)) }
         }
         setContent {
-            SshPalTheme {
+            val settings by app.settings.state.collectAsStateWithLifecycle()
+            SshPalTheme(Festive.season(settings.festive, today)) {
                 val locked by app.lock.locked.collectAsStateWithLifecycle()
                 if (locked) {
                     LaunchedEffect(Unit) { unlock() }
@@ -63,6 +71,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
+        today = LocalDate.now()
         app.lock.onReturn()
         app.connections.checkAll()
     }

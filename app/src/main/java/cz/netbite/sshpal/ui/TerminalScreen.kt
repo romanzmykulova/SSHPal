@@ -111,6 +111,9 @@ import cz.netbite.sshpal.term.Failure
 import cz.netbite.sshpal.term.ServerConnection
 import cz.netbite.sshpal.term.TmuxWindow
 import cz.netbite.sshpal.term.copyPrivately
+import cz.netbite.sshpal.ui.festive.LocalSeason
+import cz.netbite.sshpal.ui.festive.Season
+import cz.netbite.sshpal.ui.festive.barLights
 import cz.netbite.sshpal.ui.theme.MonoSmall
 import cz.netbite.sshpal.ui.theme.status
 import kotlinx.coroutines.delay
@@ -323,7 +326,7 @@ fun TerminalTopBar(
     onMonitor: () -> Unit,
     onMenu: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().height(if (compact) 40.dp else 48.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(if (compact) 40.dp else 48.dp).barLights(LocalSeason.current != Season.None), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = MaterialTheme.colorScheme.onSurface) }
         Row(
             Modifier.weight(1f).clip(RoundedCornerShape(8.dp))

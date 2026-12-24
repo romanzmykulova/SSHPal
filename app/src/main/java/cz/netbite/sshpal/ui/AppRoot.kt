@@ -5,7 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -25,6 +27,12 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import cz.netbite.sshpal.R
 import cz.netbite.sshpal.SshPalApp
+import cz.netbite.sshpal.ui.festive.Festive
+import cz.netbite.sshpal.ui.festive.Light
+import cz.netbite.sshpal.ui.festive.LocalSeason
+import cz.netbite.sshpal.ui.festive.Season
+import cz.netbite.sshpal.ui.festive.Village
+import java.time.LocalDate
 
 sealed interface Route {
     data object Servers : Route
@@ -75,9 +83,14 @@ fun AppRoot(app: SshPalApp, nav: Navigator) {
 }
 
 @Composable
-fun LockScreen(onUnlock: () -> Unit) {
+fun LockScreen(onUnlock: () -> Unit) = Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    val season = LocalSeason.current
+    if (season != Season.None) {
+        Village(season, listOf(Light.Dark, Light.Dark, Light.Dark), MaterialTheme.colorScheme.background, Festive.newYear(LocalDate.now()), Modifier.fillMaxWidth().fillMaxHeight(0.62f))
+    }
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(32.dp),
+        if (season == Season.None) Modifier.fillMaxSize().padding(32.dp)
+        else Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.38f).padding(32.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

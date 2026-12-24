@@ -38,6 +38,12 @@ class ReadingTest {
         assertEquals(Level.Unknown, level(Reader.Show, "", null, timedOut = true))
     }
 
+    @Test fun knowsWhenToCelebrate() {
+        fun on(d: String) = cz.netbite.sshpal.ui.festive.Festive.seasonOn(java.time.LocalDate.parse(d)).name
+        assertEquals(listOf("None", "Christmas", "Christmas", "NewYear", "NewYear", "None"), listOf("2026-12-19", "2026-12-20", "2026-12-29", "2026-12-30", "2027-01-06", "2027-01-07").map(::on))
+        assertEquals(listOf(2027, 2027), listOf("2026-12-31", "2027-01-01").map { cz.netbite.sshpal.ui.festive.Festive.newYear(java.time.LocalDate.parse(it)) })
+    }
+
     @Test fun readsLists() {
         val rows = Checks.read(CheckEntity(1, 1, "orgs", "c", Reader.List.name), ExecResult(0, "ok\tone\t\nnoise\nbad\ttwo\tlate\twith tab"))
         assertEquals(listOf("one", "two"), rows.map { it.name })
