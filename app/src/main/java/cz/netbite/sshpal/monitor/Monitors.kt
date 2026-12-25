@@ -29,6 +29,10 @@ data class MonitorState(
     val readAt: Long = 0,
     /** Every reading while the monitor was open, oldest first. */
     val history: List<Sample> = emptyList(),
+    /** Null until read. */
+    val containers: Containers? = null,
+    /** What each container used, while their section was on the screen. */
+    val usage: List<UsageSample> = emptyList(),
 )
 
 /** Last known readings per server; they stay when the screen closes and are refreshed only while it is open. */
@@ -51,6 +55,13 @@ class Monitor(
     /** Runs until cancelled; call it only from a visible screen. */
     suspend fun watch() = coroutineScope {
         val connection = connections.get(serverId)
+        launch {
+            while (true) {
+                connection.state.first { it.hasLink }
+                readContainers()
+                delay(CONTAINERS_EVERY)
+            }
+        }
         while (true) {
             connection.state.first { it.hasLink }
             readMachine()
@@ -64,11 +75,13 @@ class Monitor(
     /** One reading, with only the checks whose time has come. */
     suspend fun once() {
         readMachine()
+        readContainers()
         runChecks(force = false)
     }
 
     suspend fun refresh() {
         readMachine()
+        readContainers()
         runChecks(force = true)
     }
 
@@ -92,6 +105,34 @@ class Monitor(
             }
         }
     }
+
+    private suspend fun readContainers() {
+        val result = connections.get(serverId).exec(ContainerReader.STATES, CONTAINERS_TIMEOUT) ?: return
+        val read = ContainerReader.parse(result.output) ?: return
+        _state.update { it.copy(containers = read) }
+    }
+
+    /** Runs until cancelled, only while the containers are on the screen: the engine takes seconds and some work to answer. */
+    suspend fun watchUsage() {
+        val connection = connections.get(serverId)
+        while (true) {
+            connection.state.first { it.hasLink }
+            val known = state.first { s -> s.containers?.all?.any { it.running } == true }.containers!!
+            val began = SystemClock.elapsedRealtime()
+            val used = connection.exec(ContainerReader.USAGE, CONTAINERS_TIMEOUT)?.let { ContainerReader.parseUsage(it.output, known.cores) }.orEmpty()
+            val now = SystemClock.elapsedRealtime()
+            if (used.isNotEmpty()) _state.update { s ->
+                val names = s.containers?.all.orEmpty().associate { it.short to it.name }
+                s.copy(usage = s.usage.takeLast(History.KEPT - 1) + UsageSample(System.currentTimeMillis(), now, names, used))
+            }
+            // A server that needs long for the answer is asked less often.
+            delay(((now - began) * 2).coerceIn(EVERY, 20_000))
+        }
+    }
+
+    /** The last lines a container wrote; null when the server did not answer. They are not kept. */
+    suspend fun containerLog(container: Container): String? =
+        connections.get(serverId).exec(ContainerReader.log(container))?.takeIf { !it.timedOut }?.let { ContainerReader.cleanLog(it.output) }
 
     suspend fun runChecks(force: Boolean) = coroutineScope {
         val checks = repository.dao.observeChecks(serverId).first()
@@ -121,6 +162,8 @@ class Monitor(
 
     private companion object {
         const val EVERY = 5_000L
+        const val CONTAINERS_EVERY = 15_000L
+        const val CONTAINERS_TIMEOUT = 45_000L
         const val CHECK_TIMEOUT = 45_000L
     }
 }

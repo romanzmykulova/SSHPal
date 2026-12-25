@@ -435,6 +435,40 @@ def _():
     assert pane().strip().endswith("systemctl restart sshpal-demo.service"), "something ran"
 
 
+def stand_in_docker():
+    """The lab server's shells find a docker that only talks; see stand-in-docker.py."""
+    here = f"{LAB}/bin"; os.makedirs(here, exist_ok=True)
+    target = f"{here}/docker"
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "stand-in-docker.py")) as a, open(target, "w") as b: b.write(a.read())
+    os.chmod(target, 0o755)
+    with open(f"{LAB}/home/.bashrc", "a") as f: f.write(f"PATH={here}:$PATH\n")
+
+
+@step("network and disks have charts, containers their state, and Stop is only typed")
+def _():
+    stand_in_docker()
+    nodes_ = [n for n in nodes() if n.attrib.get("content-desc", "").startswith("Monitor")]
+    x, y = middle(nodes_[0]); shell(f"input tap {x} {y}")
+    # Containers are read every 15 seconds.
+    find(contains="Restarts again and again", seconds=40)
+    reveal("measure:network"); tap(tag="measure:network")
+    find(text="Received"); time.sleep(8); find(contains="Low "); shot("network")
+    tap(tag="measure:network")
+    for _ in range(3):
+        if there(tag="container:shop-db-1"): break
+        shell("input swipe 500 1500 500 700 300"); time.sleep(0.6)
+    reveal("container:shop-db-1"); find(contains="GB", seconds=25)
+    tap(tag="container:shop-db-1"); shot("container")
+    reveal("container-log"); tap(tag="container-log"); find(contains="could not reach the mail server"); shot("container-log")
+    for _ in range(6):
+        if there(text="Stop"): break
+        shell("input swipe 500 900 500 1300 300"); time.sleep(0.6)
+    tap(text="Stop")
+    until("typed", lambda: "docker stop shop-db-1" in pane())
+    time.sleep(1)
+    assert pane().strip().endswith("docker stop shop-db-1"), "something ran"
+
+
 @step("servers go into a file with a password and come back from it")
 def _():
     for _ in range(3):

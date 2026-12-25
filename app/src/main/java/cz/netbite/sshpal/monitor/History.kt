@@ -1,9 +1,15 @@
 package cz.netbite.sshpal.monitor
 
+/** A point on the time axis of a chart: wall clock and elapsed milliseconds. */
+interface Moment {
+    val time: Long
+    val at: Long
+}
+
 /** One reading kept for the charts, with what was behind it. Times are wall clock and elapsed milliseconds. */
 data class Sample(
-    val time: Long,
-    val at: Long,
+    override val time: Long,
+    override val at: Long,
     /** Shares of the whole machine; null for the first reading after a pause, which has nothing to compare with. */
     val cpu: Int?,
     val load: Double,
@@ -13,7 +19,11 @@ data class Sample(
     val busiest: List<Used>,
     val largest: List<Used>,
     val swapped: List<Used>,
-)
+    val network: List<Flow> = emptyList(),
+    val diskActivity: List<Flow> = emptyList(),
+    /** Of the hottest sensor, in °C. */
+    val heat: Double? = null,
+) : Moment
 
 /** A program and its part: percent of the machine's processors, or kilobytes. */
 data class Used(val name: String, val amount: Double)
@@ -23,7 +33,7 @@ object History {
     const val PAUSE = 30_000L
 
     /** Two hours of an open monitor. */
-    private const val KEPT = 1_200
+    const val KEPT = 1_200
 
     fun add(old: List<Sample>, m: Machine, time: Long, at: Long): List<Sample> = old.takeLast(KEPT - 1) + Sample(
         time, at, m.cpuPercent, m.load.first, m.memPercent, m.swapPercent, m.disks.associate { it.mount to it.percent },
@@ -31,13 +41,14 @@ object History {
         m.busy.groupBy { it.name }.map { (name, all) -> Used(name, all.sumOf { it.percent }) }.sortedByDescending { it.amount }.take(3),
         m.processes.sortedByDescending { it.memKb }.take(3).map { Used(programOf(it.command), it.memKb.toDouble()) },
         m.pressure.swapped.take(3).map { Used(it.name, it.kb.toDouble()) },
+        m.network.filter { it.counts }, m.diskActivity, m.hottest?.celsius,
     )
 
     /**
      * Places on the time axis from 0 to 1. A pause takes a fixed narrow strip, or ten minutes of watching
      * would shrink to a line after a night in the pocket.
      */
-    fun places(samples: List<Sample>): List<Float> {
+    fun places(samples: List<Moment>): List<Float> {
         if (samples.size < 2) return samples.map { 1f }
         val steps = samples.zipWithNext { a, b -> b.at - a.at }
         val watched = steps.filter { it <= PAUSE }.sum().coerceAtLeast(1)
