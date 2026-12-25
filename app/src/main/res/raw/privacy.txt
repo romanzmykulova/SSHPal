@@ -14,9 +14,11 @@ A password for a server is never written to storage. It stays in memory while yo
 
 If you save your servers to a file, the file is encrypted with the password you choose. You decide where it goes.
 
+Files you upload go to your server, files you save go where you choose. A file you share is copied into the app's own storage first and removed there at the next occasion after an hour.
+
 # What the app does on your servers
 
-It installs nothing. The monitor reads with ordinary commands while its screen is open. In tmux the app adds a session of its own next to yours and removes it again.
+It installs nothing. The monitor reads with ordinary commands while its screen is open. In tmux the app adds a session of its own next to yours and removes it again. Files are uploaded only when you pick them, and never over existing ones. To read git repositories it uses a small temporary folder on the server and removes it at once.
 
 # Permissions
 

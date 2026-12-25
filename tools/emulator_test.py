@@ -380,6 +380,66 @@ def _():
     tap(desc="Hide keyboard")
 
 
+def demo_repository():
+    """A small repository with a change nobody committed, and the terminal standing in it."""
+    subprocess.run(["bash", "-c", """
+        rm -rf ~/shop; mkdir ~/shop && cd ~/shop && git init -q -b main . && git config user.name 'Eva Example' && git config user.email eva@example.com
+        printf 'one\\ntwo\\nthree\\n' > notes.txt; echo hidden > .env; git add -A; git commit -qm 'Start the shop'; printf 'one\\nTWO\\nthree\\n' > notes.txt; echo new > plan.txt
+    """], env=env(), check=True)
+    tap(tag="terminal"); type_text("clear; cd ~/shop"); shell("input keyevent 66"); tap(desc="Hide keyboard")
+    until("in the folder", lambda: tmux("display-message", "-p", "-t", f"={phone()}:", "#{pane_current_path}").endswith("/shop"))
+    # The app asks tmux for its windows every three seconds.
+    time.sleep(4)
+
+
+@step("files open where the terminal stands, and one tap leads back")
+def _():
+    demo_repository()
+    tap(desc="More"); time.sleep(0.6); tap(tag="files")
+    find(tag="entry:notes.txt"); find(tag="folder-changes"); time.sleep(0.5); shot("files")
+    assert not there(tag="entry:.env"), "hidden files are shown unasked"
+    tap(tag="entry:notes.txt"); find(tag="text"); find(contains="TWO"); shot("file-text")
+    shell("input keyevent 4"); time.sleep(0.8)
+    tap(tag="more:plan.txt"); tap(tag="save")
+    end = time.time() + 30
+    while not (there(text="SAVE") or there(text="Save")) and time.time() < end: time.sleep(0.5)
+    tap(text="SAVE") if there(text="SAVE") else tap(text="Save")
+    find(30, text="1 file saved"); shot("file-saved")
+    tap(tag="to-terminal"); find(tag="terminal")
+
+
+@step("changes nobody committed are read without touching the repository")
+def _():
+    shop = f"{LAB}/home/shop"
+    index = os.stat(f"{shop}/.git/index").st_mtime_ns
+    tap(desc="More"); time.sleep(0.6); tap(tag="changes")
+    find(tag="changed:notes.txt"); find(tag="changed:plan.txt"); find(text="Start the shop"); shot("changes")
+    tap(tag="changed:notes.txt"); find(tag="diff"); find(text="TWO"); find(text="two"); shot("diff")
+    tap(tag="next"); find(text="2 of 2"); find(text="new")
+    assert os.stat(f"{shop}/.git/index").st_mtime_ns == index, "the index was written"
+    assert not os.path.exists(f"{shop}/.git/index.lock")
+    tap(tag="to-terminal"); find(tag="terminal")
+
+
+@step("a file for the agent is uploaded and its path is typed, not sent")
+def _():
+    folder = f"/tmp/sshpal-{os.getuid()}"
+    adb("push", f"{OUT}/diff.png", "/sdcard/Download/sshpal-shot.png", check=True)
+    tap(tag="terminal"); type_text("clear"); shell("input keyevent 66"); tap(desc="Hide keyboard")
+    tap(desc="More"); time.sleep(0.6); tap(tag="attach-menu"); shot("attach")
+    tap(tag="pick-files")
+    until("the file is listed", lambda: any(n.attrib.get("text", "").startswith("sshpal-shot") for n in nodes()), 30)
+    x, y = middle(next(n for n in nodes() if n.attrib.get("text", "").startswith("sshpal-shot")))
+    shell(f"input tap {x} {y}")
+    until("typed", lambda: f"{folder}/sshpal-shot.png" in pane(), 30)
+    shot("attached")
+    assert os.stat(folder).st_mode & 0o777 == 0o700, "others can look into the folder"
+    with open(f"{OUT}/diff.png", "rb") as a, open(f"{folder}/sshpal-shot.png", "rb") as b: assert a.read() == b.read()
+    assert not os.path.exists(f"{LAB}/home/shop/sshpal-shot.png")
+    # Ctrl+U: the next steps want an empty line.
+    tmux("send-keys", "-t", f"={phone()}:", "C-u")
+
+
 @step("the monitor reads the machine")
 def _():
     nodes_ = [n for n in nodes() if n.attrib.get("content-desc", "").startswith("Monitor")]

@@ -1,6 +1,6 @@
 # SSHPal
 
-An Android app for looking after a Linux server from a phone. Two things, nothing else:
+An Android app for looking after a Linux server from a phone:
 
 - **Terminal.** Tap a server and you are in your own tmux session, with the programs you left open (Claude Code, for
   example). The connection reconnects by itself and returns to the same window. A key row adds what phone keyboards
@@ -15,6 +15,9 @@ An Android app for looking after a Linux server from a phone. Two things, nothin
   Actions open the terminal with the command typed in. You press Enter. For slow performance it shows what work waits
   for (processor, disk, memory), what lies in swap, and MariaDB or MySQL. A saved command that contains
   `systemctl restart <service>` is used instead of the plain one.
+- **Files and changes**, from the terminal's menu. The files of the folder the terminal stands in: read, save, share,
+  upload. What git has not committed yet and the last commits, down to the coloured lines. A paperclip at the message
+  field uploads a picture or a file and types its path, so that a coding agent can look at it.
 
 Nothing is installed on the server. The monitor reads with ordinary commands over the same SSH connection, only while
 its screen is open (opening the terminal takes one reading for the badge).
@@ -33,6 +36,26 @@ to the same session is not dragged along. tmux still has one size per window, so
 computer until somebody types there or the phone leaves. The phone's session disappears when the phone does
 (`destroy-unattached keep-last`, tmux 3.4 or newer; with older versions one waits for the next visit). No windows are
 ever closed by leaving, and a view the phone scrolled back returns to the present. Without tmux the app opens a plain shell, which ends with the connection.
+
+## Files and git
+
+Files go over SFTP on the connection that is open anyway. An upload has a hidden name until it is complete and then
+takes a free one; nothing is overwritten, renamed or deleted. What is meant for an agent goes to
+`/tmp/sshpal-<user number>`, which only that user can enter. The app never deletes it; most servers clear `/tmp` themselves.
+
+A repository can name programs that git runs when somebody only looks. The app therefore reads every repository through
+a private, empty one in the server's memory: it borrows the objects, gets a copy of the index, and none of the
+repository's configuration except harmless switches such as `core.autocrlf`. That rules out
+
+- `core.fsmonitor`, hooks, `diff.external`, `diff.*.command`, `textconv`, pagers, aliases, `gpg.program`;
+- the filters `clean`, `smudge` and `process`, whatever `.gitattributes` says (Git LFS files show their pointers);
+- submodules and nested repositories: git does not enter them, only their commit is compared;
+- fetching what a partial clone lacks, and with it `core.sshCommand` and remote helpers;
+- locks and changes of the index: only the copy is ever written.
+
+Root never runs git in somebody else's repository: git runs as the owner (`runuser`, `setpriv` or `su`), or not at all.
+`GitTest` prepares such a repository and checks that nothing in it ran, and that plain git walks into the same trap.
+With `SSHPAL_SUDO=1` it also tries a real root and a real other account.
 
 ## Checks
 
