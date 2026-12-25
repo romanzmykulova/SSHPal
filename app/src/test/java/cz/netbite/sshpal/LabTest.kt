@@ -342,6 +342,8 @@ class LabTest {
         c.emulator.dispatchKey(0, VTermKey.ENTER)
         until("keys") { screen().contains(Regex("\\^A\\^\\[\\[Z\\^\\[[\\[O]A")) }
         c.emulator.dispatchCharacter(4, 'c'.code)
+        // Only a shell that is back at its prompt says that it can tell pasted text from typed one.
+        until("prompt again") { screen().trimEnd().endsWith("$") }
         Thread.sleep(300)
         c.paste("echo one\necho two")
         until("bracketed paste waits") { screen().contains("echo two") }

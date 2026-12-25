@@ -164,8 +164,10 @@ class MonitorShotTest {
         rule.onNodeWithText("Stop").performClick()
         fun panes() = tmux("list-panes", "-a", "-F", "#{pane_id}").lines().filter { it.isNotBlank() }.map { tmux("capture-pane", "-p", "-t", it).trim() }
         until("typed") { panes().any { "docker stop shop-db-1" in it } }
+        // A busy machine shows the text before the shell's prompt.
+        until("it waits at the prompt") { panes().any { it.endsWith("docker stop shop-db-1") } }
         settle(600)
-        assertTrue("typed, not run", panes().any { it.endsWith("docker stop shop-db-1") })
+        assertTrue("typed, not run: ${panes()}", panes().any { it.endsWith("docker stop shop-db-1") } && panes().none { "not a docker command" in it || "not found" in it })
     }
 
     private fun container(name: String, project: String = "", state: String = "running", health: Health = Health.None, seconds: Long = 3 * 86400L, code: Int = 0, restarts: Int = 0, ports: String = "") =
