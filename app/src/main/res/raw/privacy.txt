@@ -18,11 +18,11 @@ Files you upload go to your server, files you save go where you choose. A file y
 
 # What the app does on your servers
 
-It installs nothing. The monitor reads with ordinary commands while its screen is open. In tmux the app adds a session of its own next to yours and removes it again. Files are uploaded only when you pick them, and never over existing ones. To read git repositories it uses a small temporary folder on the server and removes it at once.
+It installs nothing. The monitor reads with ordinary commands while its screen is open. If you switch on the notification for an agent that stops, the app also asks tmux about its windows every 20 seconds while you use another app, over the connection you left open. In tmux the app adds a session of its own next to yours and removes it again. Files are uploaded only when you pick them, and never over existing ones; those for an agent go into a folder that only your user can open, and stay there until you or the server clear it. To read git repositories it uses a small temporary folder on the server and removes it at once.
 
 # Permissions
 
-Network, to reach your servers. Notifications, to show that a connection is open and to let you end it. A foreground service, to keep the connection you opened while you use another app. Fingerprint or PIN, checked by Android itself; the app learns only whether it was right.
+Network, to reach your servers. Notifications, to show that a connection is open and to let you end it, and, if you switch it on, to say that an agent stopped. That one names the server and the number of the window, never its content. A foreground service, to keep the connection you opened while you use another app. Fingerprint or PIN, checked by Android itself; the app learns only whether it was right.
 
 # Deleting your data
 
