@@ -45,18 +45,46 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cz.netbite.sshpal.R
 import cz.netbite.sshpal.monitor.History
-import cz.netbite.sshpal.monitor.Sample
+import cz.netbite.sshpal.monitor.Moment
 import cz.netbite.sshpal.ui.theme.MonoBody
 import cz.netbite.sshpal.ui.theme.MonoSmall
 import kotlin.math.abs
 
+/** How a chart writes its numbers and how far its axis goes. */
+class Scale(val write: (Double) -> String, val marks: (List<Double>) -> List<Double>, val mark: (Double) -> String = write) {
+    companion object {
+        val Percent = Scale({ "${it.toInt()} %" }, { listOf(0.0, 50.0, 100.0) }, { "${it.toInt()}" })
+
+        /** From nothing to the next round amount, so that the middle is round too. */
+        fun amounts(write: (Double) -> String) = Scale(write, { all ->
+            // Below 10 KB everything is quiet; stretched to the full height it would look busy.
+            var unit = 1024.0
+            var top = 10.0
+            val steps = generateSequence(10.0) { it * 10 }.flatMap { listOf(it, 2 * it, 4 * it) }.takeWhile { it <= 1000 }.toList()
+            while (top * unit < all.max()) {
+                top = steps.firstOrNull { it * unit >= all.max() } ?: run { unit *= 1024; 2.0 }
+            }
+            listOf(0.0, top * unit / 2, top * unit)
+        }, { cz.netbite.sshpal.monitor.amount(it) })
+
+        /** Around what was measured, at least 20 degrees high: from zero every day would look the same. */
+        val Degrees = Scale({ "%.0f °C".format(it) }, { all ->
+            val low = kotlin.math.floor(all.min() / 10) * 10
+            val high = maxOf(low + 20, kotlin.math.ceil(all.max() / 10) * 10)
+            listOf(low, (low + high) / 2, high)
+        }, { "%.0f°".format(it) })
+    }
+}
+
 /**
- * One measure in percent over the time the monitor was open. A finger on it picks a moment, and [behind]
+ * One measure over the time the monitor was open. A finger on it picks a moment, and [behind]
  * tells what stood behind the number then: a name and an amount, at most three.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun HistoryChart(samples: List<Sample>, value: (Sample) -> Int?, behindTitle: String?, behind: (Sample) -> List<Pair<String, String>>, modifier: Modifier = Modifier) {
+fun <T : Moment> HistoryChart(
+    samples: List<T>, value: (T) -> Number?, behindTitle: String?, behind: (T) -> List<Pair<String, String>>, modifier: Modifier = Modifier, scale: Scale = Scale.Percent,
+) {
     val known = samples.filter { value(it) != null }
     if (known.size < 2) {
         Text(stringResource(R.string.chart_empty), modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -67,7 +95,8 @@ fun HistoryChart(samples: List<Sample>, value: (Sample) -> Int?, behindTitle: St
     val picked = known.firstOrNull { it.at == pickedAt }
     val shown = picked ?: known.last()
     val places = History.places(known)
-    val values = known.map { value(it)!! }
+    val values = known.map { value(it)!!.toDouble() }
+    val marks = scale.marks(values)
     val peak = known[values.indexOf(values.max())]
 
     val current by rememberUpdatedState(known to places)
@@ -83,13 +112,14 @@ fun HistoryChart(samples: List<Sample>, value: (Sample) -> Int?, behindTitle: St
     val ink = MaterialTheme.colorScheme.onSurfaceVariant
     val measurer = rememberTextMeasurer()
     val label = MonoSmall.copy(color = ink, fontSize = MaterialTheme.typography.labelSmall.fontSize)
-    val axis = with(LocalDensity.current) { measurer.measure("100", label).size.width.toDp() } + 6.dp
-    val spoken = stringResource(R.string.chart_spoken, values.min(), values.average().toInt(), values.max(), clock(context, peak.time))
+    val axis = with(LocalDensity.current) { marks.maxOf { measurer.measure(scale.mark(it), label).size.width }.toDp() } + 6.dp
+    val spoken = stringResource(R.string.chart_spoken, scale.write(values.min()), scale.write(values.average()), scale.write(values.max()), clock(context, peak.time))
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("${value(shown)} %", style = MonoBody, color = MaterialTheme.colorScheme.onSurface)
-            Text(clock(context, shown.time), Modifier.weight(1f), style = MonoSmall, color = ink)
+            Text(scale.write(value(shown)!!.toDouble()), style = MonoBody, color = MaterialTheme.colorScheme.onSurface)
+            // Longer amounts leave no room for the seconds in large text.
+            Text(clock(context, shown.time, seconds = scale === Scale.Percent || LocalDensity.current.fontScale < 1.3f), Modifier.weight(1f), style = MonoSmall, color = ink)
             if (picked != null) Small(stringResource(R.string.back_to_live)) { pickedAt = null }
         }
         Canvas(
@@ -100,10 +130,10 @@ fun HistoryChart(samples: List<Sample>, value: (Sample) -> Int?, behindTitle: St
             val inset = 5.dp.toPx()
             val width = size.width - axis.toPx()
             val height = size.height - 2 * inset
-            fun y(v: Int) = inset + height * (1 - v.coerceIn(0, 100) / 100f)
-            for (v in listOf(0, 50, 100)) {
+            fun y(v: Double) = inset + height * (1 - ((v - marks.first()) / (marks.last() - marks.first())).coerceIn(0.0, 1.0).toFloat())
+            for (v in marks) {
                 drawLine(grid, Offset(0f, y(v)), Offset(width, y(v)), 1.dp.toPx())
-                val text = measurer.measure("$v", label)
+                val text = measurer.measure(scale.mark(v), label)
                 drawText(text, topLeft = Offset(size.width - text.size.width, (y(v) - text.size.height / 2f).coerceIn(0f, size.height - text.size.height)))
             }
             // Every stretch of watching is a line of its own; between them nobody looked.
@@ -113,14 +143,15 @@ fun HistoryChart(samples: List<Sample>, value: (Sample) -> Int?, behindTitle: St
                 val path = Path()
                 for (j in from..i) if (j == from) path.moveTo(places[j] * width, y(values[j])) else path.lineTo(places[j] * width, y(values[j]))
                 if (i > from) {
-                    val area = Path().apply { addPath(path); lineTo(places[i] * width, y(0)); lineTo(places[from] * width, y(0)); close() }
-                    drawPath(area, line.copy(alpha = 0.1f))
+                    val area = Path().apply { addPath(path); lineTo(places[i] * width, y(0.0)); lineTo(places[from] * width, y(0.0)); close() }
+                    // Filled only down to a real zero.
+                    if (marks.first() == 0.0) drawPath(area, line.copy(alpha = 0.1f))
                     drawPath(path, line, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
                 } else drawCircle(line, 1.5.dp.toPx(), Offset(places[i] * width, y(values[i])))
                 if (i < known.lastIndex) drawRect(grid.copy(alpha = 0.5f), Offset(places[i] * width, inset), Size((places[i + 1] - places[i]) * width, height))
                 from = i + 1
             }
-            val at = Offset(places[known.indexOf(shown)] * width, y(value(shown)!!))
+            val at = Offset(places[known.indexOf(shown)] * width, y(value(shown)!!.toDouble()))
             if (picked != null) drawLine(ink, Offset(at.x, inset), Offset(at.x, inset + height), 1.dp.toPx())
             drawCircle(surface, 6.dp.toPx(), at)
             drawCircle(line, 4.dp.toPx(), at)
@@ -130,8 +161,8 @@ fun HistoryChart(samples: List<Sample>, value: (Sample) -> Int?, behindTitle: St
             Text(clock(context, known.last().time, seconds = false), style = label)
         }
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.Center) {
-            Text(stringResource(R.string.chart_low_average, values.min(), values.average().toInt()), Modifier.padding(vertical = 5.dp), style = MaterialTheme.typography.bodySmall, color = ink)
-            Small(stringResource(R.string.chart_high, values.max(), clock(context, peak.time, seconds = false))) { pickedAt = peak.at }
+            Text(stringResource(R.string.chart_low_average, scale.write(values.min()), scale.write(values.average())), Modifier.padding(vertical = 5.dp), style = MaterialTheme.typography.bodySmall, color = ink)
+            Small(stringResource(R.string.chart_high, scale.write(values.max()), clock(context, peak.time, seconds = false))) { pickedAt = peak.at }
         }
         if (behindTitle != null) {
             val rows = behind(shown)

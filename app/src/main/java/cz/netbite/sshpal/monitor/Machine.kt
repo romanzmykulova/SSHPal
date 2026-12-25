@@ -67,6 +67,11 @@ data class Machine(
     val busy: List<Busy> = emptyList(),
     /** The server hides the processes of others from this user. */
     val ownOnly: Boolean = false,
+    val network: List<Flow> = emptyList(),
+    val diskActivity: List<Flow> = emptyList(),
+    val sensors: List<Sensor> = emptyList(),
+    /** The server's own clock since its start, in finer steps than [uptimeSeconds]. */
+    val clock: Double = 0.0,
 ) {
     val memPercent: Int get() = percent(memTotalKb - memAvailableKb, memTotalKb)
     val swapPercent: Int get() = percent(swapTotalKb - swapFreeKb, swapTotalKb)
@@ -103,6 +108,7 @@ data class Machine(
             append("echo '## stat'; head -n 1 /proc/stat\n")
             append("echo '## mem'; grep -E '^(MemTotal|MemAvailable|SwapTotal|SwapFree):' /proc/meminfo\n")
             append("echo '## uptime'; cat /proc/uptime\n")
+            append(Flows.SCRIPT)
             append("echo '## disk'; df -P -k -x tmpfs -x devtmpfs -x squashfs -x overlay -x efivarfs 2>/dev/null | tail -n +2\n")
             append("if command -v systemctl >/dev/null 2>&1; then\n")
             append("echo '## failed'; systemctl list-units --failed --plain --no-legend --no-pager 2>/dev/null | awk '{print \$1}'\n")
@@ -112,7 +118,7 @@ data class Machine(
             }
             append("fi\n")
             append("echo '## pressure'; for k in cpu io memory; do echo \"\$k \$(sed -n 's/^some.* avg60=\\([0-9.]*\\).*/\\1/p' /proc/pressure/\$k 2>/dev/null)\"; done\n")
-            append("grep -E '^pswpin ' /proc/vmstat; echo \"stuck \$(ps -eo state= | grep -c '^D')\"\n")
+            append("grep -E '^pswpin ' /proc/vmstat\n")
             append("echo '## swapped'; cat /proc/[0-9]*/status 2>/dev/null | awk '/^Name:/ { n = \$2 } /^VmSwap:/ { s[n] += \$2 } END { for (n in s) if (s[n] > 10240) print s[n], n }' | sort -rn | head -n 6\n")
             append("db=\$(pgrep -xo 'mariadbd|mysqld' 2>/dev/null)\n")
             append("if [ -n \"\$db\" ]; then echo '## db'; awk '/^VmRSS:/ { print \"rss\", \$2 } /^VmSwap:/ { print \"swap\", \$2 }' /proc/\$db/status\n")
@@ -120,10 +126,12 @@ data class Machine(
             append("sql=\$(command -v mariadb || command -v mysql); [ -n \"\$sql\" ] && timeout 3 \"\$sql\" -N -B -e \"SHOW GLOBAL STATUS WHERE Variable_name IN ('Threads_running','Threads_connected','Innodb_buffer_pool_reads','Innodb_buffer_pool_read_requests'); SHOW GLOBAL VARIABLES LIKE 'max_connections'; SELECT 'longest', COALESCE(MAX(TIME),0) FROM information_schema.PROCESSLIST WHERE COMMAND = 'Query'\" 2>/dev/null\n")
             append("fi\n")
             append(BUSY)
-            append("echo '## top'; ps -o pid=,user=,pcpu=,rss=,etimes=,args= -p \"\$(echo \"\$busy\" | head -n 8 | awk '{ printf \"%s%s\", s, \$2; s = \",\" }')\" 2>/dev/null | cut -c1-200\n")
-            append("echo '## topmem'; ps -eo pid=,user=,pcpu=,rss=,etimes=,args= --sort=-rss 2>/dev/null | head -n 5 | cut -c1-200\n")
-            append("echo '## claude'; ps -eo pid=,user=,pcpu=,rss=,etimes=,args= 2>/dev/null | ")
-            append("awk '{ n = split(\$6, p, \"/\"); if (p[n] == \"claude\" || (p[n] == \"node\" && \$7 ~ /claude/)) print }' | cut -c1-200 | head -n 40\n")
+            append("all=\$(ps -eo state=,pid=,user=,pcpu=,rss=,etimes=,args= 2>/dev/null | cut -c1-204); each() { printf '%s\\n' \"\$all\" | sed 's/^[^ ]* *//'; }\n")
+            append("echo '## pressure'; echo \"stuck \$(printf '%s\\n' \"\$all\" | grep -c '^D')\"\n")
+            append("echo '## top'; each | awk -v top=\"\$(echo \"\$busy\" | head -n 8 | awk '{ printf \" %s\", \$2 }') \" 'index(top, \" \" \$1 \" \")'\n")
+            append("echo '## topmem'; each | sort -k4,4rn | head -n 5\n")
+            append("echo '## claude'; each | ")
+            append("awk '{ n = split(\$6, p, \"/\"); if (p[n] == \"claude\" || (p[n] == \"node\" && \$7 ~ /claude/)) print }' | head -n 40\n")
         }
 
         /** Two looks at every process, a second apart. The name in brackets may hold spaces and brackets of its own. */
@@ -184,6 +192,10 @@ data class Machine(
                 ownOnly = "own" in parts,
                 pressure = parsePressure(parts, ticks),
                 database = parts["db"]?.let(::parseDatabase),
+                network = Flows.network(parts["net"].orEmpty()),
+                diskActivity = Flows.disks(parts["io"].orEmpty()),
+                sensors = Flows.sensors(parts["heat"].orEmpty()),
+                clock = parts["uptime"]?.firstOrNull()?.substringBefore(' ')?.toDoubleOrNull() ?: 0.0,
             )
         }
 
@@ -217,7 +229,11 @@ data class Machine(
             if (total <= 0 || seconds <= 0) return after
             fun share(a: Long, b: Long) = ((b - a) * 100 / total).toInt().coerceIn(0, 100)
             val p = after.pressure
+            val apart = after.clock - before.clock
             return after.copy(
+                network = Flows.rates(before.network, after.network, apart),
+                diskActivity = Flows.rates(before.diskActivity, after.diskActivity, apart),
+                sensors = after.sensors.map { s -> s.copy(before = before.sensors.firstOrNull { it.name == s.name }?.celsius) },
                 cpuPercent = cpuPercent(before.cpuTicks, after.cpuTicks),
                 pressure = p.copy(
                     ioWaitPercent = share(before.pressure.waitTicks, p.waitTicks), stealPercent = share(before.pressure.stealTicks, p.stealTicks),

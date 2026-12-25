@@ -141,9 +141,9 @@
     <string name="session_name_help">Empty: named after its folder.</string>
     <string name="show_history">Show the chart</string>
     <string name="chart_empty">Measuring. The chart grows while the monitor is open.</string>
-    <string name="chart_low_average">Low %1$d %% · average %2$d %%</string>
-    <string name="chart_high">High %1$d %% at %2$s</string>
-    <string name="chart_spoken">Chart. Low %1$d %%, average %2$d %%, high %3$d %% at %4$s</string>
+    <string name="chart_low_average">Low %1$s · average %2$s</string>
+    <string name="chart_high">High %1$s at %2$s</string>
+    <string name="chart_spoken">Chart. Low %1$s, average %2$s, high %3$s at %4$s</string>
     <string name="busiest_then">Busiest at that moment</string>
     <string name="largest_then">Most memory at that moment</string>
     <string name="ok">OK</string>

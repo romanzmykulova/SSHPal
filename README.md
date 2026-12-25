@@ -15,6 +15,8 @@ An Android app for looking after a Linux server from a phone. Two things, nothin
   Actions open the terminal with the command typed in. You press Enter. For slow performance it shows what work waits
   for (processor, disk, memory), what lies in swap, and MariaDB or MySQL. A saved command that contains
   `systemctl restart <service>` is used instead of the plain one.
+  Docker and Podman containers by compose project, with their state, processor and memory, their last lines on request;
+  network and disk speed; temperature where the machine has sensors.
 
 Nothing is installed on the server. The monitor reads with ordinary commands over the same SSH connection, only while
 its screen is open (opening the terminal takes one reading for the badge).

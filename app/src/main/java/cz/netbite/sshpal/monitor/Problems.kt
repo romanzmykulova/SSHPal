@@ -5,7 +5,7 @@ import cz.netbite.sshpal.R
 import cz.netbite.sshpal.data.CheckEntity
 
 /** Something that needs a person. [unit] offers service actions, [check] leads to the check behind it. */
-data class Problem(val level: Level, val title: String, val detail: String, val unit: String? = null, val command: String? = null, val check: Long? = null)
+data class Problem(val level: Level, val title: String, val detail: String, val unit: String? = null, val command: String? = null, val check: Long? = null, val container: Container? = null)
 
 /** Everything wrong on the server, worst first. */
 fun problemsOf(context: Context, state: MonitorState, checks: List<CheckEntity> = emptyList()): List<Problem> = buildList {
@@ -49,6 +49,17 @@ fun problemsOf(context: Context, state: MonitorState, checks: List<CheckEntity> 
         m.failedUnits?.filter { f -> watched.none { sameUnit(it.unit, f) } }?.forEach {
             add(Problem(Level.Bad, it, context.getString(R.string.unit_failed), unit = it))
         }
+    }
+    state.machine?.sensors?.filter { it.level >= Level.Warn }?.maxByOrNull { it.celsius }?.let {
+        add(Problem(it.level, context.getString(R.string.too_hot), context.getString(R.string.too_hot_detail, it.name, it.celsius), command = "top"))
+    }
+    state.containers?.all?.filter { it.level >= Level.Warn }?.forEach {
+        val detail = when {
+            it.loops -> context.getString(R.string.container_loops, it.restarts)
+            it.state == "dead" -> context.getString(R.string.container_dead)
+            else -> context.getString(R.string.container_unhealthy)
+        }
+        add(Problem(it.level, it.name, detail, container = it))
     }
     for ((id, result) in state.results) {
         val name = checks.firstOrNull { it.id == id }?.name

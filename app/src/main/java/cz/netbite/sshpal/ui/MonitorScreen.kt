@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -66,6 +67,7 @@ import cz.netbite.sshpal.SshPalApp
 import cz.netbite.sshpal.data.CheckEntity
 import cz.netbite.sshpal.data.WorkspaceEntity
 import cz.netbite.sshpal.monitor.CheckResult
+import cz.netbite.sshpal.monitor.Container
 import cz.netbite.sshpal.monitor.Level
 import cz.netbite.sshpal.monitor.Machine
 import cz.netbite.sshpal.monitor.MonitorState
@@ -74,6 +76,7 @@ import cz.netbite.sshpal.monitor.Row as CheckRow
 import cz.netbite.sshpal.monitor.Sample
 import cz.netbite.sshpal.monitor.Used
 import cz.netbite.sshpal.monitor.detailText
+import cz.netbite.sshpal.monitor.hottest
 import cz.netbite.sshpal.monitor.shortCommand
 import cz.netbite.sshpal.monitor.problemsOf
 import cz.netbite.sshpal.monitor.size
@@ -97,6 +100,9 @@ interface MonitorActions {
     fun addCheck()
     fun editCheck(id: Long)
     fun editServices()
+    /** Runs while the containers are on the screen. */
+    suspend fun watchUsage() = Unit
+    suspend fun containerLog(container: Container): String? = null
 }
 
 @Composable
@@ -144,6 +150,8 @@ fun MonitorScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
         override fun addCheck() = nav.open(Route.AddCheck(serverId))
         override fun editCheck(id: Long) = nav.open(Route.EditCheck(serverId, id))
         override fun editServices() { editingServices = true }
+        override suspend fun watchUsage() = lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { monitor.watchUsage() }
+        override suspend fun containerLog(container: Container) = monitor.containerLog(container)
     }
 
     Page(
@@ -198,8 +206,11 @@ fun MonitorView(
     val context = LocalContext.current
     val machine = state.machine
     val problems = problemsOf(context, state, checks)
+    val list = rememberLazyListState()
+    WhileContainersShow(list, actions)
     LazyColumn(
         Modifier.fillMaxSize().testTag("monitor"),
+        list,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 40.dp),
     ) {
         item { FestiveLights(state) }
@@ -259,6 +270,8 @@ fun MonitorView(
             }
         }
 
+        containerSection(state, actions)
+
         if (state.sessions.isNotEmpty() || !machine?.claudes.isNullOrEmpty()) {
             item { SectionTitle(stringResource(R.string.work)) }
             item { WorkPanel(state.sessions, machine, actions) }
@@ -285,6 +298,8 @@ private fun FestiveLights(state: MonitorState) {
             m.services.forEach { add(if (it.ok) Level.Fine else Level.Bad) }
             m.failedUnits?.forEach { _ -> add(Level.Bad) }
         }
+        state.machine?.hottest?.let { add(it.level) }
+        state.containers?.all?.filter { it.running }?.forEach { add(it.level) }
         state.results.values.forEach { r -> r.rows.forEach { if (it.level != Level.Info) add(it.level) } }
     }
     if (levels.isEmpty()) return
@@ -294,7 +309,7 @@ private fun FestiveLights(state: MonitorState) {
 }
 
 @Composable
-private fun Heading(text: String, action: @Composable () -> Unit) {
+internal fun Heading(text: String, action: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         action()
@@ -302,11 +317,11 @@ private fun Heading(text: String, action: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Panel(content: @Composable () -> Unit) =
+internal fun Panel(content: @Composable () -> Unit) =
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = Rounded, modifier = Modifier.snowCap(LocalSeason.current != Season.None, currentCompositeKeyHash.let { (it and 0xff) }).fillMaxWidth()) { Column { content() } }
 
 @Composable
-private fun Divider() = HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
+internal fun Divider() = HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
 
 @Composable
 private fun Headline(problems: List<Problem>, known: Boolean, running: Boolean) {
@@ -343,7 +358,8 @@ private fun ProblemRow(problem: Problem, actions: MonitorActions) {
             if (problem.check == null) Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         AnimatedVisibility(open) {
-            if (problem.unit != null) UnitActions(problem.unit, actions)
+            if (problem.container != null) ContainerActions(problem.container, actions)
+            else if (problem.unit != null) UnitActions(problem.unit, actions)
             else if (problem.command != null) FlowRow { TextButton({ actions.type(problem.command) }) { Text(stringResource(R.string.look_in_terminal)) } }
         }
     }
@@ -391,12 +407,13 @@ private fun MachinePanel(m: Machine, history: List<Sample>) = Panel {
                 Gauge(stringResource(R.string.disk_name, d.mount), d.percent, "${d.percent} %", stringResource(R.string.free_of, size(d.totalKb - d.usedKb), size(d.totalKb)), Machine.diskLevel(d))
             }) { HistoryChart(history, { it.disks[d.mount] }, null, { emptyList() }) }
         }
+        FlowMeasures(m, history)
     }
 }
 
 /** A gauge that opens the chart of its past. */
 @Composable
-private fun Measure(name: String, gauge: @Composable () -> Unit, chart: @Composable () -> Unit) {
+internal fun Measure(name: String, gauge: @Composable () -> Unit, chart: @Composable () -> Unit) {
     var open by rememberSaveable(name) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -451,13 +468,13 @@ private fun PerformancePanel(m: Machine, actions: MonitorActions) = Panel {
 }
 
 @Composable
-private fun Signal(name: String, value: String, level: Level) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+internal fun Signal(name: String, value: String, level: Level) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
     Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
     Text(value, style = MonoSmall, color = if (level >= Level.Warn) levelColor(level) else MaterialTheme.colorScheme.onSurface)
 }
 
 @Composable
-private fun Gauge(name: String, percent: Int?, value: String, detail: String, level: Level) {
+internal fun Gauge(name: String, percent: Int?, value: String, detail: String, level: Level) {
     val color = if (level >= Level.Warn) levelColor(level) else MaterialTheme.colorScheme.primary
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

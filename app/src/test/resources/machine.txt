@@ -1,0 +1,25 @@
+## host
+server
+## load
+2.40 2.10 1.90 3/900 4242
+8
+## stat
+cpu  10 0 10 100 0 0 0 0 0 0
+## mem
+MemTotal:       32716288 kB
+MemAvailable:   13631488 kB
+SwapTotal:             0 kB
+SwapFree:              0 kB
+## uptime
+4406400.10 100.0
+## disk
+/dev/nvme0n1p2 405798912 247537336 158261576 61% /
+## failed
+## services
+active running nginx
+## pressure
+cpu 4.20
+io 1.30
+memory 0.20
+pswpin 0
+stuck 0
