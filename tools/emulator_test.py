@@ -78,7 +78,7 @@ def reveal(tag):
     height = max(int(re.findall(r"\d+", n.attrib["bounds"])[3]) for n in nodes())
     for _ in range(8):
         n = next((n for n in nodes() if matches(n, tag=tag)), None)
-        if n is not None and 0.15 * height < middle(n)[1] < 0.8 * height: return
+        if n is not None and 0.15 * height < middle(n)[1] < 0.9 * height: return
         shell("input swipe 500 1500 500 1000 300"); time.sleep(0.6)
     raise AssertionError(f"cannot scroll to {tag}")
 
