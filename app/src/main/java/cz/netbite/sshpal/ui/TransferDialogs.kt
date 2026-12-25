@@ -82,7 +82,7 @@ fun rememberTransfer(app: SshPalApp): TransferActions {
             scope.launch {
                 val parcels = app.repository.parcels()
                 sealed = parcels.size to withContext(Dispatchers.Default) { Transfer.seal(parcels, password) }
-                create.launch("sshpal-servers-${LocalDate.now()}.sshpal")
+                create.launch("vpsbuddy-servers-${LocalDate.now()}.vpsbuddy")
             }
         }
         is Step.Password -> SecretDialog(

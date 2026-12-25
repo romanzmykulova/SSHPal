@@ -34,7 +34,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: /tmp/apk/old.apk
-          key: old-apk-${{ env.OLD_COMMIT }}
+          key: old-apk-vpsbuddy-${{ env.OLD_COMMIT }}
 
       - name: Build the old and the new app
         run: |
@@ -44,12 +44,15 @@ jobs:
           build() { ./gradlew "$@" 2>&1 | tee /tmp/build.log || { sleep 20; ./gradlew "$@" 2>&1 | tee /tmp/build.log; } || { tail -n 60 /tmp/build.log > /tmp/shots/build-failed.txt; return 1; }; }
           if [ ! -f /tmp/apk/old.apk ]; then
             git worktree add /tmp/old "$OLD_COMMIT"
+            # Under its old application id Android would not take the new app as its update.
+            sed -i 's/applicationId = "cz.netbite.sshpal"/applicationId = "app.vpsbuddy"/' /tmp/old/app/build.gradle.kts
+            grep -q '"app.vpsbuddy"' /tmp/old/app/build.gradle.kts
             (cd /tmp/old && build assembleDebug --quiet)
             cp /tmp/old/app/build/outputs/apk/debug/app-debug.apk /tmp/apk/old.apk
           fi
           build assembleRelease
           cp app/build/outputs/apk/release/app-release.apk /tmp/apk/new.apk
-          keytool -genkeypair -storetype PKCS12 -keystore /tmp/apk/throwaway.p12 -storepass throwaway -alias sshpal \
+          keytool -genkeypair -storetype PKCS12 -keystore /tmp/apk/throwaway.p12 -storepass throwaway -alias vpsbuddy \
             -keyalg RSA -keysize 3072 -validity 100 -dname CN=throwaway
           SSHPAL_KEYSTORE=/tmp/apk/throwaway.p12 SSHPAL_KEYSTORE_PASSWORD=throwaway tools/sign-release.sh /tmp/apk/new.apk /tmp/apk/rotated.apk
 

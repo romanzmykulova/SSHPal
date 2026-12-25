@@ -139,15 +139,22 @@ class LoginTest {
         Parcel(WorkspaceEntity(8, "b", "b.example.com", 22, "demo", ""), null, null, null, emptyList(), emptyList()),
     )
 
+    private fun Parcel.bare() = copy(server = server.copy(id = 0), commands = commands.map { it.copy(id = 0, workspaceId = 0) }, checks = checks.map { it.copy(id = 0, workspaceId = 0) })
+
     @Test fun carriesServersToAnotherPhone() {
         val file = Transfer.seal(parcels, "correct horse battery", 2_000)
         val text = String(file)
         for (secret in listOf("BEGIN", "example.com", "root", "df -h")) assertFalse("$secret lies open in the file", secret in text)
         val back = (Transfer.open(file, "correct horse battery") as Transfer.Opened.Servers).parcels
-        fun Parcel.bare() = copy(server = server.copy(id = 0), commands = commands.map { it.copy(id = 0, workspaceId = 0) }, checks = checks.map { it.copy(id = 0, workspaceId = 0) })
         assertEquals(parcels.map { it.bare() }, back.map { it.bare() })
         assertEquals(Transfer.Opened.WrongPassword, Transfer.open(file, "correct horse batterz"))
         assertEquals("the same content never looks the same", false, file.contentEquals(Transfer.seal(parcels, "correct horse battery", 2_000)))
+    }
+
+    /** Written by the code of SSHPal 1.6.0, the last version under the old name: the way people move over. */
+    @Test fun opensAFileSavedUnderTheOldName() {
+        val file = javaClass.getResourceAsStream("/servers-1.6.0.sshpal")!!.readBytes()
+        assertEquals(parcels.map { it.bare() }, (Transfer.open(file, "correct horse battery") as Transfer.Opened.Servers).parcels.map { it.bare() })
     }
 
     @Test fun refusesFilesThatAreNotOursOrWereChanged() {

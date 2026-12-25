@@ -61,7 +61,7 @@ open class SshPalApp : Application() {
     /**
      * Write any uncaught exception to `filesDir/crash.log` before the
      * default handler kills the process. Pull off-device with:
-     *   adb shell run-as cz.netbite.sshpal cat files/crash.log
+     *   adb shell run-as app.vpsbuddy cat files/crash.log
      * The file is truncated on each crash so we always have the latest.
      */
     private fun installCrashLogger() {
@@ -72,7 +72,7 @@ open class SshPalApp : Application() {
                 val device = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} " +
                     "(API ${android.os.Build.VERSION.SDK_INT})"
                 val body = buildString {
-                    append("=== SSHPal crash $ts ===\n")
+                    append("=== VPSBuddy crash $ts ===\n")
                     append("device: $device\n")
                     append("thread: ${thread.name}\n\n")
                     append(Log.getStackTraceString(ex))

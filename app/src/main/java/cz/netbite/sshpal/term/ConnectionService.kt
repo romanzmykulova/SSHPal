@@ -100,9 +100,9 @@ class ConnectionService : Service() {
     private fun hold(on: Boolean) {
         if (on && cpu == null) {
             cpu = getSystemService(PowerManager::class.java)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sshpal:connection").apply { acquire(LONGEST) }
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "vpsbuddy:connection").apply { acquire(LONGEST) }
             wifi = getSystemService(WifiManager::class.java)
-                .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "sshpal:connection").apply { acquire() }
+                .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "vpsbuddy:connection").apply { acquire() }
             letGo = scope.launch {
                 delay(LONGEST)
                 release()

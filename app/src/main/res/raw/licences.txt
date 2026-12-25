@@ -1,4 +1,4 @@
-SSHPal is built with the work of others. Thank you.
+VPSBuddy is built with the work of others. Thank you.
 
 # Apache License 2.0
 

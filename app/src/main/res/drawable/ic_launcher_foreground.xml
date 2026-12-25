@@ -5,7 +5,7 @@
     android:viewportHeight="108">
 
     <!-- ">_" prompt mark, centered in the inner 72x72 safe area (18..90). -->
-    <!-- The chevron + underscore reads as "SSH prompt", on-message for SSHPal. -->
+    <!-- The chevron + underscore reads as "SSH prompt", on-message for VPSBuddy. -->
     <path
         android:fillColor="#00000000"
         android:strokeColor="#FFFFFF"

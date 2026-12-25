@@ -59,13 +59,13 @@ object KeyPairGenerator {
     }
 
     private fun sanitizeComment(comment: String): String =
-        comment.replace(Regex("[\\r\\n\\t ]+"), "-").ifBlank { "sshpal" }
+        comment.replace(Regex("[\\r\\n\\t ]+"), "-").ifBlank { "vpsbuddy" }
 
     /** The public half of a private key somebody pasted, or null when it cannot be read with this passphrase. */
     fun publicLine(privatePem: String, passphrase: String?): String? = runCatching {
         val unlock = passphrase?.takeIf { it.isNotEmpty() }?.let { PasswordUtils.createOneOff(it.toCharArray()) }
         val public = SSHClient().loadKeys(privatePem, null, unlock).also { it.private }.public
         val wire = Buffer.PlainBuffer().putPublicKey(public).compactData
-        "${KeyType.fromKey(public)} ${Base64.getEncoder().encodeToString(wire)} sshpal"
+        "${KeyType.fromKey(public)} ${Base64.getEncoder().encodeToString(wire)} vpsbuddy"
     }.getOrNull()
 }

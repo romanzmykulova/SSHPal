@@ -4,13 +4,13 @@
 
 Everything is signed with the public `app/debug.p12` until the owner makes a key. Once:
 
-    keytool -genkeypair -storetype PKCS12 -keystore sshpal.p12 -alias sshpal -keyalg RSA -keysize 4096 -validity 10000 -dname CN=SSHPal
+    keytool -genkeypair -storetype PKCS12 -keystore vpsbuddy.p12 -alias vpsbuddy -keyalg RSA -keysize 4096 -validity 10000 -dname CN=VPSBuddy
 
-Keep `sshpal.p12` and its password somewhere safe and outside the repository: without them no update can be made.
-For CI add two repository secrets: `SSHPAL_KEYSTORE_BASE64` (`base64 -w0 sshpal.p12`) and `SSHPAL_KEYSTORE_PASSWORD`.
+Keep `vpsbuddy.p12` and its password somewhere safe and outside the repository: without them no update can be made.
+For CI add two repository secrets: `SSHPAL_KEYSTORE_BASE64` (`base64 -w0 vpsbuddy.p12`) and `SSHPAL_KEYSTORE_PASSWORD`.
 By hand:
 
-    SSHPAL_KEYSTORE=sshpal.p12 SSHPAL_KEYSTORE_PASSWORD=… tools/sign-release.sh app-release.apk sshpal.apk
+    SSHPAL_KEYSTORE=vpsbuddy.p12 SSHPAL_KEYSTORE_PASSWORD=… tools/sign-release.sh app-release.apk vpsbuddy.apk
 
 It uses key rotation: the result installs over an app signed with the public key and keeps its data. From then on
 nothing signed with the public key installs over it.

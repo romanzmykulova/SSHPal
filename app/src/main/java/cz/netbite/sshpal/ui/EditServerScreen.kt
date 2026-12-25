@@ -209,7 +209,7 @@ fun EditServerForm(
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton({
-                    val made = KeyPairGenerator.generateEd25519("sshpal-" + android.os.Build.MODEL)
+                    val made = KeyPairGenerator.generateEd25519("vpsbuddy-" + android.os.Build.MODEL)
                     key = made.privatePem
                     passphrase = ""
                     publicKey = made.publicSshLine

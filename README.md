@@ -1,4 +1,4 @@
-# SSHPal
+# VPSBuddy
 
 An Android app for looking after a Linux server from a phone:
 
@@ -98,6 +98,10 @@ JDK 17 and Android SDK 37.1.
     ./gradlew testDebugUnitTest
 
 Tests against a real sshd, tmux and terminal need Linux; see `tools/README.md`.
+
+Until version 1.6.0 the app was called SSHPal, with the application id `cz.netbite.sshpal`. The Kotlin package keeps that
+name, and so does everything that already lies on servers and in saved files: the tmux option `@sshpal`, the folder
+`/tmp/sshpal-<user number>`, the marks inside a file with servers and in copied checks. A file saved by SSHPal opens here.
 
 ## Parts by others
 

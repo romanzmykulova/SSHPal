@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">SSHPal</string>
+    <string name="app_name">VPSBuddy</string>
     <string name="back">Back</string>
     <string name="cancel">Cancel</string>
     <string name="save">Save</string>
@@ -25,9 +25,9 @@
     <string name="command">Command</string>
     <string name="connect">Connect</string>
     <string name="disconnect">Disconnect</string>
-    <string name="locked">SSHPal is locked</string>
+    <string name="locked">VPSBuddy is locked</string>
     <string name="unlock">Unlock</string>
-    <string name="unlock_title">Unlock SSHPal</string>
+    <string name="unlock_title">Unlock VPSBuddy</string>
     <string name="no_servers">No server yet</string>
     <string name="no_servers_text">Add a Linux server you can reach over SSH. You need its address, a user name, and a key or a password. The app can make the key for you.</string>
     <string name="add_server">Add server</string>
@@ -166,7 +166,7 @@
     <string name="transfer_open">Password of the file</string>
     <string name="transfer_open_text">The one you chose when you saved it.</string>
     <string name="transfer_wrong">That password does not open the file. Try again.</string>
-    <string name="transfer_not_ours">This is not a file with SSHPal servers.</string>
+    <string name="transfer_not_ours">This is not a file with VPSBuddy servers.</string>
     <string name="transfer_not_written">The file could not be written.</string>
     <string name="transfer_saved_text">Keep the file somewhere outside this phone.</string>
     <string name="about">About</string>
@@ -302,7 +302,7 @@
     <string name="copy_checks">Copy all checks</string>
     <string name="no_checks_in_clipboard">The clipboard holds no checks</string>
     <string name="no_checks_to_copy">This server has no checks</string>
-    <string name="checks_copied">Copied. Paste them in SSHPal on another phone.</string>
+    <string name="checks_copied">Copied. Paste them in VPSBuddy on another phone.</string>
     <string name="add_checks_text">These commands will run on this server regularly while the monitor is open. Add them only if you know where they come from.</string>
     <string name="may_stay_empty">May stay empty.</string>
     <string name="find_sites">Find the sites on this server</string>
@@ -353,7 +353,7 @@
     <string name="stay_awake_about">For up to an hour, at the price of some battery. After that the app reconnects when you return; your session on the server runs on.</string>
     <string name="battery">Battery limits</string>
     <string name="battery_about">Android cuts sleeping apps off the network. On the next page choose Battery, then Unrestricted, and the connection holds while the phone lies still.</string>
-    <string name="battery_allowed">SSHPal may work without limits.</string>
+    <string name="battery_allowed">VPSBuddy may work without limits.</string>
     <string name="battery_allow">Open settings</string>
     <string name="not_now">Not now</string>
     <string name="security">Security</string>

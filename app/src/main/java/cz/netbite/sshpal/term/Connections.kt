@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
 
 /** Terminal text may hold secrets: Android 13+ then hides it in the "copied" preview. */
 fun copyPrivately(context: Context, text: CharSequence) {
-    val clip = ClipData.newPlainText("SSHPal", text)
+    val clip = ClipData.newPlainText("VPSBuddy", text)
     clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
 }

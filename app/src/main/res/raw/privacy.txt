@@ -1,4 +1,4 @@
-SSHPal collects nothing about you. It has no account, no advertising, no statistics and no server of its own.
+VPSBuddy collects nothing about you. It has no account, no advertising, no statistics and no server of its own.
 
 # What stays on your phone
 

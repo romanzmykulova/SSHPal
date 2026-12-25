@@ -9,7 +9,8 @@ import getpass, os, re, subprocess, sys, time
 import xml.etree.ElementTree as ET
 
 OLD, NEW, ROTATED, LAB, OUT = sys.argv[1:6]
-PKG, PORT = "cz.netbite.sshpal", "2299"
+PKG, PORT = "app.vpsbuddy", "2299"
+CODE = "cz.netbite.sshpal"  # the Kotlin package kept the old name
 os.makedirs(OUT, exist_ok=True)
 results = []
 BEGAN = time.time()
@@ -150,7 +151,7 @@ def step(name):
 
 
 def launch():
-    shell(f"am start -W -n {PKG}/.MainActivity")
+    shell(f"am start -W -n {PKG}/{CODE}.MainActivity")
     time.sleep(1.5)
 
 
@@ -646,8 +647,8 @@ def _():
     find(30, text="1 server saved"); tap(text="OK")
     tap(tag="transfer-bring")
     # The name itself; the button beside it, which speaks the name too, only shows a preview.
-    until("the file is listed", lambda: any(n.attrib.get("text", "").startswith("sshpal-servers") for n in nodes()), 30)
-    x, y = middle(next(n for n in nodes() if n.attrib.get("text", "").startswith("sshpal-servers")))
+    until("the file is listed", lambda: any(n.attrib.get("text", "").startswith("vpsbuddy-servers") for n in nodes()), 30)
+    x, y = middle(next(n for n in nodes() if n.attrib.get("text", "").startswith("vpsbuddy-servers")))
     shell(f"input tap {x} {y}"); time.sleep(1)
     tap(text="Password"); type_text("wrong-horse"); shell("input keyevent 4"); time.sleep(0.5)
     tap(text="Bring them"); find(30, contains="does not open the file")

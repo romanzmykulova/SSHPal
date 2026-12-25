@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "SSHPal"
+rootProject.name = "VPSBuddy"
 include(":app")

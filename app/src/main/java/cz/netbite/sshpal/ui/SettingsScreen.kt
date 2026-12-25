@@ -164,7 +164,7 @@ fun SettingsView(
         SectionTitle(stringResource(R.string.about))
         Group { Reading.entries.forEach { Line(it.title, null, "read-${it.name}") { onRead(it) } } }
         Text(
-            "SSHPal ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.bodySmall,
+            "VPSBuddy ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 24.dp, bottom = 24.dp),
         )
     }

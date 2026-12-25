@@ -15,11 +15,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "cz.netbite.sshpal"
+        applicationId = "app.vpsbuddy"
         minSdk = 30
         targetSdk = 36
-        versionCode = 17
-        versionName = "1.6.0"
+        versionCode = 18
+        versionName = "1.6.1"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
@@ -35,7 +35,7 @@ android {
             create("private") {
                 storeFile = file(privateKeystore)
                 storePassword = System.getenv("SSHPAL_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("SSHPAL_KEY_ALIAS") ?: "sshpal"
+                keyAlias = System.getenv("SSHPAL_KEY_ALIAS") ?: "vpsbuddy"
                 keyPassword = System.getenv("SSHPAL_KEY_PASSWORD") ?: System.getenv("SSHPAL_KEYSTORE_PASSWORD")
             }
         }

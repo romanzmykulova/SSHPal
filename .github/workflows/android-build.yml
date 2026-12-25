@@ -60,18 +60,18 @@ jobs:
           apk=app/build/outputs/apk/release/app-release.apk
           if [ -n "$KEYSTORE_BASE64" ]; then
             umask 077; echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/key.p12"
-            SSHPAL_KEYSTORE="$RUNNER_TEMP/key.p12" tools/sign-release.sh "$apk" sshpal.apk
+            SSHPAL_KEYSTORE="$RUNNER_TEMP/key.p12" tools/sign-release.sh "$apk" vpsbuddy.apk
             rm -f "$RUNNER_TEMP/key.p12"
           else
             echo "::warning::No private key: signed with the public debug key."
-            cp "$apk" sshpal.apk
+            cp "$apk" vpsbuddy.apk
           fi
 
       - uses: actions/upload-artifact@v4
         with:
-          name: sshpal-apk
+          name: vpsbuddy-apk
           path: |
-            sshpal.apk
+            vpsbuddy.apk
             app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
 
@@ -79,5 +79,5 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: sshpal.apk
+          files: vpsbuddy.apk
           generate_release_notes: true
