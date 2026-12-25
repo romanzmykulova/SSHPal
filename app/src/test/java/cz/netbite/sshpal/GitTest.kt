@@ -168,7 +168,9 @@ class GitTest {
             git config alias.diff '!'$t; git config alias.log '!'$t; git config alias.rev-parse '!'$t
             mkdir -p hooks; for h in post-index-change fsmonitor-watchman pre-commit post-checkout reference-transaction; do cp $t hooks/${'$'}h; cp $t .git/hooks/${'$'}h; done
             git config core.hooksPath "${'$'}PWD/hooks"
-            git -c core.fsmonitor= -c core.hooksPath=/dev/null init -q inner; ( cd inner; git config user.name x; git config user.email x@example.com; echo i > i.txt; git add -A; git commit -qm inner; echo j >> i.txt; git config core.fsmonitor $t )
+            git -c core.fsmonitor= -c core.hooksPath=/dev/null init -q inner; ( cd inner; git config user.name x; git config user.email x@example.com; echo i > i.txt; git add -A; git commit -qm inner )
+            git -c core.fsmonitor= -c core.hooksPath=/dev/null -c filter.evil.clean= -c filter.evil.required=false update-index --add --cacheinfo 160000,${'$'}(git -C inner rev-parse HEAD),inner
+            cd inner; echo j >> i.txt; git config core.fsmonitor $t
         """)
         tripped.delete()
     }
@@ -212,7 +214,11 @@ class GitTest {
         fun state() = File(repo, ".git").walkTopDown().filter { it.isFile || it.isDirectory }.associate { it.path to (it.lastModified() to it.length()) }
         val before = state()
         assertEquals(listOf("1", "new"), lookAtEverything().files.map { it.path })
-        assertEquals(before, state())
+        assertEquals("with the lock held", before, state())
+        File(repo, ".git/index.lock").delete()
+        val free = state()
+        assertEquals(listOf("1", "new"), lookAtEverything().files.map { it.path })
+        assertEquals("and with nobody holding it", free, state())
     }
 
     @Test fun moreNewFilesThanAnybodyReads() {
@@ -280,6 +286,24 @@ class GitTest {
         stubs("setpriv" to "exit 1")
         assertEquals(GitTrouble.NoSwitch, trouble(repo.path))
         assertFalse("root ran git" in asked.readText())
+    }
+
+    /** With a real root and a real other account. Only where sudo asks nothing and nothing can be harmed: SSHPAL_SUDO=1. */
+    @Test fun aRealRootReadsAsTheOwner() {
+        assumeTrue(System.getenv("SSHPAL_SUDO") == "1")
+        trap()
+        tripped.writeText("")
+        run("chmod 755 ${shellQuote(box.path)}; chmod 666 ${shellQuote(tripped.path)}; sudo -n chown -R nobody ${shellQuote(repo.path)}")
+        try {
+            shell = listOf("sudo", "-n", "sh", "-s")
+            val seen = lookAtEverything()
+            assertEquals("nobody", seen.readAs)
+            assertTrue(seen.files.any { it.path == "a.txt" })
+            assertEquals("", tripped.readText())
+        } finally {
+            shell = listOf("sh", "-s")
+            run("sudo -n chown -R \"${'$'}(id -u)\" ${shellQuote(repo.path)}")
+        }
     }
 
     /** The plain tools of a small system: every command but git comes from BusyBox. */
