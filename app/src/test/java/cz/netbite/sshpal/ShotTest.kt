@@ -71,6 +71,7 @@ class ShotTest {
 
     private val lab = System.getenv("SSHPAL_LAB").orEmpty()
     private val out = System.getenv("SSHPAL_SHOTS").orEmpty()
+    private val port = System.getenv("SSHPAL_LAB_PORT")?.toIntOrNull() ?: 2299
     private val app get() = ApplicationProvider.getApplicationContext<TestApp>()
 
     @Before fun setUp() {
@@ -81,7 +82,7 @@ class ShotTest {
 
     private var season = Season.None
 
-    private fun lab(action: String) = ProcessBuilder("bash", "../tools/lab-sshd.sh", action, lab, "2299").inheritIO().start().waitFor()
+    private fun lab(action: String) = ProcessBuilder("bash", "../tools/lab-sshd.sh", action, lab, "$port").inheritIO().start().waitFor()
 
     private fun tmux(vararg args: String) = ProcessBuilder("tmux", "-u", *args).apply {
         environment()["TMUX_TMPDIR"] = "$lab/tmux"
@@ -120,7 +121,7 @@ class ShotTest {
     private fun show(nav: Navigator) = rule.activity.runOnUiThread { rule.activity.setContent { SshPalTheme(season) { AppRoot(app, nav) } } }
 
     private fun seed(): Long = runBlocking {
-        val id = app.repository.save(WorkspaceEntity(name = "Studio box", host = "127.0.0.1", port = 2299, username = System.getProperty("user.name")!!, defaultCwd = ""))
+        val id = app.repository.save(WorkspaceEntity(name = "Studio box", host = "127.0.0.1", port = port, username = System.getProperty("user.name")!!, defaultCwd = ""))
         app.repository.keys.savePrivateKey(id, File(lab, "client").readText(), null)
         app.repository.dao.saveCommand(SavedCommandEntity(workspaceId = id, label = "Free space", command = "df -h"))
         app.repository.dao.saveCommand(SavedCommandEntity(workspaceId = id, label = "Follow the web log", command = "tail -f /var/log/nginx/error.log"))
