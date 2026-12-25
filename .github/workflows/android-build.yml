@@ -23,6 +23,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build and test
+        env:
+          # This machine is thrown away: here a test may be root and give a folder to somebody else.
+          SSHPAL_SUDO: '1'
         run: |
           set -o pipefail
           build() { ./gradlew assembleRelease bundleRelease testDebugUnitTest "$@" 2>&1 | tee "$RUNNER_TEMP/build.log"; }
@@ -32,6 +35,16 @@ jobs:
             echo "::error title=Build failed::$why"
             exit 1
           }
+
+      - name: The test with a real root did run
+        run: |
+          python3 - <<'EOF'
+          import sys, xml.etree.ElementTree as E
+          cases = E.parse("app/build/test-results/testDebugUnitTest/TEST-cz.netbite.sshpal.GitTest.xml").getroot().iter("testcase")
+          mine = [c for c in cases if c.get("name") == "aRealRootReadsAsTheOwner"]
+          if len(mine) != 1 or mine[0].find("skipped") is not None:
+              sys.exit("::error title=GitTest::aRealRootReadsAsTheOwner was skipped")
+          EOF
 
       # The owner's key, once it exists (tools/README.md). Never available to pull requests.
       - name: Sign with the private key
