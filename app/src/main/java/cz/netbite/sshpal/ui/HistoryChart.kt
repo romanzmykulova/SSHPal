@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -116,11 +118,13 @@ fun <T : Moment> HistoryChart(
     val spoken = stringResource(R.string.chart_spoken, scale.write(values.min()), scale.write(values.average()), scale.write(values.max()), clock(context, peak.time))
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(scale.write(value(shown)!!.toDouble()), style = MonoBody, color = MaterialTheme.colorScheme.onSurface)
-            // Longer amounts leave no room for the seconds in large text.
-            Text(clock(context, shown.time, seconds = scale === Scale.Percent || LocalDensity.current.fontScale < 1.3f), Modifier.weight(1f), style = MonoSmall, color = ink)
-            if (picked != null) Small(stringResource(R.string.back_to_live)) { pickedAt = null }
+        // As high as the button that comes and goes in it: the chart stands still under the finger.
+        Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(scale.write(value(shown)!!.toDouble()), style = MonoBody, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+            // Large text leaves no room for the seconds.
+            val roomy = LocalDensity.current.fontScale < 1.3f
+            Text(clock(context, shown.time, seconds = roomy), Modifier.weight(1f), style = MonoSmall, color = ink, maxLines = 1, softWrap = false)
+            if (picked != null) Small(stringResource(if (roomy) R.string.back_to_live else R.string.now)) { pickedAt = null }
         }
         Canvas(
             Modifier.fillMaxWidth().height(116.dp).testTag("chart").semantics { contentDescription = spoken }
@@ -160,7 +164,7 @@ fun <T : Moment> HistoryChart(
             Text(clock(context, known.first().time, seconds = false), Modifier.weight(1f), style = label)
             Text(clock(context, known.last().time, seconds = false), style = label)
         }
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.Center) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.chart_low_average, scale.write(values.min()), scale.write(values.average())), Modifier.padding(vertical = 5.dp), style = MaterialTheme.typography.bodySmall, color = ink)
             Small(stringResource(R.string.chart_high, scale.write(values.max()), clock(context, peak.time, seconds = false))) { pickedAt = peak.at }
         }
@@ -182,7 +186,7 @@ fun <T : Moment> HistoryChart(
 @Composable
 private fun Small(text: String, onClick: () -> Unit) = Text(
     text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
-    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick).padding(horizontal = 6.dp, vertical = 5.dp),
+    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick).heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 6.dp),
 )
 
 private fun clock(context: Context, time: Long, seconds: Boolean = true): String {

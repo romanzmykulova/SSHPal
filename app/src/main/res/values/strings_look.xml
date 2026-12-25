@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="attach_short">Send file</string>
+    <string name="read_text_short">Read text</string>
+    <string name="commands_none">Save what you type often</string>
+    <string name="edit_named">Edit %1$s</string>
+    <string name="join_named">Join “%1$s”</string>
+    <string name="start_here">Ways to start</string>
+    <string name="pane_tip">Pull the line between two panes to resize them.</string>
+    <string name="session_tabs_about">Beside the windows of the open one.</string>
+    <string name="show_all">Show all %1$d</string>
+    <string name="now">Now</string>
+</resources>
