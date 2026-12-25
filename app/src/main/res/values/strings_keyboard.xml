@@ -23,4 +23,26 @@
     <string name="alert_rings">A window rings</string>
     <!-- Name of the server, number of the window as tmux counts it. -->
     <string name="alert_where">%1$s, window %2$d</string>
+    <string name="keyboard">Keyboard</string>
+    <string name="keys_title">Keys above the keyboard</string>
+    <string name="keys_line_about">Which ones stand in the second row, in which order, and keys of your own.</string>
+    <string name="shortcuts_line_about">With a real keyboard connected.</string>
+    <string name="keys_about">The first row always stays. In the second one the first few keys are at hand and the others a swipe away.</string>
+    <string name="keys_shown">In the second row</string>
+    <string name="keys_none">No keys. Paste, message and keyboard stay.</string>
+    <string name="keys_more">Tap to add</string>
+    <string name="keys_choose">Choose keys</string>
+    <string name="keys_reset">As at the beginning</string>
+    <string name="key_delete">Delete</string>
+    <string name="key_earlier">Move %1$s forward</string>
+    <string name="key_later">Move %1$s back</string>
+    <string name="key_remove">Remove %1$s</string>
+    <string name="key_own">Key of your own</string>
+    <string name="key_presses">Presses keys</string>
+    <string name="key_presses_help">For example Ctrl+B, Alt+Enter or F5. Several with a space between them are pressed one after another: Ctrl+B PageUp.</string>
+    <string name="key_presses_wrong">Not a key. Write one character or a name such as Enter, Tab, Esc, Up, PageUp or F5, with Ctrl+, Alt+ or Shift+ before it.</string>
+    <string name="key_types">Types text</string>
+    <string name="key_types_enter">%1$s, then Enter</string>
+    <string name="key_with_enter">Press Enter after it</string>
+    <string name="key_label">What stands on the key</string>
 </resources>

@@ -23,6 +23,8 @@ data class SettingsState(
     val fontSizeLarge: Float? = null,
     /** A notification when an agent stops or a window rings. */
     val alerts: Boolean = false,
+    /** The second row of keys as [cz.netbite.sshpal.ui.RowKeys] writes it; null for the standard one. */
+    val rowKeys: String? = null,
 ) {
     fun textSize(large: Boolean): Float = if (large) fontSizeLarge ?: maxOf(fontSize, 14f) else fontSize
     fun withTextSize(large: Boolean, size: Float) = if (large) copy(fontSizeLarge = size) else copy(fontSize = size)
@@ -39,6 +41,7 @@ class Settings(context: Context) {
             batteryAsked = prefs.getBoolean("batteryAsked", false),
             festive = FestiveMode.entries.firstOrNull { it.name == prefs.getString("festive", null) } ?: FestiveMode.Auto,
             sessionTabs = prefs.getBoolean("sessionTabs", true),
+            rowKeys = prefs.getString("rowKeys", null),
             alerts = prefs.getBoolean("alerts", false),
             fontSizeLarge = prefs.getFloat("fontSizeLarge", 0f).takeIf { it > 0f },
         ),
@@ -56,6 +59,7 @@ class Settings(context: Context) {
             putBoolean("batteryAsked", new.batteryAsked)
             putString("festive", new.festive.name)
             putBoolean("sessionTabs", new.sessionTabs)
+            putString("rowKeys", new.rowKeys)
             putBoolean("alerts", new.alerts)
             putFloat("fontSizeLarge", new.fontSizeLarge ?: 0f)
         }

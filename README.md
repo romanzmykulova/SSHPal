@@ -9,6 +9,9 @@ An Android app for looking after a Linux server from a phone. Two things, nothin
   Every running tmux session has a tab: open it, hide it on the phone, or stop it on the server. One of them can be
   pinned, so the phone keeps its own while the computer uses another. When none runs, the app says so and offers to
   start one. Lines between split panes are pulled with a finger.
+  With a real keyboard nothing covers the terminal; Ctrl+Shift+K lists the shortcuts. A mouse scrolls, marks text and
+  pulls lines. The second row of keys can be chosen, with keys of one's own. If switched on, a notification says when an
+  agent stops or a window rings, over the connection that is open anyway.
 - **Monitor.** What is wrong comes first: load, memory, disks, failed units, services you chose, and checks of your own.
   A tap on processor, memory, swap or a disk opens the chart of its past; a finger on the chart shows what was
   busiest at that moment. The past is what was read while the monitor was open, kept until the app is closed.

@@ -87,6 +87,7 @@ fun SettingsScreen(app: SshPalApp, nav: Navigator) {
             if (on && Build.VERSION.SDK_INT >= 33) mayNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
             else app.settings.update { it.copy(alerts = on) }
         },
+        onKeys = { nav.open(Route.Keys) },
         silenced = !NotificationManagerCompat.from(context).areNotificationsEnabled(),
     )
 }
@@ -103,9 +104,12 @@ fun SettingsView(
     transfer: TransferActions = TransferActions({}, {}),
     onRead: (Reading) -> Unit = {},
     onAlerts: (Boolean) -> Unit = {},
+    onKeys: () -> Unit = {},
     /** Android shows no notifications of this app. */
     silenced: Boolean = false,
 ) = Page(stringResource(R.string.settings), onBack) { padding ->
+    var shortcuts by remember { mutableStateOf(false) }
+    if (shortcuts) ShortcutsDialog { shortcuts = false }
     Column(
         Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
@@ -124,6 +128,11 @@ fun SettingsView(
                 )
                 if (!unrestricted) Button(onAllow) { Text(stringResource(R.string.battery_allow)) }
             }
+        }
+        SectionTitle(stringResource(R.string.keyboard))
+        Group {
+            Line(R.string.keys_title, R.string.keys_line_about, "keys", onKeys)
+            Line(R.string.shortcuts, R.string.shortcuts_line_about, "shortcuts-line") { shortcuts = true }
         }
         SectionTitle(stringResource(R.string.security))
         Group {

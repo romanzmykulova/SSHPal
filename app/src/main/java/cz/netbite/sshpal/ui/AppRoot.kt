@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.Alignment
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -37,6 +38,7 @@ import java.time.LocalDate
 sealed interface Route {
     data object Servers : Route
     data object Settings : Route
+    data object Keys : Route
     data class Read(val what: Reading) : Route
     data class Terminal(val server: Long) : Route
     data class Monitor(val server: Long) : Route
@@ -73,6 +75,7 @@ fun AppRoot(app: SshPalApp, nav: Navigator) {
             when (route) {
                 Route.Servers -> ServersScreen(app, nav)
                 Route.Settings -> SettingsScreen(app, nav)
+                Route.Keys -> KeysScreen(app.settings.state.collectAsStateWithLifecycle().value.rowKeys, nav::back) { keys -> app.settings.update { it.copy(rowKeys = keys) } }
                 is Route.Read -> ReadingScreen(route.what, nav::back)
                 is Route.Terminal -> TerminalScreen(app, nav, route.server)
                 is Route.Monitor -> MonitorScreen(app, nav, route.server)

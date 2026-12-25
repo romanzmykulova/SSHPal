@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -31,6 +32,7 @@ import cz.netbite.sshpal.term.bordersOf
 import cz.netbite.sshpal.ui.AppRoot
 import cz.netbite.sshpal.ui.Navigator
 import cz.netbite.sshpal.ui.Route
+import cz.netbite.sshpal.ui.RowKey
 import cz.netbite.sshpal.ui.festive.Season
 import cz.netbite.sshpal.ui.theme.SshPalTheme
 import kotlinx.coroutines.runBlocking
@@ -88,7 +90,7 @@ class KeyboardShotTest {
     }.start().let { p -> p.inputStream.bufferedReader().readText().trimEnd().also { p.waitFor() } }
 
     private fun shot(name: String) {
-        rule.waitForIdle()
+        if (rule.mainClock.autoAdvance) rule.waitForIdle()
         if (out.isNotEmpty()) captureScreenRoboImage("$out/$name.png")
     }
 
@@ -307,6 +309,45 @@ class KeyboardShotTest {
         assertTrue(c.state.value == ConnState.Connected)
     }
 
+    @Test @Config(qualifiers = "w384dp-h832dp-night-xhdpi") fun keysOfOnesOwnArePressed() = ownKeys("dark")
+    @Test @Config(qualifiers = "w384dp-h832dp-notnight-xhdpi") fun keysOfOnesOwnArePressedLight() = ownKeys("light")
+    @Test @Config(qualifiers = "w360dp-h740dp-night-xhdpi", fontScale = 1.5f) fun keysOfOnesOwnWithLargeText() = ownKeys("bigtext")
+
+    private fun ownKeys(theme: String) {
+        val c = open()
+        if (theme != "bigtext") shot("k10-row-$theme")
+        rule.onNodeWithTag("key:Choose keys").performScrollTo().performTouchInput { down(center); up() }
+        settle(500)
+        shot("k11-keys-$theme")
+        rule.onNodeWithContentDescription("Move Enter forward").performClick()
+        settle(200)
+        assertEquals(listOf("⏎", "^C"), cz.netbite.sshpal.ui.RowKeys.read(app.settings.state.value.rowKeys).take(2).map { it.label })
+        val keys = cz.netbite.sshpal.ui.RowKeys
+        app.settings.update { it.copy(rowKeys = keys.write(listOf(RowKey("wipe", keys = "Ctrl+A Ctrl+K"), RowKey("own", text = "echo own-$((40+2))", enter = true)) + keys.standard)) }
+        rule.activity.runOnUiThread { rule.activity.setContent { SshPalTheme(Season.None) { AppRoot(app, Navigator().apply { show(Route.Terminal(c.serverId)) }) } } }
+        settle(700)
+        type("rubbish")
+        rule.onNodeWithTag("key:Ctrl+A Ctrl+K").performScrollTo().performTouchInput { down(center); up() }
+        rule.onNodeWithTag("key:echo own-$((40+2)), then Enter").performScrollTo().performTouchInput { down(center); up() }
+        until("both keys") { "\nown-42" in pane() }
+        assertTrue(pane(), "rubbish" !in pane())
+        shot("k14-own-row-$theme")
+    }
+
+    // A text field in a dialog never comes to rest under Robolectric, so this is only drawn; the emulator types into it.
+    @Test @Config(qualifiers = "w384dp-h832dp-night-xhdpi") fun ownKeyDialog() = ownKeyDialog("dark")
+    @Test @Config(qualifiers = "w384dp-h832dp-notnight-xhdpi") fun ownKeyDialogLight() = ownKeyDialog("light")
+    @Test @Config(qualifiers = "w360dp-h740dp-night-xhdpi", fontScale = 1.5f) fun ownKeyDialogWithLargeText() = ownKeyDialog("bigtext")
+
+    private fun ownKeyDialog(theme: String) {
+        rule.mainClock.autoAdvance = false
+        for ((name, key) in listOf("keys" to RowKey("tmux ↑", keys = "Ctrl+B PageUp"), "text" to RowKey("logs", text = "tail -f /var/log/syslog", enter = true), "wrong" to RowKey("", keys = "Ctrl+Foo"))) {
+            rule.activity.runOnUiThread { rule.activity.setContent { SshPalTheme(Season.None) { androidx.compose.runtime.key(name) { cz.netbite.sshpal.ui.OwnKeyDialog(key, {}) {} } } } }
+            settle(500)
+            shot("k13-own-$name-$theme")
+        }
+    }
+
     @Test fun pagesKeepAReadableWidth() = pages("dark")
     @Test @Config(qualifiers = "w1280dp-h800dp-notnight-hdpi-keysexposed-qwerty") fun pagesKeepAReadableWidthLight() = pages("light")
 
@@ -317,7 +358,11 @@ class KeyboardShotTest {
         shot("k08-settings-$theme")
     }
 
-    @Test @Config(qualifiers = "w360dp-h740dp-night-xhdpi", fontScale = 1.5f) fun hintsWithLargeText() {
+    @Test @Config(qualifiers = "w384dp-h832dp-notnight-xhdpi") fun hintsLight() = hints("light", false)
+    @Test @Config(qualifiers = "w360dp-h740dp-night-xhdpi", fontScale = 1.5f) fun hintsLarge() = hints("bigtext", false)
+    @Test @Config(qualifiers = "w360dp-h740dp-night-xhdpi", fontScale = 1.5f) fun shortcutsLarge() = hints("shortcuts", true)
+
+    private fun hints(name: String, list: Boolean) {
         rule.activity.runOnUiThread {
             rule.activity.setContent {
                 SshPalTheme(Season.None) {
@@ -325,12 +370,12 @@ class KeyboardShotTest {
                         cz.netbite.sshpal.ui.TypingTip({}, {})
                         cz.netbite.sshpal.ui.KeyboardStrip(false, {}, {}, {})
                     }
-                    cz.netbite.sshpal.ui.ShortcutsDialog {}
+                    if (list) cz.netbite.sshpal.ui.ShortcutsDialog {}
                 }
             }
         }
         settle(400)
-        shot("k09-large-text")
+        shot("k09-hints-$name")
     }
 }
 

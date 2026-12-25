@@ -129,7 +129,7 @@ fun KeyboardStrip(keysShown: Boolean, onKeys: () -> Unit, onMessage: () -> Unit,
         style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
     )
     word((if (keysShown) "▾ " else "▴ ") + stringResource(R.string.strip_keys), "strip-keys", onKeys)
-    word(stringResource(R.string.write_message), "strip-message", onMessage)
+    word(stringResource(R.string.composer_hint), "strip-message", onMessage)
     Spacer(Modifier.weight(1f))
     word(stringResource(R.string.shortcuts), "strip-shortcuts", onShortcuts)
 }

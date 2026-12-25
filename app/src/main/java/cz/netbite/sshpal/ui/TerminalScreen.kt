@@ -367,7 +367,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
         }
         if (typing && tip && imeVisible && !composer && !hardware) TypingTip({ hideTip(); compose(true) }, { hideTip() })
         if (typing && (!hardware || keysAnyway || imeVisible)) KeyRows(
-            typist, imeVisible, composer,
+            typist, imeVisible, composer, remember(settings.rowKeys) { RowKeys.read(settings.rowKeys) }, { nav.open(Route.Keys) },
             onNewline = { if (composer) draft += "\n" else newline() },
             onPaste = ::paste,
             onComposer = { compose(!composer) },

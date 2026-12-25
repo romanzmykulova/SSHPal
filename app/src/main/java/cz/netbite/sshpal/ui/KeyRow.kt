@@ -12,11 +12,14 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.KeyboardHide
@@ -94,6 +97,8 @@ fun KeyRows(
     typist: Typist,
     keyboardShown: Boolean,
     composerShown: Boolean,
+    keys: List<RowKey>,
+    onEditKeys: () -> Unit,
     onNewline: () -> Unit,
     onPaste: () -> Unit,
     onComposer: () -> Unit,
@@ -101,7 +106,6 @@ fun KeyRows(
 ) {
     val modifiers = typist.modifiers
     fun key(code: Int, extra: Int = 0) = typist.key(code, extra)
-    fun char(c: Char) = typist.press(c.code)
 
     val main: @Composable RowScope.() -> Unit = {
         Key("esc", stringResource(R.string.key_escape)) { key(VTermKey.ESCAPE) }
@@ -116,19 +120,20 @@ fun KeyRows(
     }
     val more: @Composable RowScope.() -> Unit = {
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
-            val w = Modifier.width(43.dp)
-            Key("^C", stringResource(R.string.key_interrupt), w) { modifiers.clearTransients(); typist.press('c'.code, StickyModifiers.CTRL) }
-            Key("⏎", stringResource(R.string.key_enter), w) { key(VTermKey.ENTER) }
-            Key("⇧⏎", stringResource(R.string.key_newline), w) { onNewline() }
-            Key("/", "/", w) { char('/') }
-            Key("|", "|", w) { char('|') }
-            Key("~", "~", w) { char('~') }
-            Key("-", "-", w) { char('-') }
-            Key("⌫", stringResource(R.string.key_backspace), w, repeat = true) { key(VTermKey.BACKSPACE) }
-            Key("home", stringResource(R.string.key_home), Modifier.width(50.dp)) { key(VTermKey.HOME) }
-            Key("end", stringResource(R.string.key_end), Modifier.width(46.dp)) { key(VTermKey.END) }
-            Key("pgup", stringResource(R.string.key_page_up), Modifier.width(50.dp), repeat = true) { key(VTermKey.PAGEUP) }
-            Key("pgdn", stringResource(R.string.key_page_down), Modifier.width(50.dp), repeat = true) { key(VTermKey.PAGEDOWN) }
+            keys.forEach { key ->
+                val wide = when {
+                    key.id == null -> Modifier.widthIn(min = 43.dp)
+                    key.label.length > 3 -> Modifier.width(50.dp)
+                    key.label.length == 3 -> Modifier.width(46.dp)
+                    else -> Modifier.width(43.dp)
+                }
+                KeyFace(wide, describe(key), MaterialTheme.colorScheme.surfaceContainerHigh, null, key.repeat, { if (key.id == "Shift+Enter") onNewline() else key.send(typist) }) {
+                    KeyLabel(key.label, MaterialTheme.colorScheme.onSurface, if (key.id == null) Modifier.padding(horizontal = 10.dp) else Modifier)
+                }
+            }
+            KeyFace(Modifier.width(43.dp), stringResource(R.string.keys_choose), Color.Transparent, null, false, onEditKeys) {
+                Icon(Icons.Outlined.Edit, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         IconKey(Icons.Outlined.ContentPaste, stringResource(R.string.paste), false, onPaste)
         IconKey(Icons.Outlined.EditNote, stringResource(R.string.write_message), composerShown, onComposer)
@@ -194,8 +199,8 @@ private fun IconKey(icon: ImageVector, description: String, on: Boolean, onPress
 }
 
 @Composable
-private fun KeyLabel(text: String, color: Color) = Text(
-    text, color = color, fontFamily = Mono, maxLines = 1, softWrap = false,
+private fun KeyLabel(text: String, color: Color, modifier: Modifier = Modifier) = Text(
+    text, modifier, color = color, fontFamily = Mono, maxLines = 1, softWrap = false,
     // Arrow glyphs are small beside words.
     fontSize = if (text.length == 1) 17.sp else 13.sp,
 )
