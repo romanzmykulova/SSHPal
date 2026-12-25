@@ -606,7 +606,8 @@ def _():
     # Containers are read every 15 seconds.
     find(contains="Restarts again and again", seconds=40)
     reveal("measure:network"); tap(tag="measure:network")
-    find(text="Received"); time.sleep(8); find(contains="Low "); shot("network")
+    # The chart opens under its row, perhaps below the screen's edge.
+    find(text="Received"); shell("input swipe 500 1500 500 900 300"); time.sleep(8); find(contains="Low "); shot("network")
     tap(tag="measure:network")
     for _ in range(3):
         if there(tag="container:shop-db-1"): break
