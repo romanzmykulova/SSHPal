@@ -193,7 +193,7 @@ class LabTest {
         val first = c.panes.value.first()
         c.click(3, 5)
         until("picked") { tmux("display-message", "-p", "-t", "=work:", "#{pane_id}") == first.id }
-        Thread.sleep(300)
+        Thread.sleep(1_200)
         assertFalse("no click reached it", tmux("capture-pane", "-p", "-t", first.id).contains("[<0;"))
     }
 
