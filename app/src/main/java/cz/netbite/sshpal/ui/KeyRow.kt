@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -202,7 +203,8 @@ private fun IconKey(icon: ImageVector, description: String, on: Boolean, onPress
 private fun KeyLabel(text: String, color: Color, modifier: Modifier = Modifier) = Text(
     text, modifier, color = color, fontFamily = Mono, maxLines = 1, softWrap = false,
     // Arrow glyphs are small beside words.
-    fontSize = if (text.length == 1) 17.sp else 13.sp,
+    // The keys keep their width, so the words on them grow only as far as they fit.
+    fontSize = (if (text.length == 1) 17.sp else 13.sp) * LocalDensity.current.fontScale.let { it.coerceAtMost(1.15f) / it },
 )
 
 /** Acts on touch down, like a keyboard; holding repeats when [repeat] is set. Dragging the row does not press. */
