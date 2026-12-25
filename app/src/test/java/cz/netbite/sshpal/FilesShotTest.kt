@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -311,6 +312,14 @@ class FilesShotTest {
         shot("95-no-repository")
         rule.onNodeWithText("Files").performClick()
         until("empty") { said("This folder is empty") }
+        // Two names that are not UTF-8 look the same once they are read.
+        run("""touch "${'$'}(printf 'old\377')" "${'$'}(printf 'old\376')" """)
+        assertEquals(2, run("ls | wc -l").toInt())
+        tap("folder-menu")
+        rule.onNodeWithText("Read again").performClick()
+        until("both shown") { rule.onAllNodesWithTag("entry:old\ufffd").fetchSemanticsNodes().size == 2 }
+        rule.onAllNodesWithTag("entry:old\ufffd")[0].performClick()
+        until("says why it cannot open it") { said("not written in UTF-8") }
         run("rm -rf '$shop'")
         tap("folder-menu")
         rule.onNodeWithText("Read again").performClick()

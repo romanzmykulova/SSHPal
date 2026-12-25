@@ -359,7 +359,8 @@ private fun FolderScreen(way: Way, place: Place.Folder, state: ConnState) {
                                 Text(stringResource(if (all.isEmpty()) R.string.folder_empty else R.string.folder_only_hidden), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 if (all.isNotEmpty()) TextButton({ desk.showHidden = true }, Modifier.padding(horizontal = 12.dp)) { Text(stringResource(R.string.show_hidden)) }
                             }
-                            items(shown, key = { it.name }) { e ->
+                            // No keys: names that are not UTF-8 can look the same.
+                            items(shown) { e ->
                                 val selectable = e.kind == Kind.File && !Paths.unreadable(e.name)
                                 fun toggle() { if (selectable && !chosen.remove(e.name)) chosen.add(e.name) }
                                 EntryRow(
