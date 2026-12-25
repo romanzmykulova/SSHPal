@@ -118,6 +118,8 @@ def step(name):
             shot(f"FAILED-{len(results):02d}")
             seen = [t for n in nodes() for t in (n.attrib.get("text"), n.attrib.get("content-desc")) if t]
             results.append(("FAIL", name, f"{e}\non screen: {seen[:40]}"))
+            # A sheet left open would fail every step after this one.
+            if "Close sheet" in seen: shell("input keyevent 4"); time.sleep(0.8)
         print(*results[-1], flush=True)
     return wrap
 
@@ -231,6 +233,13 @@ def _():
     tap(tag="window:0"); tap(text="Split side by side")
     until("two panes", lambda: panes() == "2")
     time.sleep(3.5); shot("split")
+    width = lambda: int(tmux("list-panes", "-t", f"={phone()}:", "-F", "#{pane_width}").splitlines()[0])
+    before, total = width(), int(tmux("display-message", "-p", "-t", f"={phone()}:", "#{window_width}"))
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", find(tag="terminal").attrib["bounds"]))
+    x, y = x1 + int((x2 - x1) * (before + 0.5) / total), (y1 + y2) // 2
+    shell(f"input swipe {x} {y} {x + 220} {y} 700")
+    until("the line between panes follows the finger", lambda: width() > before + 4)
+    time.sleep(1); shot("split-pulled")
     tap(tag="window:0"); tap(text="Close the last split")
     find(contains="The newest pane closes")
     x, y = middle([n for n in nodes() if matches(n, text="Close the last split")][-1])
@@ -247,6 +256,15 @@ def _():
     time.sleep(3.5); shot("tabs")
     tap(tag="window:0")
     until("back", lambda: tmux("display-message", "-p", "-t", f"={phone()}:", "#{window_index}") == "0")
+
+
+@step("tmux typed inside tmux is explained")
+def _():
+    tap(tag="terminal"); type_text("tmux attach"); shell("input keyevent 66")
+    find(tag="nested"); time.sleep(1); shot("typed-tmux")
+    shell("input keyevent 4"); time.sleep(1)
+    if there(tag="nested"): shell("input keyevent 4"); time.sleep(1)
+    if there(desc="Hide keyboard"): tap(desc="Hide keyboard")
 
 
 @step("another session has a tab, opens by a tap, and stops on the server only when told to")
@@ -295,7 +313,7 @@ def _():
     y = y1 + int((y2 - y1) / rows * 0.5)
     shell(f"input swipe {x1 + 60} {y} {x1 + 60} {y} 900"); time.sleep(0.8)
     shot("selection")
-    tap(text="Copy"); time.sleep(0.5)
+    tap(tag="copy-selection"); time.sleep(0.5)
     tap(tag="terminal"); time.sleep(0.8)
     before = pane().strip()
     tap(desc="Paste")
@@ -356,8 +374,15 @@ def _():
 def _():
     nodes_ = [n for n in nodes() if n.attrib.get("content-desc", "").startswith("Monitor")]
     x, y = middle(nodes_[0]); shell(f"input tap {x} {y}")
-    find(text="Memory"); time.sleep(6)
+    find(text="Memory"); time.sleep(14)
     shot("monitor")
+    for _ in range(4):
+        if there(tag="measure:cpu"): break
+        shell("input swipe 500 1500 500 1000 300"); time.sleep(0.5)
+    tap(tag="measure:cpu"); find(tag="chart"); time.sleep(8)
+    find(contains="Low "); shot("chart")
+    tap(tag="measure:cpu")
+    for _ in range(3): shell("input swipe 500 900 500 1700 300"); time.sleep(0.4)
 
 
 @step("a check from a template and one of one's own")
@@ -422,6 +447,17 @@ def _():
     until("gone", lambda: phone() == "")
     assert tmux("list-sessions", "-F", "#{session_name}") == "work"
     assert int(tmux("display-message", "-p", "-t", "=work:", "#{session_windows}")) >= 2
+
+
+@step("without a session the app says so and starts one when asked")
+def _():
+    tmux("kill-server")
+    launch(); tap(text="Studio box")
+    find(tag="no-session"); time.sleep(1); shot("no-session")
+    assert phone() == "", "a session was made unasked"
+    tap(tag="empty-shell")
+    until("started", lambda: phone().startswith("main-phone-"))
+    find(tag="session-chip"); shot("started")
 
 
 @step("an update to the private signing key keeps the data and shuts out the public key")

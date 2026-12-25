@@ -177,7 +177,7 @@ private fun FestiveServers(
                     season,
                     servers.map {
                         when (states[it.id]) {
-                            ConnState.Connected -> Light.Lit
+                            ConnState.Connected, is ConnState.NoSession -> Light.Lit
                             null, ConnState.Idle, ConnState.Ended -> Light.Dark
                             else -> Light.Trouble
                         }
@@ -219,7 +219,7 @@ private fun ServerCard(
     onEdit: (WorkspaceEntity) -> Unit,
 ) {
     val (label, color) = when (state) {
-        ConnState.Connected -> stringResource(R.string.state_connected) to MaterialTheme.status.fine
+        ConnState.Connected, is ConnState.NoSession -> stringResource(R.string.state_connected) to MaterialTheme.status.fine
         is ConnState.Reconnecting -> stringResource(R.string.state_reconnecting) to MaterialTheme.status.warn
         ConnState.Connecting, is ConnState.AskTrust -> stringResource(R.string.state_connecting) to MaterialTheme.status.warn
         is ConnState.Failed -> stringResource(R.string.state_failed) to MaterialTheme.status.bad

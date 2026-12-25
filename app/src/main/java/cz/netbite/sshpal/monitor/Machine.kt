@@ -10,6 +10,9 @@ data class ServiceState(val unit: String, val active: String, val sub: String) {
     val ok: Boolean get() = active == "active" || active == "activating" || active == "reloading"
 }
 
+/** What a process used of one processor core just now; `ps` only knows the average of its whole life. */
+data class Busy(val pid: Int, val percent: Double, val name: String)
+
 /** Who keeps memory on the disk. */
 data class Swapped(val name: String, val kb: Long)
 
@@ -60,6 +63,8 @@ data class Machine(
     val cpuPercent: Int? = null,
     val pressure: Pressure = Pressure(null, null, null, 0, 0, 0, 0, emptyList()),
     val database: Database? = null,
+    /** Busiest first. */
+    val busy: List<Busy> = emptyList(),
 ) {
     val memPercent: Int get() = percent(memTotalKb - memAvailableKb, memTotalKb)
     val swapPercent: Int get() = percent(swapTotalKb - swapFreeKb, swapTotalKb)
@@ -112,11 +117,25 @@ data class Machine(
             append("sed -n 's|.*/\\([^/]*\\)\\.service\$|unit \\1|p' /proc/\$db/cgroup | head -n 1\n")
             append("sql=\$(command -v mariadb || command -v mysql); [ -n \"\$sql\" ] && timeout 3 \"\$sql\" -N -B -e \"SHOW GLOBAL STATUS WHERE Variable_name IN ('Threads_running','Threads_connected','Innodb_buffer_pool_reads','Innodb_buffer_pool_read_requests'); SHOW GLOBAL VARIABLES LIKE 'max_connections'; SELECT 'longest', COALESCE(MAX(TIME),0) FROM information_schema.PROCESSLIST WHERE COMMAND = 'Query'\" 2>/dev/null\n")
             append("fi\n")
-            append("echo '## top'; ps -eo pid=,user=,pcpu=,rss=,etimes=,args= --sort=-pcpu 2>/dev/null | head -n 8 | cut -c1-200\n")
+            append(BUSY)
+            append("echo '## top'; ps -o pid=,user=,pcpu=,rss=,etimes=,args= -p \"\$(echo \"\$busy\" | head -n 8 | awk '{ printf \"%s%s\", s, \$2; s = \",\" }')\" 2>/dev/null | cut -c1-200\n")
             append("echo '## topmem'; ps -eo pid=,user=,pcpu=,rss=,etimes=,args= --sort=-rss 2>/dev/null | head -n 5 | cut -c1-200\n")
             append("echo '## claude'; ps -eo pid=,user=,pcpu=,rss=,etimes=,args= 2>/dev/null | ")
             append("awk '{ n = split(\$6, p, \"/\"); if (p[n] == \"claude\" || (p[n] == \"node\" && \$7 ~ /claude/)) print }' | cut -c1-200 | head -n 40\n")
         }
+
+        /** Two looks at every process, a second apart. The name in brackets may hold spaces and brackets of its own. */
+        private val BUSY = """
+            snap() { cut -d' ' -f1 /proc/uptime; cat /proc/[0-9]*/stat 2>/dev/null; }
+            busy=${'$'}({ snap; echo =; sleep 1; snap; } | awk -v hz="${'$'}(getconf CLK_TCK 2>/dev/null || echo 100)" '
+            /^=${'$'}/ { late = 1; clock = 0; next }
+            !clock { t[late + 0] = ${'$'}1; clock = 1; next }
+            { rest = ${'$'}0; sub(/^.*\) /, "", rest); i = index(${'$'}0, "("); n = substr(${'$'}0, i + 1, length(${'$'}0) - length(rest) - i - 2)
+              split(rest, f, " "); c = f[12] + f[13]
+              if (!late) was[${'$'}1] = c; else if (c > was[${'$'}1]) { used[${'$'}1] = c - was[${'$'}1]; name[${'$'}1] = n } }
+            END { s = t[1] - t[0]; if (s > 0) for (p in used) printf "%.1f %s %s\n", used[p] * 100 / hz / s, p, name[p] }' | sort -rn | head -n 40)
+            echo '## busy'; echo "${'$'}busy"
+        """.trimIndent() + "\n"
 
         fun parse(output: String): Machine? {
             val parts = LinkedHashMap<String, MutableList<String>>()
@@ -134,6 +153,12 @@ data class Machine(
             // user nice system idle iowait irq softirq steal; guest time is already inside user
             val total = ticks.take(8).sum()
             val idle = (ticks.getOrNull(3) ?: 0) + (ticks.getOrNull(4) ?: 0)
+            val busy = parts["busy"].orEmpty().mapNotNull { l ->
+                val f = l.split(' ', limit = 3)
+                if (f.size < 3) null else Busy(f[1].toIntOrNull() ?: return@mapNotNull null, f[0].toDoubleOrNull() ?: 0.0, f[2])
+            }
+            val now = busy.associate { it.pid to it.percent }
+            fun processes(part: String) = parts[part].orEmpty().mapNotNull(::parseProc).map { if (parts["busy"] == null) it else it.copy(cpu = now[it.pid] ?: 0.0) }
             return Machine(
                 hostname = parts["host"]?.firstOrNull().orEmpty(),
                 load = Triple(loads[0], loads[1], loads[2]),
@@ -150,8 +175,9 @@ data class Machine(
                     val f = l.split(Regex("\\s+"))
                     if (f.size < 3) null else ServiceState(f.last(), f[0], f[1])
                 },
-                processes = (parts["top"].orEmpty() + parts["topmem"].orEmpty()).mapNotNull(::parseProc).distinctBy { it.pid },
-                claudes = parts["claude"].orEmpty().mapNotNull(::parseProc),
+                processes = (processes("top") + processes("topmem")).distinctBy { it.pid },
+                claudes = processes("claude"),
+                busy = busy,
                 pressure = parsePressure(parts, ticks),
                 database = parts["db"]?.let(::parseDatabase),
             )

@@ -3,7 +3,6 @@ package cz.netbite.sshpal.monitor
 import android.os.SystemClock
 import cz.netbite.sshpal.data.CheckEntity
 import cz.netbite.sshpal.data.WorkspaceRepository
-import cz.netbite.sshpal.term.ConnState
 import cz.netbite.sshpal.term.Connections
 import cz.netbite.sshpal.term.TmuxSession
 import kotlinx.coroutines.async
@@ -28,6 +27,8 @@ data class MonitorState(
     val results: Map<Long, CheckResult> = emptyMap(),
     val running: Set<Long> = emptySet(),
     val readAt: Long = 0,
+    /** Every reading while the monitor was open, oldest first. */
+    val history: List<Sample> = emptyList(),
 )
 
 /** Last known readings per server; they stay when the screen closes and are refreshed only while it is open. */
@@ -51,11 +52,12 @@ class Monitor(
     suspend fun watch() = coroutineScope {
         val connection = connections.get(serverId)
         while (true) {
-            connection.state.first { it is ConnState.Connected }
+            connection.state.first { it.hasLink }
             readMachine()
             // Beside the reading of the machine, which must not wait for a slow check.
             launch { runChecks(force = false) }
-            delay(if (_state.value.machine == null) 1_500 else EVERY)
+            // The processor's share needs a second reading soon.
+            delay(if (_state.value.machine?.cpuPercent == null) 1_500 else EVERY)
         }
     }
 
@@ -80,9 +82,12 @@ class Monitor(
             if (reading == null) old.copy(unsupported = result.output.contains("## unsupported"), sessions = sessions)
             else {
                 val now = SystemClock.elapsedRealtime()
+                // An average over a long pause is not what happens now.
+                val before = old.machine?.takeIf { now - old.readAt <= History.PAUSE }
+                val machine = before?.let { Machine.compare(it, reading, (now - old.readAt) / 1000.0) } ?: reading
                 old.copy(
-                    machine = old.machine?.let { Machine.compare(it, reading, (now - old.readAt) / 1000.0) } ?: reading,
-                    unsupported = false, sessions = sessions, readAt = now,
+                    machine = machine, unsupported = false, sessions = sessions, readAt = now,
+                    history = History.add(old.history, machine, System.currentTimeMillis(), now),
                 )
             }
         }

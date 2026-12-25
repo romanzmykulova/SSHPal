@@ -1,5 +1,6 @@
 package cz.netbite.sshpal.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.VerticalSplit
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.PowerSettingsNew
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Subject
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.ViewList
@@ -56,13 +58,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cz.netbite.sshpal.R
@@ -71,6 +75,7 @@ import cz.netbite.sshpal.data.SavedCommandEntity
 import cz.netbite.sshpal.data.WorkspaceEntity
 import cz.netbite.sshpal.term.Overview
 import cz.netbite.sshpal.term.ServerConnection
+import cz.netbite.sshpal.term.Tmux
 import cz.netbite.sshpal.term.TmuxSession
 import cz.netbite.sshpal.term.TmuxWindow
 import cz.netbite.sshpal.term.copyPrivately
@@ -82,7 +87,8 @@ sealed interface TerminalMenu {
     data object Main : TerminalMenu
     data object NewWindow : TerminalMenu
     data class Session(val session: TmuxSession) : TerminalMenu
-    data object Sessions : TerminalMenu
+    /** [nested]: opened because somebody typed tmux inside tmux. */
+    data class Sessions(val nested: Boolean = false) : TerminalMenu
     data object NewSession : TerminalMenu
     data object ReadText : TerminalMenu
     data class Window(val window: TmuxWindow) : TerminalMenu
@@ -102,7 +108,8 @@ private fun Sheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) { content() }
+        // A sheet is a window of its own, so scripts need the tags opened here again.
+        Column(Modifier.semantics { testTagsAsResourceId = true }.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) { content() }
     }
 }
 
@@ -113,12 +120,13 @@ private fun MenuRow(
     detail: String? = null,
     detailIsCode: Boolean = false,
     danger: Boolean = false,
+    tag: String = "",
     trailing: @Composable () -> Unit = {},
     onClick: () -> Unit,
 ) {
     val color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 13.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).testTag(tag).padding(horizontal = 20.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (icon != null) Icon(icon, null, tint = if (danger) color else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -131,8 +139,8 @@ private fun MenuRow(
 }
 
 @Composable
-private fun MenuTitle(text: String) =
-    Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+private fun MenuTitle(text: String, modifier: Modifier = Modifier) =
+    Text(text, style = MaterialTheme.typography.titleMedium, modifier = modifier.padding(horizontal = 20.dp, vertical = 8.dp))
 
 @Composable
 fun TerminalMenus(
@@ -152,6 +160,9 @@ fun TerminalMenus(
     val scope = rememberCoroutineScope()
     val close = { show(null) }
     val folder = server?.defaultCwd.orEmpty()
+    val startCommand = server?.startCommand.orEmpty()
+    // The open window's folder first: that is where the next one is most often wanted.
+    val folders = (windows.sortedByDescending { it.active }.map { it.path } + folder).filter { it.isNotBlank() }.distinct()
     when (menu) {
         TerminalMenu.Main -> Sheet(close) {
             if (session != null) {
@@ -159,7 +170,7 @@ fun TerminalMenus(
                 windows.firstOrNull { it.active }?.let { w ->
                     MenuRow(stringResource(R.string.this_window), Icons.Outlined.VerticalSplit, stringResource(R.string.this_window_about)) { show(TerminalMenu.Window(w)) }
                 }
-                MenuRow(stringResource(R.string.sessions), Icons.Outlined.ViewList, stringResource(R.string.sessions_about)) { show(TerminalMenu.Sessions) }
+                MenuRow(stringResource(R.string.sessions), Icons.Outlined.ViewList, stringResource(R.string.sessions_about)) { show(TerminalMenu.Sessions()) }
             }
             Row(Modifier.fillMaxWidth().padding(start = 60.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.text_size), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
@@ -192,6 +203,12 @@ fun TerminalMenus(
             val s = menu.session
             MenuTitle(s.name)
             MenuRow(stringResource(R.string.open_session), Icons.Outlined.Terminal) { close(); connection.switchSession(s.name) }
+            MenuRow(stringResource(R.string.rename), Icons.Outlined.Edit) { show(TerminalMenu.RenameSession(s.name)) }
+            val pinned = app.settings.pinnedSession(connection.serverId) == s.name
+            MenuRow(stringResource(if (pinned) R.string.session_unpin else R.string.session_pin), Icons.Outlined.PushPin) {
+                close()
+                app.settings.pinSession(connection.serverId, s.name.takeIf { !pinned })
+            }
             MenuRow(stringResource(R.string.hide_tab), Icons.Outlined.VisibilityOff, stringResource(R.string.hide_tab_about)) { close(); hide(s.name, true) }
             MenuRow(stringResource(R.string.stop_session), Icons.Outlined.PowerSettingsNew, stringResource(R.string.stop_session_about), danger = true) {
                 show(TerminalMenu.EndSession(s, connection.sessionsSeen.value?.all.orEmpty()))
@@ -199,22 +216,19 @@ fun TerminalMenus(
         }
 
         TerminalMenu.NewWindow -> Sheet(close) {
-            var where by remember { mutableStateOf(folder) }
-            val here = windows.firstOrNull { it.active }?.path
-            MenuTitle(stringResource(R.string.new_window))
-            Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                PlainField(where, { where = it }, stringResource(R.string.folder), placeholder = "~")
-                val folders = (windows.map { it.path } + folder).filter { it.isNotBlank() }.distinct().sortedByDescending { it == here }
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    folders.forEach { path -> TextButton({ where = path }) { Text(path, style = MonoSmall) } }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val start = server?.startCommand.orEmpty()
-                    if (start.isNotBlank()) {
-                        Button({ close(); connection.newWindow(where, start, run = true) }) { Text(stringResource(R.string.start_program, start)) }
+            val seen by connection.sessionsSeen.collectAsState()
+            LaunchedEffect(Unit) { connection.refreshOverview() }
+            MenuTitle(if (session == null) stringResource(R.string.new_window) else stringResource(R.string.new_window_in, session))
+            StartForm(folder, folders, startCommand, Modifier.padding(horizontal = 20.dp)) { where, text -> close(); connection.newWindow(where, text, run = true) }
+            if (session != null) {
+                val others = seen?.sessions.orEmpty().filter { it.first.name != session }
+                if (others.isNotEmpty()) MenuTitle(stringResource(R.string.join_session), Modifier.padding(top = 14.dp))
+                others.forEach { (s, inside) ->
+                    MenuRow(s.name, Icons.Outlined.Terminal, inside.joinToString(" · ") { it.label }, tag = "join:${s.name}") {
+                        close(); hide(s.name, false); connection.switchSession(s.name)
                     }
-                    OutlinedButton({ close(); connection.newWindow(where) }) { Text(stringResource(R.string.empty_shell)) }
                 }
+                MenuRow(stringResource(R.string.new_session), Icons.Default.Add, stringResource(R.string.new_session_about)) { show(TerminalMenu.NewSession) }
             }
         }
 
@@ -254,13 +268,24 @@ fun TerminalMenus(
             stringResource(R.string.close_window), close,
         ) { connection.closeWindow(menu.window) }
 
-        TerminalMenu.Sessions -> Sheet(close) {
+        is TerminalMenu.Sessions -> Sheet(close) {
             val seen by connection.sessionsSeen.collectAsState()
             val finished by connection.finished.collectAsState()
             val settings by app.settings.state.collectAsState()
             var pinned by remember { mutableStateOf(app.settings.pinnedSession(connection.serverId)) }
             LaunchedEffect(Unit) { connection.refreshOverview() }
-            MenuTitle(stringResource(R.string.sessions))
+            Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                MenuTitle(stringResource(R.string.sessions), Modifier.weight(1f))
+                TextButton({ show(TerminalMenu.NewSession) }, Modifier.testTag("new-session")) {
+                    Icon(Icons.Default.Add, null, Modifier.padding(end = 6.dp).size(18.dp))
+                    Text(stringResource(R.string.new_session))
+                }
+            }
+            if (menu.nested) Text(
+                stringResource(R.string.nested_text, session.orEmpty()), style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 10.dp).fillMaxWidth().clip(Rounded).background(MaterialTheme.colorScheme.primaryContainer).padding(12.dp).testTag("nested"),
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
             SessionList(
                 seen, session, pinned, hidden.takeIf { settings.sessionTabs }, finished,
                 onOpen = { s, w -> close(); hide(s.name, false); connection.switchSession(s.name, w) },
@@ -280,13 +305,25 @@ fun TerminalMenus(
                 Text(stringResource(R.string.session_tabs), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 Switch(settings.sessionTabs, null)
             }
-            MenuRow(stringResource(R.string.new_session), Icons.Default.Add) { show(TerminalMenu.NewSession) }
         }
-        TerminalMenu.NewSession -> NameDialog(stringResource(R.string.new_session), "", stringResource(R.string.create), close) {
-            connection.switchSession(sessionName(it))
+        TerminalMenu.NewSession -> Sheet(close) {
+            var name by remember { mutableStateOf("") }
+            val taken = connection.sessionsSeen.collectAsState().value?.sessions.orEmpty().map { it.first.name }
+            val exists = Tmux.sessionName(name) in taken
+            MenuTitle(stringResource(R.string.new_session))
+            Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PlainField(
+                    name, { name = it }, stringResource(R.string.name), error = exists,
+                    help = stringResource(if (exists) R.string.session_exists else R.string.session_name_help),
+                )
+                StartForm(folder, folders, startCommand, enabled = !exists) { where, text ->
+                    close()
+                    connection.newSession(Tmux.sessionName(name).ifEmpty { Tmux.freeName(where, taken) }, where, text, run = true)
+                }
+            }
         }
         is TerminalMenu.RenameSession -> NameDialog(stringResource(R.string.rename), menu.name, stringResource(R.string.save), close) {
-            if (it != menu.name) connection.renameSession(menu.name, sessionName(it))
+            if (it != menu.name) connection.renameSession(menu.name, Tmux.sessionName(it))
         }
         is TerminalMenu.EndSession -> ConfirmDialog(
             stringResource(R.string.end_session_title, menu.session.name),
@@ -389,8 +426,30 @@ fun SessionList(
     }
 }
 
-/** tmux turns these into underscores, and the app has to know the resulting name. */
-private fun sessionName(text: String) = text.trim().replace(Regex("[.:]"), "_")
+/** Where to start and what: the server's own program, or an empty shell (no text). */
+@Composable
+fun StartForm(folder: String, folders: List<String>, startCommand: String, modifier: Modifier = Modifier, enabled: Boolean = true, onStart: (String, String?) -> Unit) {
+    var where by remember { mutableStateOf(folder) }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PlainField(where, { where = it }, stringResource(R.string.folder_or_home), placeholder = "~")
+        if (folders.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            folders.forEach { path ->
+                Text(
+                    path, style = MonoSmall, color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clip(Rounded).background(MaterialTheme.colorScheme.surfaceContainerHighest).clickable { where = path }.padding(horizontal = 12.dp, vertical = 10.dp),
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (startCommand.isNotBlank()) {
+                Button({ onStart(where, startCommand) }, Modifier.weight(1f, fill = false), enabled) {
+                    Text(stringResource(R.string.start_program, startCommand), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            OutlinedButton({ onStart(where, null) }, Modifier.testTag("empty-shell"), enabled) { Text(stringResource(R.string.empty_shell), maxLines = 1) }
+        }
+    }
+}
 
 /** The window's history as ordinary text: whole sentences, any length, the system's own selection. */
 @OptIn(ExperimentalMaterial3Api::class)

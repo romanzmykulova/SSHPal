@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -45,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,7 +71,10 @@ import cz.netbite.sshpal.monitor.Machine
 import cz.netbite.sshpal.monitor.MonitorState
 import cz.netbite.sshpal.monitor.Problem
 import cz.netbite.sshpal.monitor.Row as CheckRow
+import cz.netbite.sshpal.monitor.Sample
+import cz.netbite.sshpal.monitor.Used
 import cz.netbite.sshpal.monitor.detailText
+import cz.netbite.sshpal.monitor.shortCommand
 import cz.netbite.sshpal.monitor.problemsOf
 import cz.netbite.sshpal.monitor.size
 import cz.netbite.sshpal.term.ConnState
@@ -147,7 +152,7 @@ fun MonitorScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
         subtitle = readings.machine?.let { stringResource(R.string.up_for, duration(LocalContext.current, it.uptimeSeconds)) },
         actions = {
             if (refreshing) CircularProgressIndicator(Modifier.padding(12.dp).size(22.dp), strokeWidth = 2.dp)
-            else IconButton(::refresh, enabled = state == ConnState.Connected) { Icon(Icons.Outlined.Refresh, stringResource(R.string.refresh)) }
+            else IconButton(::refresh, enabled = state.hasLink) { Icon(Icons.Outlined.Refresh, stringResource(R.string.refresh)) }
             IconButton({ nav.show(Route.Terminal(serverId)) }) {
                 Icon(Icons.Outlined.Terminal, stringResource(R.string.terminal), tint = MaterialTheme.colorScheme.primary)
             }
@@ -162,7 +167,7 @@ fun MonitorScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
                     Button({ nav.show(Route.Terminal(serverId)) }) { Text(stringResource(R.string.open_terminal)) }
                 }
             } else {
-                MonitorView(readings, checks, server?.serviceList.orEmpty(), actions, connected = state == ConnState.Connected)
+                MonitorView(readings, checks, server?.serviceList.orEmpty(), actions, connected = state.hasLink)
             }
         }
     }
@@ -229,7 +234,7 @@ fun MonitorView(
 
         if (machine != null) {
             item { SectionTitle(stringResource(R.string.machine)) }
-            item { MachinePanel(machine) }
+            item { MachinePanel(machine, state.history) }
             item { SectionTitle(stringResource(R.string.performance)) }
             item { PerformancePanel(machine, actions) }
         } else if (state.unsupported) {
@@ -291,7 +296,7 @@ private fun FestiveLights(state: MonitorState) {
 @Composable
 private fun Heading(text: String, action: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        SectionTitle(text, Modifier.weight(1f))
+        Text(text, Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         action()
     }
 }
@@ -369,16 +374,39 @@ private fun ServiceRow(unit: String, sub: String, ok: Boolean, actions: MonitorA
 }
 
 @Composable
-private fun MachinePanel(m: Machine) = Panel {
-    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
-        Gauge(stringResource(R.string.processor), m.cpuPercent, m.cpuPercent?.let { "$it %" } ?: "…", stringResource(R.string.load_short, "%.1f".format(m.load.first), m.cores), m.loadLevel)
-        Gauge(stringResource(R.string.memory), m.memPercent, "${m.memPercent} %", stringResource(R.string.free_of, size(m.memAvailableKb), size(m.memTotalKb)), m.memLevel)
-        if (m.swapTotalKb > 0) {
+private fun MachinePanel(m: Machine, history: List<Sample>) = Panel {
+    fun kb(all: List<Used>) = all.map { it.name to size(it.amount.toLong()) }
+    Column(Modifier.padding(vertical = 6.dp)) {
+        Measure("cpu", {
+            Gauge(stringResource(R.string.processor), m.cpuPercent, m.cpuPercent?.let { "$it %" } ?: "…", stringResource(R.string.load_short, "%.1f".format(m.load.first), m.cores), m.loadLevel)
+        }) { HistoryChart(history, { it.cpu }, stringResource(R.string.busiest_then), { s -> s.busiest.map { it.name to "%.1f %%".format(it.amount) } }) }
+        Measure("memory", {
+            Gauge(stringResource(R.string.memory), m.memPercent, "${m.memPercent} %", stringResource(R.string.free_of, size(m.memAvailableKb), size(m.memTotalKb)), m.memLevel)
+        }) { HistoryChart(history, { it.memory }, stringResource(R.string.largest_then), { kb(it.largest) }) }
+        if (m.swapTotalKb > 0) Measure("swap", {
             Gauge(stringResource(R.string.swap), m.swapPercent, "${m.swapPercent} %", stringResource(R.string.free_of, size(m.swapFreeKb), size(m.swapTotalKb)), Level.Fine)
+        }) { HistoryChart(history, { it.swap }, stringResource(R.string.in_swap), { kb(it.swapped) }) }
+        m.disks.forEach { d ->
+            Measure("disk ${d.mount}", {
+                Gauge(stringResource(R.string.disk_name, d.mount), d.percent, "${d.percent} %", stringResource(R.string.free_of, size(d.totalKb - d.usedKb), size(d.totalKb)), Machine.diskLevel(d))
+            }) { HistoryChart(history, { it.disks[d.mount] }, null, { emptyList() }) }
         }
-        m.disks.forEach {
-            Gauge(stringResource(R.string.disk_name, it.mount), it.percent, "${it.percent} %", stringResource(R.string.free_of, size(it.totalKb - it.usedKb), size(it.totalKb)), Machine.diskLevel(it))
+    }
+}
+
+/** A gauge that opens the chart of its past. */
+@Composable
+private fun Measure(name: String, gauge: @Composable () -> Unit, chart: @Composable () -> Unit) {
+    var open by rememberSaveable(name) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(R.string.show_history)) { open = !open }.testTag("measure:$name").padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(Modifier.weight(1f)) { gauge() }
+            Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        AnimatedVisibility(open) { Box(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) { chart() } }
     }
 }
 
@@ -433,8 +461,11 @@ private fun Gauge(name: String, percent: Int?, value: String, detail: String, le
     val color = if (level >= Level.Warn) levelColor(level) else MaterialTheme.colorScheme.primary
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 190.dp))
+            Text(
+                detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f),
+            )
             Text(value, style = MonoBody, color = if (level >= Level.Warn) color else MaterialTheme.colorScheme.onSurface)
         }
         Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
@@ -536,12 +567,6 @@ private fun ProcessPanel(m: Machine) = Panel {
         ProcessLine(stringResource(R.string.process), stringResource(R.string.processor_short), stringResource(R.string.memory), null)
         m.processes.sortedByDescending { it.cpu }.take(8).forEach { ProcessLine(shortCommand(it.command), "%.0f %%".format(it.cpu), size(it.memKb), null) }
     }
-}
-
-private fun shortCommand(command: String): String {
-    val program = command.substringBefore(' ').trimEnd(':').substringAfterLast('/')
-    val rest = command.substringAfter(' ', "")
-    return if (rest.isEmpty()) program else "$program $rest"
 }
 
 @Composable

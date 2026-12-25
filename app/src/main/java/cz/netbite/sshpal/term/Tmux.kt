@@ -59,8 +59,27 @@ data class TmuxWindow(
     }
 }
 
+/** One pane of the open window, in cells. */
+data class TmuxPane(val left: Int, val top: Int, val width: Int, val height: Int)
+
+/** A line between panes: column (upright) or row [at], running [from]..[to]; all counted from 0. */
+data class PaneBorder(val upright: Boolean, val at: Int, val from: Int, val to: Int)
+
+/** Pieces of one line are joined, so that it shows and moves as one. */
+fun bordersOf(panes: List<TmuxPane>): List<PaneBorder> {
+    val pieces = panes.filter { it.left > 0 }.map { PaneBorder(true, it.left - 1, it.top, it.top + it.height - 1) } +
+        // A pane title line lies over the topmost panes too; that one cannot move.
+        panes.filter { it.top > 1 }.map { PaneBorder(false, it.top - 1, it.left, it.left + it.width - 1) }
+    return pieces.groupBy { it.upright to it.at }.flatMap { (_, line) ->
+        line.sortedBy { it.from }.fold(listOf<PaneBorder>()) { done, piece ->
+            val last = done.lastOrNull()
+            if (last != null && piece.from <= last.to + 2) done.dropLast(1) + last.copy(to = maxOf(last.to, piece.to)) else done + piece
+        }
+    }
+}
+
 /** What the server said before the terminal opens. */
-data class TmuxState(val version: Double?, val sessions: List<TmuxSession>, val now: Long) {
+data class TmuxState(val version: Double?, val sessions: List<TmuxSession>, val now: Long, val upSeconds: Long? = null) {
     val installed: Boolean get() = version != null
 }
 
@@ -93,6 +112,7 @@ class Tmux(private val phoneTag: String) {
         tmux -V
         date +%s
         tmux -u list-sessions -F '${SESSION_FORMAT}' 2>/dev/null
+        echo "up ${'$'}(cut -d. -f1 /proc/uptime 2>/dev/null)"
         exit 0
     """.trimIndent()
 
@@ -103,7 +123,8 @@ class Tmux(private val phoneTag: String) {
         // "tmux 3.6", "tmux 3.3a", "tmux next-3.7", "tmux master"
         val version = Regex("""(\d+\.\d+)""").find(lines[first])?.value?.toDoubleOrNull() ?: 99.0
         val now = lines.getOrNull(first + 1)?.trim()?.toLongOrNull() ?: 0
-        return TmuxState(version, lines.drop(first + 2).mapNotNull(::parseSession), now)
+        val up = lines.lastOrNull { it.startsWith("up ") }?.drop(3)?.trim()?.toLongOrNull()
+        return TmuxState(version, lines.drop(first + 2).mapNotNull(::parseSession), now, up)
     }
 
     fun parseSession(line: String): TmuxSession? {
@@ -129,6 +150,7 @@ class Tmux(private val phoneTag: String) {
      * @param last session used from this phone and when (server clock): work done from the phone
      *   does not count as activity of the joined session, so the phone has to remember it
      * @param windowId window to return to after a drop
+     * @param text typed into a session that has to be made; only [run] presses Enter
      */
     fun plan(
         state: TmuxState,
@@ -136,6 +158,8 @@ class Tmux(private val phoneTag: String) {
         last: Pair<String, Long>?,
         windowId: String?,
         folder: String,
+        text: String? = null,
+        run: Boolean = false,
     ): AttachPlan {
         if (!state.installed) {
             val cd = if (folder.isBlank()) "cd" else "cd ${folderArg(folder)} 2>/dev/null || cd"
@@ -164,6 +188,7 @@ class Tmux(private val phoneTag: String) {
             prepare.append("tmux -u new-session -d -s ${shellQuote(baseName)}")
             if (folder.isNotBlank()) prepare.append(" -c ${folderArg(folder)}")
             prepare.append(" || exit 1\n")
+            if (text != null) prepare.append(typed(shellQuote("=$baseName:"), text, run))
         }
 
         val phone = phoneName(baseName)
@@ -190,7 +215,13 @@ class Tmux(private val phoneTag: String) {
     }
 
     fun windowsScript(base: String): String =
-        "$ENV; tmux -u list-windows -t ${shellQuote("=${phoneName(base)}:")} -F '$WINDOW_FORMAT'"
+        "$ENV; tmux -u list-windows -t ${shellQuote("=${phoneName(base)}:")} -F '$WINDOW_FORMAT'; " +
+            "tmux list-panes -t ${shellQuote("=${phoneName(base)}:")} -F '%#{pane_left}\t#{pane_top}\t#{pane_width}\t#{pane_height}'"
+
+    /** Panes of the open window, from the same answer as the windows. */
+    fun parsePanes(output: String): List<TmuxPane> = output.lines().filter { it.startsWith("%") }.mapNotNull { line ->
+        line.drop(1).split('\t').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 4 }?.let { TmuxPane(it[0], it[1], it[2], it[3]) }
+    }
 
     fun parseWindows(output: String): List<TmuxWindow> = output.lines().mapNotNull { line ->
         val f = line.split('\t')
@@ -220,12 +251,14 @@ class Tmux(private val phoneTag: String) {
         if (name != null) append(" -n ${shellQuote(name)}")
         if (folder.isNotBlank()) append(" -c ${folderArg(folder)}")
         append(") || exit 1\n")
-        if (text != null) {
-            // Let the shell print its prompt first, or the text appears twice.
-            append("sleep 0.6\n")
-            append("tmux send-keys -l -t \"\$w\" -- ${shellQuote(singleLine(text))}\n")
-            if (run) append("tmux send-keys -t \"\$w\" Enter\n")
-        }
+        if (text != null) append(typed("\"\$w\"", text, run))
+    }
+
+    private fun typed(target: String, text: String, run: Boolean) = buildString {
+        // Let the shell print its prompt first, or the text appears twice.
+        append("sleep 0.6\n")
+        append("tmux send-keys -l -t $target -- ${shellQuote(singleLine(text))}\n")
+        if (run) append("tmux send-keys -t $target Enter\n")
     }
 
     /** Leaves the scrolled-back view, if it is in one. */
@@ -270,6 +303,18 @@ class Tmux(private val phoneTag: String) {
 
     companion object {
         private const val WINDOWS_FOLLOW = "## windows"
+
+        /** What tmux answers to somebody who types tmux inside tmux. */
+        const val NESTED = "sessions should be nested with care"
+
+        /** Turned into underscores by tmux itself; the app has to know the resulting name. */
+        fun sessionName(text: String) = text.trim().replace(Regex("[.:]"), "_")
+
+        /** A name for a session nobody named: its folder, or "main", with a number when taken. */
+        fun freeName(folder: String, taken: Collection<String>): String {
+            val base = sessionName(folder.trim().trimEnd('/').substringAfterLast('/')).takeUnless { it.isEmpty() || it == "~" } ?: "main"
+            return generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base-$it" }.first { it !in taken }
+        }
 
         /** A command shell without a profile misses the usual places on some systems, and a language: without one, shells mangle diacritics. */
         const val ENV = "PATH=\"\$PATH:/usr/local/bin:/opt/homebrew/bin:\$HOME/.local/bin\"; export PATH; unset TMUX; " +

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -179,6 +180,112 @@ class ShotTest {
         settle(2500)
         shot("05-sessions")
         rule.activity.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+    }
+
+    @Test fun startsAndJoins() {
+        val id = seed()
+        app.settings.rememberSession(id, "work", 1_000)
+        app.settings.update { it.copy(fontSize = 12f) }
+        show(Navigator().apply { show(Route.Terminal(id)) })
+        val c = app.connections.get(id)
+        until("trust") { c.state.value is ConnState.AskTrust }
+        c.answerTrust(true)
+        until("nothing runs") { c.state.value is ConnState.NoSession }
+        settle()
+        shot("50-no-session")
+        claude()
+        tmux("new-session", "-d", "-s", "desktop", "bash $lab/home/fake.sh '⠂ Prepare the client presentation'")
+        c.checkNow()
+        until("joined") { c.state.value == ConnState.Connected && c.windows.value.isNotEmpty() }
+        c.switchSession("work")
+        until("work") { c.session.value == "work" && c.windows.value.size == 3 }
+        c.selectWindow(c.windows.value.last())
+        settle()
+        for (ch in "tmux attach") c.emulator.dispatchCharacter(0, ch.code)
+        c.emulator.dispatchKey(0, org.connectbot.terminal.VTermKey.ENTER)
+        until("explained") { runCatching { rule.onNodeWithTag("nested").assertExists() }.isSuccess }
+        settle()
+        shot("51-typed-tmux")
+        rule.onNodeWithTag("new-session").performClick()
+        settle()
+        shot("52-new-session")
+        rule.activity.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+    }
+
+    @Test fun plusOffersOtherSessions() {
+        val (id) = openTerminal()
+        tmux("new-session", "-d", "-s", "desktop", "bash $lab/home/fake.sh '⠂ Prepare the client presentation'")
+        val c = app.connections.get(id)
+        c.answerTrust(true)
+        until("connected") { c.state.value == ConnState.Connected && c.windows.value.isNotEmpty() }
+        settle()
+        rule.onNodeWithTag("new-window").performClick()
+        settle(1500)
+        shot("53-plus")
+    }
+
+    @Test @Config(qualifiers = "cs-rCZ-w384dp-h832dp-night-xhdpi") fun splitAndSelectCzech() {
+        val (id) = openTerminal()
+        val c = app.connections.get(id)
+        c.answerTrust(true)
+        until("connected") { c.state.value == ConnState.Connected && c.windows.value.size == 3 }
+        settle()
+        rule.onNodeWithTag("terminal").performTouchInput { longClick(androidx.compose.ui.geometry.Offset(150f, 350f), 900) }
+        settle()
+        shot("54-selected")
+        rule.onNodeWithTag("copy-selection").performClick()
+        settle(300)
+        val clip = app.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!
+        assert(clip.getItemAt(0).text.isNotBlank() && clip.description.extras.getBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE)) { "copied: $clip" }
+        c.split(c.windows.value.first { it.active }, beside = true)
+        until("two") { c.panes.value.size == 2 }
+        c.split(c.windows.value.first { it.active }, beside = false)
+        until("three") { c.panes.value.size == 3 }
+        settle()
+        shot("55-split")
+        val before = c.panes.value
+        val border = cz.netbite.sshpal.term.bordersOf(before).first { it.upright }
+        rule.onNodeWithTag("terminal").performTouchInput {
+            val cell = width / c.emulator.dimensions.columns.toFloat()
+            val x = (border.at + 0.5f) * cell + 14f
+            down(androidx.compose.ui.geometry.Offset(x, 300f))
+            for (i in 1..12) moveBy(androidx.compose.ui.geometry.Offset(cell, 0f))
+        }
+        settle(400)
+        shot("56-pulling")
+        rule.onNodeWithTag("terminal").performTouchInput { up() }
+        until("wider") { c.panes.value.first().width >= before.first().width + 8 }
+    }
+
+    @Test fun chartsDark() = charts("dark")
+    @Test @Config(qualifiers = "w384dp-h832dp-notnight-xhdpi") fun chartsLight() = charts("light")
+    @Test @Config(qualifiers = "w360dp-h740dp-night-xhdpi", fontScale = 1.5f) fun chartsBigText() = charts("bigtext")
+    @Test fun chartsChristmas() { season = Season.Christmas; rule.mainClock.autoAdvance = false; charts("christmas") }
+
+    private fun charts(theme: String) {
+        val m = machine(61, emptyList(), "active")
+        val start = 1_766_650_000_000L
+        val random = kotlin.random.Random(4)
+        val history = (0 until 260).map { i ->
+            val pause = if (i > 150) 3 * 3_600_000L else 0
+            val busy = i in 90..118
+            val cpu = (if (busy) 78 else 18) + random.nextInt(14)
+            cz.netbite.sshpal.monitor.Sample(
+                start + i * 6_000L + pause, i * 6_000L + pause, if (i == 151) null else cpu, 2.4, 52 + i / 20 + random.nextInt(3), 25, mapOf("/" to 61),
+                if (busy) listOf(cz.netbite.sshpal.monitor.Used("mariadbd", cpu - 14.0), cz.netbite.sshpal.monitor.Used("php-fpm", 9.2), cz.netbite.sshpal.monitor.Used("claude", 1.8))
+                else listOf(cz.netbite.sshpal.monitor.Used("claude", 9.4), cz.netbite.sshpal.monitor.Used("php-fpm", 4.1)),
+                listOf(cz.netbite.sshpal.monitor.Used("mariadbd", 4_100_000.0), cz.netbite.sshpal.monitor.Used("claude", 610_000.0), cz.netbite.sshpal.monitor.Used("php-fpm: pool www", 180_000.0)), emptyList(),
+            )
+        }
+        monitor("23-closed-$theme", MonitorState(m, history = history), listOf(), listOf("nginx", "mariadb", "php-fpm"))
+        if (season != Season.None) return
+        rule.onNodeWithTag("measure:cpu").performClick()
+        settle(600)
+        rule.onNodeWithTag("measure:memory").performClick()
+        settle(600)
+        rule.onAllNodesWithTag("chart")[0].performTouchInput { down(center); moveBy(androidx.compose.ui.geometry.Offset(-60f, 0f)); moveBy(androidx.compose.ui.geometry.Offset(-40f, 0f)); up() }
+        settle(400)
+        shot("24-chart-$theme")
     }
 
     @Test fun scrolledAndLost() {

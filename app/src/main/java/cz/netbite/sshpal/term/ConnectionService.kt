@@ -50,7 +50,7 @@ class ConnectionService : Service() {
                 val text = when {
                     live.isEmpty() -> null
                     live.values.any { it is ConnState.Reconnecting } -> getString(R.string.notification_reconnecting, names)
-                    live.values.all { it is ConnState.Connected } -> getString(R.string.notification_connected, names)
+                    live.values.all { it.hasLink } -> getString(R.string.notification_connected, names)
                     else -> getString(R.string.notification_connecting)
                 }
                 text to (settings.stayAwake && live.isNotEmpty())

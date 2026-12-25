@@ -17,6 +17,7 @@ import cz.netbite.sshpal.term.Tmux
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import net.i2p.crypto.eddsa.EdDSASecurityProvider
 import org.bouncycastle.jce.provider.BouncyCastleProvider
@@ -111,12 +112,16 @@ class LabTest {
 
     private fun screen() = open.lastOrNull()?.emulator?.text().orEmpty()
 
-    private fun connect(tag: String = "test", trust: Boolean = true): ServerConnection {
+    private fun connect(tag: String = "test", trust: Boolean = true, start: Boolean = true): ServerConnection {
         val c = ServerConnection(1, Tmux(tag), host, scope).also { open += it }
         c.connect()
         until("trust or connected") { c.state.value.let { it is ConnState.AskTrust || !(it is ConnState.Connecting || it is ConnState.Idle) } }
         if (c.state.value is ConnState.AskTrust) c.answerTrust(trust)
-        until("decided") { c.state.value.let { it is ConnState.Connected || it is ConnState.Failed } }
+        until("decided") { c.state.value.let { it.hasLink || it is ConnState.Failed } }
+        if (start && c.state.value is ConnState.NoSession) {
+            c.newSession("main", "")
+            until("started") { c.state.value == ConnState.Connected }
+        }
         return c
     }
 
@@ -141,7 +146,68 @@ class LabTest {
         assertEquals("2", tmux("display-message", "-p", "-t", "=work:", "#{session_windows}"))
     }
 
-    @Test fun createsASessionOnlyWhenThereIsNone() {
+    @Test fun asksBeforeItStartsTmuxAndJoinsWhatAComputerStarts() {
+        host.last = "work" to 1_000L
+        val c = connect(start = false)
+        assertEquals("the server started after 1970", ConnState.NoSession("work", restarted = true), c.state.value)
+        assertEquals("nothing is made unasked", listOf<String>(), sessions().filter { "phone" in it || it == "main" })
+        assertEquals("commands work without a session", 0, runBlocking { c.exec("true") }!!.exit)
+        c.newSession("shop", "/tmp", "echo in-\$PWD-\$((40+2))", run = true)
+        until("started there") { c.state.value == ConnState.Connected && screen().contains("in-/tmp-42") }
+        assertEquals(listOf("shop", "shop-phone-test"), sessions())
+        type(c, "exit")
+        c.emulator.dispatchKey(0, VTermKey.ENTER)
+        until("asks again when the last program ends") { c.state.value is ConnState.NoSession }
+        tmux("new-session", "-d", "-s", "desk")
+        c.checkNow()
+        until("joined") { c.state.value == ConnState.Connected && c.session.value == "desk" }
+    }
+
+    @Test fun noticesTmuxTypedInsideTmux() {
+        tmux("new-session", "-d", "-s", "work")
+        val c = connect()
+        var refused = 0
+        val watch = scope.launch { c.nested.collect { refused++ } }
+        until("prompt") { screen().contains("demo@server") }
+        type(c, "echo sessions should be")
+        c.emulator.dispatchKey(0, VTermKey.ENTER)
+        Thread.sleep(700)
+        assertEquals(0, refused)
+        type(c, "tmux attach")
+        c.emulator.dispatchKey(0, VTermKey.ENTER)
+        until("noticed") { refused == 1 }
+        Thread.sleep(3_200)
+        c.emulator.resize(20, 60)
+        Thread.sleep(700)
+        assertEquals("a redraw of the same words is no new attempt", 1, refused)
+        watch.cancel()
+    }
+
+    @Test fun pullsTheLineBetweenPanes() {
+        tmux("new-session", "-d", "-s", "work")
+        val c = connect()
+        until("listed") { c.windows.value.size == 1 }
+        c.split(c.windows.value.single(), beside = true)
+        until("two panes") { c.panes.value.size == 2 }
+        val line = cz.netbite.sshpal.term.bordersOf(c.panes.value).single()
+        assertTrue(line.upright)
+        fun pull(from: Int, to: Int, row: Int) {
+            c.dragBorder(ServerConnection.Drag.Press, from, row)
+            c.dragBorder(ServerConnection.Drag.Move, (from + to) / 2, row)
+            c.dragBorder(ServerConnection.Drag.Move, to, row)
+            c.dragBorder(ServerConnection.Drag.Release, to, row)
+        }
+        pull(line.at + 1, 11, 5)
+        until("moved") { cz.netbite.sshpal.term.bordersOf(c.panes.value).single().at == 10 }
+        assertEquals("10", tmux("list-panes", "-t", "=work:", "-F", "#{pane_width}").lines().first())
+        c.split(c.windows.value.single(), beside = false)
+        until("three panes") { c.panes.value.size == 3 }
+        assertEquals("one upright line and one flat", setOf(true, false), cz.netbite.sshpal.term.bordersOf(c.panes.value).map { it.upright }.toSet())
+        c.toggleZoom(c.windows.value.single())
+        until("no lines while one pane fills the window") { c.panes.value.isEmpty() }
+    }
+
+    @Test fun makesNoSessionAfterALastOneWasStopped() {
         val c = connect()
         assertEquals("main", c.session.value)
         until("both") { sessions() == listOf("main", "main-phone-test") }
@@ -317,7 +383,7 @@ class LabTest {
         until("listed") { c.sessionsSeen.value!!.sessions.size == 1 }
         // The last one leaves nowhere to go.
         c.endSession(c.sessionsSeen.value!!.sessions.single().first, c.sessionsSeen.value!!.all)
-        until("closed") { c.state.value == ConnState.Ended }
+        until("nothing left to join") { c.state.value == ConnState.NoSession("keep", restarted = false) }
         assertTrue(sessions().none { it == "keep" })
     }
 
@@ -437,9 +503,15 @@ class LabTest {
 
     @Test fun readsThisMachineAndChecks() = runBlocking {
         val c = connect()
+        val spinner = ProcessBuilder("bash", "-c", "exec -a 'x' timeout 20 yes").redirectOutput(File("/dev/null")).start()
+        Thread.sleep(300)
         val first = Machine.parse(c.exec(Machine.script(listOf("ssh", "no-such-unit")))!!.output)!!
         Thread.sleep(700)
         val second = Machine.parse(c.exec(Machine.script(emptyList()))!!.output)!!
+        spinner.destroy()
+        println("OUT busy ${first.busy.take(4)}")
+        assertTrue("what runs now is on top, with its share of now", first.busy.take(3).any { it.name == "yes" && it.percent > 40 })
+        assertTrue(first.processes.any { "yes" in it.command && it.cpu > 40 })
         val cpu = Machine.cpuPercent(first.cpuTicks, second.cpuTicks)
         println("machine: cores=${first.cores} load=${first.load} mem=${first.memPercent}% disks=${first.disks.size} failed=${first.failedUnits?.size} cpu=$cpu top=${first.processes.size} claude=${first.claudes.size}")
         assertTrue(first.memTotalKb > 100_000 && first.disks.isNotEmpty() && first.processes.isNotEmpty())

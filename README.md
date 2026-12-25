@@ -7,8 +7,11 @@ An Android app for looking after a Linux server from a phone. Two things, nothin
   lack: Esc, Tab, Shift+Tab, sticky Ctrl and Alt, arrows. A message field takes autocorrection, dictation and
   diacritics; text is selected and copied by touch.
   Every running tmux session has a tab: open it, hide it on the phone, or stop it on the server. One of them can be
-  pinned, so the phone keeps its own while the computer uses another.
+  pinned, so the phone keeps its own while the computer uses another. When none runs, the app says so and offers to
+  start one. Lines between split panes are pulled with a finger.
 - **Monitor.** What is wrong comes first: load, memory, disks, failed units, services you chose, and checks of your own.
+  A tap on processor, memory, swap or a disk opens the chart of its past; a finger on the chart shows what was
+  busiest at that moment. The past is what was read while the monitor was open, kept until the app is closed.
   Actions open the terminal with the command typed in. You press Enter. For slow performance it shows what work waits
   for (processor, disk, memory), what lies in swap, and MariaDB or MySQL. A saved command that contains
   `systemctl restart <service>` is used instead of the plain one.

@@ -58,6 +58,30 @@ class ReadingTest {
         assertEquals(null, Checks.import(Checks.export(checks).replace("\"List\"", "\"Nonsense\""), 9))
     }
 
+    @Test fun keepsTheStretchesOfWatchingApart() {
+        fun sample(at: Long) = cz.netbite.sshpal.monitor.Sample(at, at, 1, 0.0, 1, 0, emptyMap(), emptyList(), emptyList(), emptyList())
+        val places = cz.netbite.sshpal.monitor.History.places(listOf(0L, 5_000, 10_000, 10_000 + 8 * 3_600_000L, 15_000 + 8 * 3_600_000L).map(::sample))
+        assertEquals(0f, places.first())
+        assertEquals(1f, places.last())
+        assertTrue("a night away takes a narrow strip: $places", places[3] - places[2] < 0.06f)
+        assertEquals("the rest is to scale", places[1] - places[0], places[4] - places[3], 0.001f)
+    }
+
+    @Test fun readsPanesIntoLines() {
+        val panes = tmux.parsePanes("@1\t0\tx\n%0\t0\t20\t30\n%21\t0\t39\t15\n%21\t16\t39\t14")
+        assertEquals(listOf(cz.netbite.sshpal.term.PaneBorder(true, 20, 0, 29), cz.netbite.sshpal.term.PaneBorder(false, 15, 21, 59)), cz.netbite.sshpal.term.bordersOf(panes))
+        val cell = androidx.compose.ui.geometry.Size(10f, 20f)
+        fun near(x: Float, y: Float) = cz.netbite.sshpal.ui.borderNear(cz.netbite.sshpal.term.bordersOf(panes), androidx.compose.ui.geometry.Offset(x, y), cell, 40f, 25f)
+        assertEquals(true, near(230f, 100f)?.upright)
+        assertEquals(false, near(500f, 300f)?.upright)
+        assertEquals("far from every line", null, near(100f, 100f))
+        assertEquals("left of where the flat line begins", null, near(100f, 310f))
+    }
+
+    @Test fun namesSessionsNobodyNamed() {
+        assertEquals(listOf("main", "shop", "my_site-2", "main-2"), listOf(Tmux.freeName("~", listOf()), Tmux.freeName("/srv/shop/", listOf()), Tmux.freeName("/srv/my.site", listOf("my_site")), Tmux.freeName("", listOf("main"))))
+    }
+
     private val tmux = Tmux("t")
     private fun probe(version: String, vararg sessions: String) = tmux.parseProbe("tmux $version\n1000\n" + sessions.joinToString("\n"))
 

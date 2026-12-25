@@ -88,11 +88,13 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
@@ -116,10 +118,12 @@ import cz.netbite.sshpal.monitor.problemsOf
 import cz.netbite.sshpal.term.ConnState
 import cz.netbite.sshpal.term.Failure
 import cz.netbite.sshpal.term.Overview
+import cz.netbite.sshpal.term.PaneBorder
 import cz.netbite.sshpal.term.ServerConnection
+import cz.netbite.sshpal.term.Tmux
 import cz.netbite.sshpal.term.TmuxSession
 import cz.netbite.sshpal.term.TmuxWindow
-import cz.netbite.sshpal.term.copyPrivately
+import cz.netbite.sshpal.term.bordersOf
 import cz.netbite.sshpal.ui.festive.LocalSeason
 import cz.netbite.sshpal.ui.festive.Season
 import cz.netbite.sshpal.ui.festive.barLights
@@ -152,6 +156,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
     val session by connection.session.collectAsStateWithLifecycle()
     val hasTmux by connection.hasTmux.collectAsStateWithLifecycle()
     val scrolled by connection.scrolled.collectAsStateWithLifecycle()
+    val panes by connection.panes.collectAsStateWithLifecycle()
     val monitor = remember(serverId) { app.monitors.get(serverId) }
     val monitorState by monitor.state.collectAsStateWithLifecycle()
     val settings by app.settings.state.collectAsStateWithLifecycle()
@@ -165,7 +170,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
     LaunchedEffect(serverId) {
         if (connection.state.value.let { it == ConnState.Idle }) app.connections.open(serverId)
         app.settings.openServer = serverId
-        connection.state.first { it == ConnState.Connected }
+        connection.state.first { it.hasLink }
         if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
     val lifecycle = LocalLifecycleOwner.current
@@ -173,7 +178,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             launch {
                 // Fills the badge; watching goes on only on the monitor's own screen.
-                connection.state.first { it == ConnState.Connected }
+                connection.state.first { it.hasLink }
                 monitor.once()
             }
             while (true) {
@@ -192,6 +197,8 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
         }
     }
     LaunchedEffect(serverId) { connection.messages.collect { snackbar.showSnackbar(it.take(200)) } }
+    LaunchedEffect(serverId) { connection.nested.collect { menu = TerminalMenu.Sessions(nested = true) } }
+    LaunchedEffect(hasTmux) { if (!hasTmux) snackbar.showSnackbar(context.getString(R.string.no_tmux_installed)) }
     LaunchedEffect(serverId) {
         app.typedNotice.collect { if (it) { app.typedNotice.value = false; snackbar.showSnackbar(context.getString(R.string.typed_not_run)) } }
     }
@@ -221,26 +228,26 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
             server?.name.orEmpty(), state, session, badge,
             compact = imeVisible,
             onBack = nav::back,
-            onSessions = { if (hasTmux) menu = TerminalMenu.Sessions },
+            onSessions = { if (hasTmux && session != null) menu = TerminalMenu.Sessions() },
             onMonitor = { nav.show(Route.Monitor(serverId)) },
             onMenu = { menu = TerminalMenu.Main },
         )
         if (hasTmux && session != null) {
             WindowTabs(
-                tabsOf(windows, overview, session.orEmpty(), if (settings.sessionTabs) hidden else null), finished, server?.startCommand.orEmpty(),
+                session.orEmpty(), tabsOf(windows, overview, session.orEmpty(), if (settings.sessionTabs) hidden else null), finished, server?.startCommand.orEmpty(),
                 onSelect = connection::selectWindow,
                 onMenu = { menu = TerminalMenu.Window(it) },
                 onSession = { connection.switchSession(it.name) },
                 onSessionMenu = { menu = TerminalMenu.Session(it) },
                 onStart = { connection.newWindow(server?.defaultCwd.orEmpty(), server?.startCommand, run = true) },
                 onNew = { menu = TerminalMenu.NewWindow },
-                onAll = { menu = TerminalMenu.Sessions },
+                onAll = { menu = TerminalMenu.Sessions() },
             )
         }
         Box(Modifier.weight(1f).fillMaxWidth().background(ServerConnection.TERMINAL_BACKGROUND)) {
             TerminalPane(
                 connection, settings.fontSize, scrollable = hasTmux && session != null,
-                keyboardEnabled = !composer, keyboard = keyboard && !composer, modifiers = modifiers,
+                keyboardEnabled = !composer, keyboard = keyboard && !composer, modifiers = modifiers, borders = remember(panes) { bordersOf(panes) },
                 onKeyboard = { keyboard = it },
                 onFontSize = { size -> app.settings.update { it.copy(fontSize = size) } },
                 onPaste = ::paste,
@@ -261,6 +268,9 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
                     )
                 }
             }
+            (state as? ConnState.NoSession)?.let { none ->
+                NoSessionPanel(none, server) { folder, text -> connection.newSession(Tmux.freeName("", emptyList()), folder, text, run = true) }
+            }
             ConnectionProblem(
                 state, server,
                 onRetry = { app.connections.open(serverId) },
@@ -274,7 +284,9 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
             )
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }
-        if (composer) {
+        // Without a session there is nothing to type into.
+        val typing = state !is ConnState.NoSession
+        if (composer && typing) {
             Composer(
                 draft, { draft = it }, Modifier.focusRequester(composerFocus),
                 enabled = state == ConnState.Connected,
@@ -293,7 +305,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
                 },
             )
         }
-        KeyRows(
+        if (typing) KeyRows(
             connection.emulator, modifiers, imeVisible, composer,
             onNewline = { if (composer) draft += "\n" else newline() },
             onPaste = ::paste,
@@ -359,7 +371,7 @@ fun TerminalTopBar(
         ) {
             Dot(
                 when (state) {
-                    ConnState.Connected -> MaterialTheme.status.fine
+                    ConnState.Connected, is ConnState.NoSession -> MaterialTheme.status.fine
                     is ConnState.Failed -> MaterialTheme.status.bad
                     ConnState.Idle, ConnState.Ended -> MaterialTheme.status.quiet
                     else -> MaterialTheme.status.warn
@@ -368,14 +380,14 @@ fun TerminalTopBar(
             Column(Modifier.weight(1f)) {
                 Text(name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val word = when (state) {
-                    ConnState.Connected -> stringResource(R.string.state_connected)
+                    ConnState.Connected, is ConnState.NoSession -> stringResource(R.string.state_connected)
                     is ConnState.Reconnecting -> stringResource(R.string.state_reconnecting)
                     ConnState.Connecting, is ConnState.AskTrust -> stringResource(R.string.state_connecting)
                     else -> stringResource(R.string.state_failed)
                 }
                 // The low bar over an open keyboard has room for one line; the dot still tells the state.
                 if (!compact) Text(
-                    if (session != null) stringResource(R.string.state_session, word, session) + " ▾" else word,
+                    word,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -424,6 +436,7 @@ fun tabsOf(windows: List<TmuxWindow>, overview: Overview?, current: String, hidd
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun WindowTabs(
+    session: String,
     tabs: List<Tab>,
     finished: Set<String>,
     startCommand: String,
@@ -440,11 +453,12 @@ fun WindowTabs(
     LaunchedEffect(active, tabs.size) { if (active >= 0) list.animateScrollToItem(active, -60) }
     val program = startCommand.trim().substringBefore(' ').substringAfterLast('/')
     Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.Bottom) {
+        SessionChip(session, alone = tabs.size == 1, finished.isNotEmpty(), onAll)
         BoxWithConstraints(Modifier.weight(1f)) {
             // A few tabs share the room; more of them keep a readable width and scroll.
             val room = maxWidth - 6.dp
             val fair = room / tabs.size.coerceAtLeast(1)
-            val open = fair.coerceIn(172.dp.coerceAtMost(room), 210.dp.coerceAtLeast(172.dp.coerceAtMost(room)))
+            val open = fair.coerceIn(150.dp.coerceAtMost(room), 210.dp.coerceAtLeast(150.dp.coerceAtMost(room)))
             val each = ((room - open) / (tabs.size - 1).coerceAtLeast(1)).coerceIn(104.dp, 210.dp)
             LazyRow(state = list, contentPadding = PaddingValues(start = 6.dp)) {
                 itemsIndexed(tabs, key = { _, t -> t.key }) { i, tab ->
@@ -462,19 +476,6 @@ fun WindowTabs(
                 }
             }
         }
-        if (tabs.size > 3) {
-            val others = finished.isNotEmpty()
-            Box(
-                Modifier.height(40.dp).combinedClickable(onClickLabel = stringResource(R.string.all_windows), onClick = onAll).padding(horizontal = 6.dp).testTag("all-windows"),
-                contentAlignment = Alignment.Center,
-            ) {
-                val color = if (others) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                Text(
-                    "${tabs.size}", style = MonoSmall, color = color,
-                    modifier = Modifier.border(1.5.dp, color, RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-            }
-        }
         Box(
             Modifier.size(44.dp, 40.dp).combinedClickable(
                 onClickLabel = stringResource(R.string.new_window), onClick = onNew,
@@ -483,6 +484,24 @@ fun WindowTabs(
             ).testTag("new-window"),
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Default.Add, stringResource(R.string.new_window), tint = MaterialTheme.colorScheme.primary) }
+    }
+}
+
+/** Says that this is tmux and which session, also over an open keyboard; opens the list of all of them. */
+@Composable
+private fun SessionChip(session: String, alone: Boolean, news: Boolean, onClick: () -> Unit) = Box(
+    Modifier.height(40.dp).combinedClickable(onClickLabel = stringResource(R.string.all_windows), onClick = onClick).padding(start = 6.dp, end = 2.dp).testTag("session-chip"),
+    contentAlignment = Alignment.Center,
+) {
+    Row(
+        Modifier.height(28.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(start = 8.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (news) Dot(MaterialTheme.status.warn, 7.dp)
+        // Beside other tabs the room is theirs.
+        if (alone) Text("tmux", style = MonoSmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f), maxLines = 1, softWrap = false)
+        Text(session, Modifier.widthIn(max = 72.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("▾", style = MonoSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
     }
 }
 
@@ -571,6 +590,7 @@ fun TerminalPane(
     keyboardEnabled: Boolean,
     keyboard: Boolean,
     modifiers: StickyModifiers,
+    borders: List<PaneBorder>,
     onKeyboard: (Boolean) -> Unit,
     onFontSize: (Float) -> Unit,
     onPaste: () -> Unit,
@@ -583,10 +603,18 @@ fun TerminalPane(
     val changeSize by rememberUpdatedState(onFontSize)
     val canScroll by rememberUpdatedState(scrollable)
     val slop = LocalViewConfiguration.current.touchSlop
+    val density = LocalDensity.current
+    val cell = remember(typeface, fontSize, density) { cellSize(typeface, with(density) { fontSize.sp.toPx() }) }
+    val lines by rememberUpdatedState(borders)
+    val grid by rememberUpdatedState(cell)
+    var held by remember { mutableStateOf<PaneBorder?>(null) }
+    var touching by remember { mutableStateOf(false) }
+    var touch by remember { mutableStateOf(Offset.Zero) }
     val scope = rememberCoroutineScope()
     val emulator = connection.emulator
 
-    Terminal(
+    Box(Modifier.fillMaxSize()) {
+    MaterialTheme(MaterialTheme.colorScheme, MaterialTheme.shapes.copy(large = Gone), MaterialTheme.typography) { Terminal(
         terminalEmulator = emulator,
         modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp).testTag("terminal").pointerInput(connection) {
             var fling: kotlinx.coroutines.Job? = null
@@ -595,16 +623,20 @@ fun TerminalPane(
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 fling?.cancel()
+                touching = true
+                touch = down.position
                 val pinchFrom = size
                 var zoom = 1f
                 var mode = Gesture.Undecided
                 var moved = Offset.Zero
                 var rest = 0f
-                val cellHeight = this.size.height.toFloat() / emulator.dimensions.rows.coerceAtLeast(1)
-                val cellWidth = this.size.width.toFloat() / emulator.dimensions.columns.coerceAtLeast(1)
-                val column = (down.position.x / cellWidth).toInt() + 1
-                val row = (down.position.y / cellHeight).toInt() + 1
-                val step = cellHeight * LINES_PER_WHEEL
+                fun columnAt(p: Offset) = (p.x / grid.width).toInt().coerceIn(0, emulator.dimensions.columns - 1) + 1
+                fun rowAt(p: Offset) = (p.y / grid.height).toInt().coerceIn(0, emulator.dimensions.rows - 1) + 1
+                val column = columnAt(down.position)
+                val row = rowAt(down.position)
+                val step = grid.height * LINES_PER_WHEEL
+                val border = borderNear(lines, down.position, grid, 22.dp.toPx(), 13.dp.toPx())
+                var pulled = column to row
                 val velocity = VelocityTracker()
 
                 fun scrollBy(delta: Float) {
@@ -615,18 +647,43 @@ fun TerminalPane(
                         connection.wheel(up = ticks > 0, column = column, row = row, times = abs(ticks))
                     }
                 }
-                if (selection?.isSelectionActive == true) return@awaitEachGesture
-                while (true) {
+                /** The bar of a selection waits until the finger is gone, and appears where it was. */
+                suspend fun AwaitPointerEventScope.lifted() {
+                    while (true) {
+                        val event = currentEvent
+                        event.changes.firstOrNull { it.pressed }?.let { touch = it.position }
+                        if (event.changes.none { it.pressed }) break
+                        awaitPointerEvent(PointerEventPass.Initial)
+                    }
+                    touching = false
+                }
+                if (selection?.isSelectionActive == true) {
+                    lifted()
+                    return@awaitEachGesture
+                }
+                try { while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val fingers = event.changes.count { it.pressed }
                     if (mode == Gesture.Undecided && selection?.isSelectionActive == true) break
-                    if (fingers >= 2) mode = Gesture.Pinch
+                    if (fingers >= 2 && mode != Gesture.Resize) mode = Gesture.Pinch
                     val change = event.changes.first()
                     if (mode == Gesture.Undecided) {
                         moved += change.positionChange()
-                        if (canScroll && abs(moved.y) > slop && abs(moved.y) > abs(moved.x)) {
+                        if (border != null && abs(if (border.upright) moved.x else moved.y) > slop && (abs(moved.x) > abs(moved.y)) == border.upright) {
+                            mode = Gesture.Resize
+                            held = border
+                            pulled = if (border.upright) border.at + 1 to row.coerceIn(border.from + 1, border.to + 1) else column.coerceIn(border.from + 1, border.to + 1) to border.at + 1
+                            connection.dragBorder(ServerConnection.Drag.Press, pulled.first, pulled.second)
+                        } else if (canScroll && abs(moved.y) > slop && abs(moved.y) > abs(moved.x)) {
                             mode = Gesture.Scroll
                             scrollBy(moved.y)
+                        }
+                    } else if (mode == Gesture.Resize && border != null && change.pressed) {
+                        val now = if (border.upright) columnAt(change.position) to pulled.second else pulled.first to rowAt(change.position)
+                        if (now != pulled) {
+                            pulled = now
+                            held = border.copy(at = (if (border.upright) now.first else now.second) - 1)
+                            connection.dragBorder(ServerConnection.Drag.Move, now.first, now.second)
                         }
                     } else if (mode == Gesture.Scroll && fingers == 1) {
                         velocity.addPosition(change.uptimeMillis, change.position)
@@ -639,7 +696,13 @@ fun TerminalPane(
                     }
                     if (mode != Gesture.Undecided) event.changes.forEach { it.consume() }
                     if (fingers == 0) break
+                } } finally {
+                    if (mode == Gesture.Resize) {
+                        connection.dragBorder(ServerConnection.Drag.Release, pulled.first, pulled.second)
+                        held = null
+                    }
                 }
+                lifted()
                 if (mode == Gesture.Undecided && moved.getDistance() < slop && selection?.isSelectionActive != true) connection.click(column, row)
                 if (mode == Gesture.Scroll) {
                     val speed = velocity.calculateVelocity().y
@@ -665,10 +728,32 @@ fun TerminalPane(
         onSelectionControllerAvailable = { selection = it },
         onHyperlinkClick = { runCatching { uris.openUri(it) } },
         onPasteRequest = onPaste,
-    )
+    ) }
+    if (borders.isNotEmpty()) PaneGrips(borders, held, cell, Modifier.fillMaxSize().padding(horizontal = 2.dp))
+    selection?.let { if (it.isSelectionActive && !touching) SelectionBar(it, touch, onPaste) }
+    }
 }
 
-private enum class Gesture { Undecided, Scroll, Pinch }
+private enum class Gesture { Undecided, Scroll, Pinch, Resize }
+
+/** Nothing runs in tmux: says so, says why if it is known, and offers a start. */
+@Composable
+fun NoSessionPanel(state: ConnState.NoSession, server: WorkspaceEntity?, onStart: (String, String?) -> Unit) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Surface(shape = Rounded, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.padding(16.dp).widthIn(max = 420.dp).testTag("no-session")) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.no_session_title), style = MaterialTheme.typography.titleMedium)
+            Text(
+                when {
+                    state.lost == null -> stringResource(R.string.no_session_text, server?.username.orEmpty())
+                    state.restarted -> stringResource(R.string.no_session_restarted, state.lost)
+                    else -> stringResource(R.string.no_session_lost, state.lost)
+                },
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            StartForm(server?.defaultCwd.orEmpty(), emptyList(), server?.startCommand.orEmpty(), onStart = onStart)
+        }
+    }
+}
 
 const val MIN_FONT = 6f
 const val MAX_FONT = 24f

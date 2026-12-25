@@ -39,6 +39,12 @@ sealed interface ConnState {
     data class AskTrust(val fingerprint: String) : ConnState
     data object Connected : ConnState
 
+    /**
+     * Connected, but tmux has no session to join: the person decides what to start. [lost] was open here last
+     * time; [restarted] says that the server went down since.
+     */
+    data class NoSession(val lost: String?, val restarted: Boolean) : ConnState
+
     /** The screen stays; [retryAt] is on the elapsed-realtime clock, null while trying. */
     data class Reconnecting(val retryAt: Long?, val reason: String?, val offline: Boolean) : ConnState
 
@@ -46,7 +52,10 @@ sealed interface ConnState {
     data object Ended : ConnState
     data class Failed(val why: Failure, val detail: String = "", val stored: String = "") : ConnState
 
-    val isLive: Boolean get() = this is Connecting || this is AskTrust || this is Connected || this is Reconnecting
+    val isLive: Boolean get() = this is Connecting || this is AskTrust || hasLink || this is Reconnecting
+
+    /** Commands beside the terminal work. */
+    val hasLink: Boolean get() = this is Connected || this is NoSession
 }
 
 enum class Failure { HostKeyChanged, HostKeyRejected, KeyRefused, BadKey, NoKey, Attach, Unreachable }
@@ -87,6 +96,11 @@ class ServerConnection(
     private val _windows = MutableStateFlow<List<TmuxWindow>>(emptyList())
     val windows: StateFlow<List<TmuxWindow>> = _windows.asStateFlow()
 
+    private val _panes = MutableStateFlow<List<TmuxPane>>(emptyList())
+
+    /** Panes of the open window; empty when only one shows. */
+    val panes: StateFlow<List<TmuxPane>> = _panes.asStateFlow()
+
     private val _finished = MutableStateFlow<Set<String>>(emptySet())
 
     /** Windows whose program stopped working while the person looked at another one. */
@@ -111,6 +125,12 @@ class ServerConnection(
     private val _bells = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val bells: SharedFlow<Unit> = _bells.asSharedFlow()
 
+    private val _nested = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Somebody typed tmux inside tmux and was refused. */
+    val nested: SharedFlow<Unit> = _nested.asSharedFlow()
+    @Volatile private var enteredAt = 0L
+
     val emulator: TerminalEmulator = TerminalEmulatorFactory.create(
         initialRows = 30,
         initialCols = 48,
@@ -132,6 +152,10 @@ class ServerConnection(
     @Volatile private var link: SshLink? = null
     @Volatile private var terminal: TerminalChannel? = null
     @Volatile private var wanted: String? = null
+
+    /** For the session about to be made. */
+    private data class Start(val folder: String, val text: String?, val run: Boolean)
+    @Volatile private var start: Start? = null
     private var windowId: String? = null
     private var switching = false
     private var clockOffset = 0L
@@ -171,7 +195,7 @@ class ServerConnection(
     fun checkNow() {
         wake.trySend(Unit)
         val current = link ?: return
-        if (_state.value != ConnState.Connected) return
+        if (!_state.value.hasLink) return
         checkedAt = SystemClock.elapsedRealtime()
         scope.launch {
             // On its own: on a dead line it blocks until the abort below, and must not hold up the verdict.
@@ -186,6 +210,7 @@ class ServerConnection(
         commands.trySend { it.write(bytes) }
         // Typing after a quiet while is the moment a dead line would be noticed: ask before the person does.
         val now = SystemClock.elapsedRealtime()
+        if (bytes.contains('\r'.code.toByte())) enteredAt = now
         if (now - heardAt > QUIET && now - checkedAt > QUIET) checkNow()
     }
 
@@ -228,6 +253,7 @@ class ServerConnection(
         val list = if (result.exit == 0) tmux.parseWindows(result.output) else emptyList()
         if (list.isEmpty() || base != _session.value) return false
         _windows.value = list
+        _panes.value = if (list.any { it.active && it.panes > 1 && !it.zoomed }) tmux.parsePanes(result.output) else emptyList()
         val active = list.firstOrNull { it.active } ?: return true
         windowId = active.id
         noteWork(list, complete = false)
@@ -260,6 +286,7 @@ class ServerConnection(
 
     fun newWindow(folder: String, text: String? = null, run: Boolean = false, name: String? = null) {
         val base = _session.value
+        if (_state.value is ConnState.NoSession) return newSession(Tmux.freeName("", emptyList()), folder, text, run)
         if (base == null) {
             if (text != null) send((Tmux.singleLine(text) + if (run) "\r" else "").toByteArray())
             return
@@ -278,6 +305,18 @@ class ServerConnection(
         if ((_windows.value.firstOrNull { it.active }?.panes ?: 1) < 2) return
         val report = "\u001b[<0;$column;${row}M\u001b[<0;$column;${row}m".toByteArray()
         commands.trySend { it.write(report) }
+    }
+
+    enum class Drag(val code: Int, val end: Char) { Press(0, 'M'), Move(32, 'M'), Release(0, 'm') }
+
+    /** Pulls a line between panes: tmux moves the one that lies under the press, for everybody who sees the window. */
+    fun dragBorder(what: Drag, column: Int, row: Int) {
+        if (_session.value == null) return
+        commands.trySend { it.write("\u001b[<${what.code};$column;$row${what.end}".toByteArray()) }
+        if (what == Drag.Release) scope.launch {
+            delay(200)
+            refreshWindows()
+        }
     }
 
     fun closeWindow(window: TmuxWindow) = act(tmux.closeWindow(window.id))
@@ -303,6 +342,12 @@ class ServerConnection(
         switching = true
         val current = terminal
         if (current != null) scope.launch(Dispatchers.IO) { current.close() } else wake.trySend(Unit)
+    }
+
+    /** Makes a session and joins it; [text] is typed there and only [run] presses Enter. */
+    fun newSession(name: String, folder: String, text: String? = null, run: Boolean = false) {
+        start = Start(folder, text, run)
+        switchSession(name)
     }
 
     fun renameSession(from: String, to: String) {
@@ -426,13 +471,24 @@ class ServerConnection(
             if (probe.timedOut) return End.Lost
             val state = tmux.parseProbe(probe.output)
             if (state.now > 0) clockOffset = state.now - System.currentTimeMillis() / 1000
+            if (state.installed && wanted == null && tmux.ownSessions(state).isEmpty()) {
+                noSession(state)
+                onConnected()
+                // Also joins what somebody starts on a computer meanwhile.
+                withTimeoutOrNull(NO_SESSION_POLL) { wake.receive() }
+                if (!current.isOpen) return End.Lost
+                continue
+            }
+            val fresh = start.takeIf { wanted != null }
             val plan = tmux.plan(
                 state,
                 wanted,
                 // After a drop the same session wins over a more recently used one.
                 _session.value?.let { it to Long.MAX_VALUE } ?: host.lastSession(serverId),
                 windowId,
-                server.defaultCwd,
+                fresh?.folder ?: server.defaultCwd,
+                fresh?.text,
+                fresh?.run == true,
             )
             val channel = try {
                 if (plan.prepare.isNotBlank()) {
@@ -453,6 +509,7 @@ class ServerConnection(
             _hasTmux.value = plan is AttachPlan.Tmux
             _session.value = (plan as? AttachPlan.Tmux)?.session
             wanted = null
+            start = null
             terminal = channel
             while (commands.tryReceive().isSuccess) Unit
             onConnected()
@@ -462,8 +519,27 @@ class ServerConnection(
             terminal = null
             if (!switching) remember()
             if (switching) continue
-            return if (lost) End.Lost else End.Finished
+            if (lost) return End.Lost
+            // The last program ended: with nothing left to join, the next round offers a new start.
+            val left = if (plan is AttachPlan.Tmux) runCatching { current.exec(tmux.probeScript()) }.getOrNull() else null
+            if (left == null || left.timedOut || !tmux.parseProbe(left.output).let { it.installed && tmux.ownSessions(it).isEmpty() }) return End.Finished
         }
+    }
+
+    private fun noSession(state: TmuxState) {
+        if (_state.value is ConnState.NoSession) return
+        val last = host.lastSession(serverId)
+        val restarted = last != null && last.second != Long.MAX_VALUE && state.upSeconds != null && state.now - state.upSeconds > last.second
+        val lost = _session.value ?: last?.first
+        _hasTmux.value = true
+        _session.value = null
+        _windows.value = emptyList()
+        _panes.value = emptyList()
+        _sessions.value = null
+        _scrolled.value = false
+        windowId = null
+        emulator.clearScreen()
+        _state.value = ConnState.NoSession(lost, restarted)
     }
 
     /** Copies both directions until the terminal ends; true when the connection went away under it. */
@@ -488,12 +564,23 @@ class ServerConnection(
                 }
             }
             val buffer = ByteArray(32 * 1024)
+            var tail = ""
             val error = runCatching {
                 while (true) {
                     val n = channel.read(buffer)
                     if (n < 0) break
                     heardAt = SystemClock.elapsedRealtime()
                     if (n > 0) emulator.writeInput(buffer, 0, n)
+                    // Only right after Enter: the same words may come back later when tmux redraws a window.
+                    if (heardAt - enteredAt > NESTED_WITHIN) tail = ""
+                    else {
+                        tail += String(buffer, 0, n, Charsets.ISO_8859_1)
+                        if (Tmux.NESTED in tail) {
+                            enteredAt = 0
+                            _nested.tryEmit(Unit)
+                        }
+                        tail = tail.takeLast(Tmux.NESTED.length)
+                    }
                 }
             }.isFailure
             channel.awaitExit()
@@ -531,6 +618,8 @@ class ServerConnection(
         private const val PROBE_TIMEOUT = 4_000L
         private const val QUIET = 5_000L
         private const val STABLE_AFTER = 10_000L
+        private const val NO_SESSION_POLL = 15_000L
+        private const val NESTED_WITHIN = 3_000L
         private val BACKOFF = longArrayOf(300, 1_000, 2_000, 4_000, 8_000, 15_000, 30_000, 60_000)
 
         val TERMINAL_BACKGROUND = Color(0xFF0B0E13)
