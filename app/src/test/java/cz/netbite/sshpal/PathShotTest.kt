@@ -4,20 +4,22 @@ import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import cz.netbite.sshpal.data.WorkspaceEntity
+import cz.netbite.sshpal.files.Paths
 import cz.netbite.sshpal.term.ConnState
 import cz.netbite.sshpal.ui.AppRoot
 import cz.netbite.sshpal.ui.Navigator
@@ -262,5 +264,81 @@ class PathShotTest {
         until("saved as typed") { runBlocking { app.repository.byId(id) }?.defaultCwd == "/not/there/yet" }
         app.connections.forget(id)
         assertEquals("gone with the server", emptyList<String>(), app.settings.usedFolders(id))
+    }
+
+    private fun clipboard() = app.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString()
+
+    private fun openFiles() {
+        rule.onNodeWithContentDescription("More").performClick()
+        settle(600)
+        tap("files")
+        until("listed") { there("entry:quietshop") }
+        settle(300)
+    }
+
+    @Test fun aTapCopiesTheNameAndHoldingOffersThePath() {
+        openTerminal()
+        openFiles()
+        tap("copy:Eva's photos")
+        assertEquals("Eva's photos", clipboard())
+        until("says so") { said("Copied: Eva's photos") }
+        shot("p40-copied")
+        rule.onNodeWithTag("copy:quietshop").performTouchInput { longClick() }
+        settle(400)
+        shot("p41-path-offered")
+        assertEquals("holding copies nothing yet", "Eva's photos", clipboard())
+        rule.onNodeWithText("Copy the path").performClick()
+        settle(300)
+        assertEquals("$sites/quietshop", clipboard())
+        tap("entry:quietshop")
+        until("a tap on the row still opens it") { there("entry:docs") }
+    }
+
+    /** A shell without bracketed paste runs a pasted line at its line break, and a name can end the brackets of one that has it. */
+    @Test fun aCopiedNameNeverRunsWhereItIsPasted() {
+        val id = openTerminal(session = true)
+        val c = app.connections.get(id)
+        run("tmux new-window -t =work: -c '$sites' sh")
+        until("a plain shell") { c.windows.value.any { it.active && it.command == "sh" } || run("tmux display-message -p -t =work: '#{pane_current_command}'") in setOf("sh", "dash") }
+        val names = listOf("a\ntouch ran-1\nb", "a\u001b[201~\ntouch ran-2\nb", "a\rtouch ran-3\rb")
+        names.forEach { File(sites, it).writeText("") }
+        openFiles()
+        for (n in names) { tap("copy:$n"); assertTrue(clipboard().none { it.isISOControl() }) }
+        until("says why it looks different") { said("Copied in quotes") }
+        shot("p42-copied-quoted")
+        fun ran() = sites.list()!!.filter { it.startsWith("ran-") }.sorted()
+        rule.activity.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        settle()
+        for (shell in listOf("sh", "bash")) {
+            run("tmux respawn-window -k -t =work:1 -c '$sites' $shell; tmux select-window -t =work:1")
+            settle(1500)
+            names.forEach { c.paste(Paths.copied(it)); settle(400) }
+            assertEquals("$shell: pasted names only lie there", emptyList<String>(), ran())
+            run("tmux respawn-window -k -t =work:1 -c '$sites' $shell")
+            settle(1500)
+            // What the names themselves would have done.
+            names.forEach { c.paste(it); settle(600) }
+            println("PASTED RAW into $shell: ${ran()}")
+            if (shell == "sh") assertTrue("the danger is real, else this test proves nothing: ${ran()}", ran().isNotEmpty())
+            ran().forEach { File(sites, it).delete() }
+        }
+    }
+
+    @Test fun namesInGitsListsAreCopiedToo() {
+        run("cd '$sites/quietshop' && git init -q -b main . && git config user.name x && git config user.email x@example.com && echo 1 > docs/plan.txt && git add -A && git commit -qm start && echo 2 >> docs/plan.txt && echo n > new.txt")
+        openTerminal()
+        openFiles()
+        tap("entry:quietshop")
+        tap("folder-changes")
+        until("changes") { there("copy:plan.txt") }
+        settle(300)
+        shot("p43-changes")
+        tap("copy:plan.txt")
+        assertEquals("plan.txt", clipboard())
+        rule.onNodeWithTag("copy:plan.txt").performTouchInput { longClick() }
+        settle(400)
+        rule.onNodeWithText("Copy the path").performClick()
+        settle(300)
+        assertEquals("$sites/quietshop/docs/plan.txt", clipboard())
     }
 }

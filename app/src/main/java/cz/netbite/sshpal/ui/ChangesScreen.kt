@@ -100,7 +100,7 @@ fun ChangesScreen(way: Way, place: Place.Changes, state: ConnState) {
                         item { Head(stringResource(R.string.not_committed), seen.files) }
                         if (seen.files.isEmpty() && seen.tooManyNew == null) item { Quiet(stringResource(R.string.all_committed)) }
                         val shown = if (place.allFiles || seen.files.size <= FILES_FIRST + 3) seen.files else seen.files.take(FILES_FIRST)
-                        changedFiles(shown) { i -> way.open(Place.Diff(place.folder, null, seen.files, i)) }
+                        changedFiles(way, shown, seen.top) { i -> way.open(Place.Diff(place.folder, null, seen.files, i)) }
                         if (shown.size < seen.files.size) item {
                             val rest = seen.files.size - shown.size
                             TextButton({ place.allFiles = true }, Modifier.padding(horizontal = 6.dp)) { Text(pluralStringResource(R.plurals.show_all_files, rest, rest)) }
@@ -112,7 +112,7 @@ fun ChangesScreen(way: Way, place: Place.Changes, state: ConnState) {
                     seen.readAs?.let { item { Quiet(stringResource(R.string.read_as, Paths.shown(it))) } }
                     item { Head(stringResource(R.string.commits)) }
                     if (place.commits.isEmpty()) item { Quiet(stringResource(R.string.no_commits)) }
-                    items(place.commits.size) { i -> CommitRow(place.commits[i], seen.now) { way.open(Place.OneCommit(place.folder, place.commits[i])) } }
+                    items(place.commits.size) { i -> CommitRow(place.commits[i], seen.now) { way.open(Place.OneCommit(place.folder, place.commits[i], seen.top.takeIf { !seen.bare })) } }
                     val head = seen.head
                     if (!place.allRead && head != null) item {
                         TextButton(
@@ -152,10 +152,10 @@ private fun Counts(added: Int, removed: Int, modifier: Modifier = Modifier) = Ro
     if (removed > 0) Text("−$removed", style = MonoSmall, color = MaterialTheme.status.bad, maxLines = 1, softWrap = false)
 }
 
-private fun LazyListScope.changedFiles(files: List<ChangedFile>, onOpen: (Int) -> Unit) = items(files.size) { i ->
+private fun LazyListScope.changedFiles(way: Way, files: List<ChangedFile>, top: String?, onOpen: (Int) -> Unit) = items(files.size) { i ->
     val f = files[i]
     Row(
-        Modifier.fillMaxWidth().clickable { onOpen(i) }.heightIn(min = 52.dp).padding(horizontal = 18.dp, vertical = 7.dp).testTag("changed:${f.path}"),
+        Modifier.fillMaxWidth().clickable { onOpen(i) }.heightIn(min = 52.dp).padding(start = 18.dp, end = 4.dp).padding(vertical = 2.dp).testTag("changed:${f.path}"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f)) {
@@ -168,6 +168,7 @@ private fun LazyListScope.changedFiles(files: List<ChangedFile>, onOpen: (Int) -
             )
         }
         if (f.added != null && !f.repository && (f.added > 0 || (f.removed ?: 0) > 0)) Counts(f.added, f.removed ?: 0)
+        CopyName(way, Paths.name(f.path), if (top == null) f.path else Paths.join(top, f.path))
     }
 }
 
@@ -219,7 +220,7 @@ fun CommitScreen(way: Way, place: Place.OneCommit, state: ConnState) {
                 if (c.isMerge) item { Quiet(stringResource(R.string.commit_merge_about)) }
                 item { Head(pluralStringResource(R.plurals.files_count, seen.files.size, seen.files.size), seen.files) }
                 if (seen.files.isEmpty()) item { Quiet(stringResource(R.string.no_files_changed)) }
-                changedFiles(seen.files) { i -> way.open(Place.Diff(place.folder, c, seen.files, i)) }
+                changedFiles(way, seen.files, place.top) { i -> way.open(Place.Diff(place.folder, c, seen.files, i)) }
                 if (seen.cut) item { Quiet(stringResource(R.string.list_cut)) }
             }
         }

@@ -8,4 +8,8 @@
     <string name="folders_looking">Reading the server\'s folders…</string>
     <string name="folders_none">No such folder found. You can use what you typed all the same.</string>
     <string name="folders_offline">The server is not connected, so its folders cannot be listed. Folders you used before are offered, and any path can be typed.</string>
+
+    <string name="copy_name">Copy the name %1$s</string>
+    <string name="copied">Copied: %1$s</string>
+    <string name="copied_quoted">Copied in quotes: it holds a line break or another control character, which would act as a key where it is pasted.</string>
 </resources>

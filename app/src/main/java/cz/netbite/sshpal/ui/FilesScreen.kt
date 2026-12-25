@@ -50,6 +50,8 @@ import androidx.compose.material.icons.outlined.WrapText
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -83,6 +85,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -119,6 +122,7 @@ class Way(
     val back: () -> Unit,
     val toTerminal: () -> Unit,
     val say: (String) -> Unit,
+    /** The text for the clipboard and what to say about it. */
     val copy: (String) -> Unit,
     val type: (String) -> Unit,
     val window: (String) -> Unit,
@@ -139,7 +143,6 @@ fun FilesScreen(app: SshPalApp, nav: Navigator, serverId: Long, places: Places) 
     val place = stack.last()
     fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) else nav.back() }
 
-    val copied = stringResource(R.string.path_copied)
     val way = Way(
         desk, server?.name.orEmpty(), snackbar,
         open = { next ->
@@ -150,7 +153,13 @@ fun FilesScreen(app: SshPalApp, nav: Navigator, serverId: Long, places: Places) 
         back = ::back,
         toTerminal = nav::back,
         say = { scope.launch { snackbar.showSnackbar(it) } },
-        copy = { copyPrivately(context, it); scope.launch { snackbar.showSnackbar(copied) } },
+        copy = { text ->
+            val safe = Paths.copied(text)
+            copyPrivately(context, safe)
+            // The last one counts: messages about earlier ones do not queue up before it.
+            snackbar.currentSnackbarData?.dismiss()
+            scope.launch { snackbar.showSnackbar(if (safe == text) context.getString(R.string.copied, Paths.shown(text)) else context.getString(R.string.copied_quoted)) }
+        },
         type = { path ->
             if (app.settings.composerOpen) app.settings.saveDraft(serverId, withPath(app.settings.draft(serverId), Paths.typed(path))) else desk.connection.paste(Paths.typed(path) + " ")
             nav.back()
@@ -377,7 +386,7 @@ private fun FolderScreen(way: Way, place: Place.Folder, state: ConnState) {
                                     onOpen = { if (chosen.isEmpty()) openEntry(e) else toggle() },
                                     onHold = { if (selectable) toggle() else menu = FolderMenu.One(e) },
                                     onMenu = { menu = FolderMenu.One(e) },
-                                )
+                                ) { CopyName(way, e.name, full(e.name)) }
                             }
                         }
                     }
@@ -435,6 +444,34 @@ private fun PathRows(way: Way, path: String, close: () -> Unit) {
     MenuRow(stringResource(R.string.type_path), Icons.Outlined.Keyboard, stringResource(R.string.type_path_about), tag = "type-path") { close(); way.type(path) }
 }
 
+/** A tap copies the name, holding offers the whole [path]. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun CopyName(way: Way, name: String, path: String) {
+    val context = LocalContext.current
+    var menu by remember { mutableStateOf(false) }
+    fun copy(text: String) = if (Paths.unreadable(text)) way.say(context.getString(R.string.trouble_unreadable_name)) else way.copy(text)
+    Box(
+        Modifier.size(44.dp, 48.dp).clip(Rounded).combinedClickable(
+            role = Role.Button, onLongClickLabel = stringResource(R.string.copy_path), onLongClick = { menu = true }, onClick = { copy(name) },
+        ).testTag("copy:$name"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Outlined.ContentCopy, stringResource(R.string.copy_name, Paths.shown(name)), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        DropdownMenu(menu, { menu = false }) {
+            DropdownMenuItem(
+                {
+                    Column(Modifier.padding(vertical = 6.dp)) {
+                        Text(stringResource(R.string.copy_path))
+                        Text(Paths.shown(path), style = MonoSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                },
+                { menu = false; copy(path) },
+            )
+        }
+    }
+}
+
 /** The path as steps to tap, the end of it in view. */
 @Composable
 internal fun Crumbs(path: String, onOpen: (String) -> Unit) {
@@ -463,7 +500,7 @@ private fun iconOf(e: Entry): ImageVector = when (e.kind) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun EntryRow(e: Entry, selecting: Boolean = false, selectable: Boolean = false, selected: Boolean = false, onOpen: () -> Unit, onHold: (() -> Unit)? = null, onMenu: (() -> Unit)? = null) {
+internal fun EntryRow(e: Entry, selecting: Boolean = false, selectable: Boolean = false, selected: Boolean = false, onOpen: () -> Unit, onHold: (() -> Unit)? = null, onMenu: (() -> Unit)? = null, copy: @Composable () -> Unit = {}) {
     val context = LocalContext.current
     Row(
         Modifier.fillMaxWidth().background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.background)
@@ -490,6 +527,7 @@ internal fun EntryRow(e: Entry, selecting: Boolean = false, selectable: Boolean 
             )
             Text(about.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        if (!selecting) copy()
         if (!selecting && onMenu != null) IconButton(onMenu, Modifier.testTag("more:${e.name}")) { Icon(Icons.Default.MoreVert, stringResource(R.string.file_actions, Paths.shown(e.name)), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         if (selecting && selectable) Checkbox(selected, null, Modifier.padding(end = 14.dp))
     }

@@ -66,7 +66,8 @@ sealed class Place {
         var allFiles by mutableStateOf(false)
     }
 
-    class OneCommit(val folder: String, val commit: Commit) : Place() {
+    /** [top] is where the files lie; null when they lie nowhere, in a repository that is bare. */
+    class OneCommit(val folder: String, val commit: Commit, val top: String?) : Place() {
         var seen by mutableStateOf<CommitFiles?>(null)
     }
 
