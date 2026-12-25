@@ -147,7 +147,7 @@ fun TransferEnd(desk: Desk, snackbar: SnackbarHostState, onAgent: (suspend (Stri
                     )
                 }
                 is Moved.Saved -> snackbar.showSnackbar(context.resources.getQuantityString(R.plurals.saved_files, end.count, end.count))
-                is Moved.Share -> shareFiles(context, end.files)
+                is Moved.Share -> if (end.open) openFile(context, end.files.single()) { snackbar.showSnackbar(it) } else shareFiles(context, end.files)
                 is Moved.Failed -> {
                     val before = end.doneBefore.takeIf { it > 0 }?.let { " " + context.resources.getQuantityString(R.plurals.transfer_before, it, it) }.orEmpty()
                     snackbar.showSnackbar(context.getString(R.string.transfer_failed, Paths.shown(end.name).ifEmpty { "?" }, troubleText(context, end.error)) + before)
@@ -166,6 +166,13 @@ private fun shareFiles(context: Context, files: List<File>) {
     // The chooser passes the permission on only for what the clip names.
     intent.clipData = android.content.ClipData.newRawUri(null, uris.first()).apply { uris.drop(1).forEach { addItem(android.content.ClipData.Item(it)) } }
     runCatching { context.startActivity(Intent.createChooser(intent, null)) }
+}
+
+/** The other app gets this one file, to read. */
+private suspend fun openFile(context: Context, file: File, say: suspend (String) -> Unit) {
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.shared", file)
+    val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, context.contentResolver.getType(uri) ?: "application/octet-stream").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    if (runCatching { context.startActivity(intent) }.isFailure) say(context.getString(R.string.drawer_no_app))
 }
 
 /** Android's own pickers; neither needs a permission. */

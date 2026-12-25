@@ -302,6 +302,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
             onSessions = { if (hasTmux && session != null) menu = TerminalMenu.Sessions() },
             onMonitor = { nav.show(Route.Monitor(serverId)) },
             onMenu = { menu = TerminalMenu.Main },
+            drawer = { DrawerButton(app, serverId) { nav.open(Route.Drawer(serverId)) } },
         )
         if (hasTmux && session != null) {
             WindowTabs(
@@ -453,6 +454,7 @@ fun TerminalTopBar(
     onSessions: () -> Unit,
     onMonitor: () -> Unit,
     onMenu: () -> Unit,
+    drawer: @Composable () -> Unit = {},
 ) {
     Row(Modifier.fillMaxWidth().height(if (compact) 40.dp else 48.dp).barLights(LocalSeason.current != Season.None), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = MaterialTheme.colorScheme.onSurface) }
@@ -486,6 +488,7 @@ fun TerminalTopBar(
                 )
             }
         }
+        drawer()
         val spoken = if (problems > 0) pluralStringResource(R.plurals.monitor_problems, problems, problems) else stringResource(R.string.monitor)
         Row(
             Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
