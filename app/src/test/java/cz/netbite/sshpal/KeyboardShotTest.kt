@@ -7,6 +7,9 @@ import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.MouseButton
@@ -22,6 +25,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -283,6 +287,52 @@ class KeyboardShotTest {
         assertTrue("a tap gives the terminal the keyboard", find(rule.activity.window.decorView)!!.hasFocus())
     }
 
+    /** A window on a monitor, a split screen, a phone that folds: the room changes, the work stays. */
+    @Test fun nothingIsLostWhenTheWindowIsPulled() {
+        val c = open()
+        var room by androidx.compose.runtime.mutableStateOf(1280 to 760)
+        rule.activity.runOnUiThread {
+            rule.activity.setContent {
+                SshPalTheme(Season.None) {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.size(room.first.dp, room.second.dp)) { AppRoot(app, androidx.compose.runtime.remember { Navigator().apply { show(Route.Terminal(c.serverId)) } }) }
+                }
+            }
+        }
+        settle()
+        fun follows() = tmux("display-message", "-p", "-t", "=work:", "#{window_width}x#{window_height}") == c.emulator.dimensions.let { "${it.columns}x${it.rows}" }
+        type("echo kept-$((40+2))")
+        press(KeyEvent.KEYCODE_M, CTRL or SHIFT)
+        settle(400)
+        type("a draft")
+        val wide = c.emulator.dimensions.columns
+        for (size in listOf(600 to 700, 420 to 500, 1000 to 400)) {
+            room = size
+            until("tmux follows to $size") { c.emulator.dimensions.columns < wide && follows() }
+            rule.onNodeWithText("a draft").assertIsDisplayed()
+        }
+        shot("k15-small-window")
+        room = 1280 to 760
+        until("wide again") { c.emulator.dimensions.columns == wide && follows() }
+        press(KeyEvent.KEYCODE_M, CTRL or SHIFT)
+        settle(400)
+        press(KeyEvent.KEYCODE_ENTER)
+        until("the line begun before still runs") { "\nkept-42" in pane() }
+        assertEquals(ConnState.Connected, c.state.value)
+    }
+
+    /** Fast fingers: the server must do it in the order it was asked. */
+    @Test fun aWindowChosenJustBeforeANewOneDoesNotHideIt() {
+        val c = open()
+        repeat(6) { round ->
+            c.selectWindow(c.windows.value.first())
+            c.newWindow("")
+            until("round $round: ${c.windows.value.map { it.index to it.active }}") { c.windows.value.size == 4 + round }
+            settle(400)
+            runBlocking(kotlinx.coroutines.Dispatchers.IO) { c.refreshWindows() }
+            assertEquals("round $round", c.windows.value.lastIndex, active(c))
+        }
+    }
+
     /** Compose's own field; a keyboard that still composes when the message goes must not write it again. */
     @Test @Config(qualifiers = "w384dp-h832dp-night-xhdpi") fun theMessageFieldTakesWhatKeyboardsDo() {
         val c = open()
@@ -326,7 +376,10 @@ class KeyboardShotTest {
         app.settings.update { it.copy(rowKeys = keys.write(listOf(RowKey("wipe", keys = "Ctrl+A Ctrl+K"), RowKey("own", text = "echo own-$((40+2))", enter = true)) + keys.standard)) }
         rule.activity.runOnUiThread { rule.activity.setContent { SshPalTheme(Season.None) { AppRoot(app, Navigator().apply { show(Route.Terminal(c.serverId)) }) } } }
         settle(700)
+        rule.onNodeWithTag("terminal").performTouchInput { down(center); up() }
+        settle(300)
         type("rubbish")
+        until("typed") { "rubbish" in pane() }
         rule.onNodeWithTag("key:Ctrl+A Ctrl+K").performScrollTo().performTouchInput { down(center); up() }
         rule.onNodeWithTag("key:echo own-$((40+2)), then Enter").performScrollTo().performTouchInput { down(center); up() }
         until("both keys") { "\nown-42" in pane() }

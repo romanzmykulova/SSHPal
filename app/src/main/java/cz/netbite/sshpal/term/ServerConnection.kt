@@ -316,7 +316,8 @@ class ServerConnection(
             if (text != null) send((Tmux.singleLine(text) + if (run) "\r" else "").toByteArray())
             return
         }
-        act(tmux.newWindow(base, folder, text, run, name))
+        // In the input queue: a window chosen just before must not come after it, and what is typed next belongs to the new one.
+        commands.trySend { runBlocking { perform(tmux.newWindow(base, folder, text, run, name)) } }
     }
 
     fun renameWindow(window: TmuxWindow, name: String) = act(tmux.renameWindow(window.id, name))
@@ -411,11 +412,13 @@ class ServerConnection(
     }
 
     private fun act(script: String) {
-        scope.launch {
-            val result = exec(script)
-            if (result != null && result.exit != 0) result.output.lines().lastOrNull { it.isNotBlank() }?.let(_messages::tryEmit)
-            refreshWindows()
-        }
+        scope.launch { perform(script) }
+    }
+
+    private suspend fun perform(script: String) {
+        val result = exec(script)
+        if (result != null && result.exit != 0) result.output.lines().lastOrNull { it.isNotBlank() }?.let(_messages::tryEmit)
+        refreshWindows()
     }
 
     /** Where the phone was last, by the server's clock. */
