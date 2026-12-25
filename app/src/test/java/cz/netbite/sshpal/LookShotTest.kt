@@ -30,7 +30,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -64,6 +66,9 @@ import cz.netbite.sshpal.ui.theme.SshPalTheme
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
@@ -147,6 +152,7 @@ class LookShotTest {
         tmux("new-window", "-d", "-t", "=work:", "sleep 600")
         app.settings.update { it.copy(fontSize = 12f, batteryAsked = true) }
         app.settings.typingTipSeen = true
+        app.settings.paneTipSeen = true
         /** The terminal anew, with no sheet open. */
         val fresh = { draw {}; draw { AppRoot(app, Navigator().apply { show(Route.Terminal(id)) }) } }
         fresh()
@@ -179,6 +185,73 @@ class LookShotTest {
         until("two panes") { c.panes.value.size == 2 && c.windows.value.any { it.active && it.panes == 2 } }
         settle(); shot("split-$kind")
         rule.onNodeWithTag("window:0").performClick(); settle(); shot("window-$kind"); fresh()
+    }
+
+    private fun there(text: String) = runCatching { rule.onNodeWithText(text).assertExists() }.isSuccess
+
+    @Test fun holdingPlusOnlyOffers() = holdingPlus("dark")
+    @Test @Config(qualifiers = "w360dp-h740dp-night-xhdpi", fontScale = 2f) fun holdingPlusLarge() = holdingPlus("large")
+
+    /** Until 1.6.1 a finger that rested on + started the server's program. */
+    private fun holdingPlus(kind: String) {
+        val (c) = connected()
+        rule.onNodeWithTag("new-window").performTouchInput { longClick() }
+        settle(2500)
+        runBlocking { c.refreshWindows() }
+        assertEquals("nothing starts by itself", 2, c.windows.value.size)
+        shot("held-plus-$kind")
+        assertTrue(there("Start claude"))
+        rule.onNodeWithText("Empty shell").performClick()
+        until("the offered shell") { runBlocking { c.refreshWindows() }; c.windows.value.size == 3 }
+    }
+
+    @Test fun commandsAreUnderPlusAndInTheMenu() = commands("dark")
+    @Test @Config(qualifiers = "w384dp-h832dp-notnight-xhdpi") fun commandsLight() = commands("light")
+    @Test @Config(qualifiers = "w360dp-h740dp-night-xhdpi", fontScale = 2f) fun commandsLarge() = commands("large")
+
+    private fun commands(kind: String) {
+        val (c, fresh) = connected()
+        rule.onNodeWithContentDescription("More").performClick(); settle()
+        rule.onNodeWithTag("commands").performScrollTo().performClick(); settle()
+        shot("commands-$kind")
+        rule.onNodeWithContentDescription("Edit Free space").performScrollTo().performClick(); settle()
+        assertTrue(there("Saved command")); fresh()
+        rule.onNodeWithTag("new-window").performClick(); settle(1200)
+        rule.onNodeWithText("Free space").performScrollTo().performClick()
+        until("a window for it") { runBlocking { c.refreshWindows() }; c.windows.value.size == 3 }
+        until("typed") { c.emulator.text().trimEnd().endsWith("df -h") }
+        settle(800)
+        assertTrue("typed, not run", "Filesystem" !in c.emulator.text())
+    }
+
+    @Test fun pullingALineIsToldOnce() {
+        val (c, fresh) = connected()
+        app.settings.paneTipSeen = false
+        val told = "Pull the line between two panes to resize them."
+        settle(1500)
+        assertFalse("nothing to pull yet", there(told))
+        c.split(c.windows.value.first { it.active }, beside = true)
+        until("told") { there(told) }
+        shot("pane-tip")
+        until("gone by itself", 30) { !there(told) }
+        until("remembered") { app.settings.paneTipSeen }
+        fresh(); settle(2500)
+        assertFalse("told twice", there(told))
+    }
+
+    @Test fun theListOfSessionsComesBackAfterAnAction() {
+        val (_, _) = connected()
+        rule.onNodeWithTag("title").performClick(); settle(2500)
+        rule.onNodeWithTag("session-menu:desktop").performClick(); settle()
+        rule.onNodeWithText("Hide tab").performClick(); settle(1500)
+        rule.onNodeWithTag("session-menu:desktop").assertExists()
+        rule.onNodeWithTag("tab:desktop").assertDoesNotExist()
+        shot("listed")
+        rule.onNodeWithTag("session-menu:desktop").performClick(); settle()
+        rule.onNodeWithText("Show tab").performClick(); settle(1500)
+        rule.onNodeWithTag("tab:desktop").assertExists()
+        rule.onNodeWithTag("session-menu:work").performClick(); settle()
+        assertFalse("the open session has no tab to hide", there("Hide tab") || there("Open session"))
     }
 
     @Test fun pagesDark() = pages("dark")

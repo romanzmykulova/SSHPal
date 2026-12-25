@@ -261,7 +261,7 @@ def _():
     panes = lambda: tmux("display-message", "-p", "-t", f"={phone()}:", "#{window_panes}")
     tap(tag="window:0"); tap(text="Split side by side")
     until("two panes", lambda: panes() == "2")
-    time.sleep(3.5); shot("split")
+    find(text="Pull the line between two panes to resize them."); shot("split")
     width = lambda: int(tmux("list-panes", "-t", f"={phone()}:", "-F", "#{pane_width}").splitlines()[0])
     before, total = width(), int(tmux("display-message", "-p", "-t", f"={phone()}:", "#{window_width}"))
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", find(tag="terminal").attrib["bounds"]))
@@ -285,6 +285,29 @@ def _():
     time.sleep(3.5); shot("tabs")
     tap(tag="window:0")
     until("back", lambda: tmux("display-message", "-p", "-t", f"={phone()}:", "#{window_index}") == "0")
+
+
+@step("holding plus only offers, and a saved command waits under plus")
+def _():
+    count = lambda: int(tmux("display-message", "-p", "-t", "=work:", "#{session_windows}"))
+    before = count()
+    x, y = middle(find(tag="new-window")); shell(f"input swipe {x} {y} {x} {y} 1200")
+    find(text="Start claude"); shot("held-plus"); time.sleep(3)
+    assert count() == before, "holding started something"
+    tap(text="Empty shell")
+    until("the offered shell", lambda: count() == before + 1)
+    time.sleep(3.5)
+    tap(desc="More"); time.sleep(0.6); shot("menu"); tap(tag="commands"); tap(tag="add-command")
+    tap(text="Name"); type_text("Say hi"); tap(text="Command"); type_text("echo hi-$((40+2))")
+    shell("input keyevent 4"); time.sleep(0.8); tap(text="Save"); find(text="Say hi"); shot("commands")
+    shell("input keyevent 4"); time.sleep(0.8)
+    tap(tag="new-window"); tap(text="Say hi")
+    until("typed in a new window", lambda: count() == before + 2 and "echo hi-" in pane()); time.sleep(1)
+    assert "hi-42" not in pane(), "it ran by itself"
+    time.sleep(3)
+    for _ in range(2): tmux("kill-window", "-t", "=work:{end}")
+    until("cleaned", lambda: count() == before); time.sleep(3.5)
+    tap(tag="window:0")
 
 
 @step("tmux typed inside tmux is explained")
@@ -431,7 +454,7 @@ def _():
     title = lambda t: tmux("select-pane", "-t", "=agent:", "-T", t)
     title("\u2802 Fix it")
     shell("input keyevent 4"); time.sleep(1); tap(desc="Settings")
-    tap(text="Tell me when an agent stops"); time.sleep(1); shot("alert-switch")
+    reveal("alerts"); tap(tag="alerts"); time.sleep(1); shot("alert-switch")
     shell("input keyevent 4"); time.sleep(0.8); tap(text="Studio box"); find(tag="terminal"); time.sleep(5)
     shell("input keyevent 3"); time.sleep(2); title("\u2733 Fix it")
     until("announced", shown, 60)
