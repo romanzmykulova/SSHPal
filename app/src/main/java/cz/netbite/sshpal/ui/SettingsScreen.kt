@@ -5,6 +5,11 @@ import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.NotificationManagerCompat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -65,6 +70,7 @@ fun SettingsScreen(app: SshPalApp, nav: Navigator) {
     LaunchedEffect(Unit) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { free = unrestricted(context) } }
     val title = stringResource(R.string.unlock_title)
     val transfer = rememberTransfer(app)
+    val mayNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> app.settings.update { it.copy(alerts = yes) } }
 
     SettingsView(
         state, free, AppLock.available(context), nav::back,
@@ -77,6 +83,11 @@ fun SettingsScreen(app: SshPalApp, nav: Navigator) {
         onChange = app.settings::update,
         transfer = transfer,
         onRead = { nav.open(Route.Read(it)) },
+        onAlerts = { on ->
+            if (on && Build.VERSION.SDK_INT >= 33) mayNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+            else app.settings.update { it.copy(alerts = on) }
+        },
+        silenced = !NotificationManagerCompat.from(context).areNotificationsEnabled(),
     )
 }
 
@@ -91,6 +102,9 @@ fun SettingsView(
     onChange: ((SettingsState) -> SettingsState) -> Unit,
     transfer: TransferActions = TransferActions({}, {}),
     onRead: (Reading) -> Unit = {},
+    onAlerts: (Boolean) -> Unit = {},
+    /** Android shows no notifications of this app. */
+    silenced: Boolean = false,
 ) = Page(stringResource(R.string.settings), onBack) { padding ->
     Column(
         Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
@@ -98,6 +112,10 @@ fun SettingsView(
         SectionTitle(stringResource(R.string.connection))
         Group {
             Toggle(R.string.stay_awake, R.string.stay_awake_about, state.stayAwake) { on -> onChange { it.copy(stayAwake = on) } }
+            Toggle(
+                R.string.alerts, if (silenced) R.string.alerts_silenced else if (state.stayAwake) R.string.alerts_about else R.string.alerts_about_asleep,
+                state.alerts && !silenced, onChange = onAlerts,
+            )
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(stringResource(R.string.battery), style = MaterialTheme.typography.bodyLarge)
                 Text(

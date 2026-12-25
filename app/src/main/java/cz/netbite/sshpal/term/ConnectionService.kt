@@ -46,6 +46,7 @@ class ConnectionService : Service() {
                 .apply { setShowBadge(false) },
         )
         show(getString(R.string.notification_connecting))
+        scope.launch { Alerts(this@ConnectionService, app).watch() }
         scope.launch {
             combine(app.connections.states, app.repository.observeAll(), app.settings.state, app.visible) { states, servers, settings, visible ->
                 val live = states.filterValues { it.isLive }

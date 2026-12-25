@@ -15,4 +15,12 @@
     <string name="typing_tip">Swiping, dictation and autocorrection work in the message field.</string>
     <string name="typing_tip_open">Write there</string>
     <string name="close">Close</string>
+    <string name="alerts">Tell me when an agent stops</string>
+    <string name="alerts_about">A notification when an agent such as Claude Code stops working or a window rings, while the app is not in front. With the screen off this works for up to an hour; after that it waits until the phone wakes.</string>
+    <string name="alerts_about_asleep">A notification when an agent such as Claude Code stops working or a window rings, while the app is not in front. It works while the phone is awake; for a dark screen turn on the switch above as well.</string>
+    <string name="alerts_silenced">Android does not show notifications of this app. Turn this on and allow them, or allow them in Android\'s settings.</string>
+    <string name="alert_stopped">An agent stopped working</string>
+    <string name="alert_rings">A window rings</string>
+    <!-- Name of the server, number of the window as tmux counts it. -->
+    <string name="alert_where">%1$s, window %2$d</string>
 </resources>
