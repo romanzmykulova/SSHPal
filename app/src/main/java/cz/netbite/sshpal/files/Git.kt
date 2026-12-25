@@ -243,6 +243,7 @@ P=${shellQuote(folder)}
 B=${shellQuote(inner)}
 cd -- "${'$'}P" 2>/dev/null || trouble NoFolder
 command -v git >/dev/null 2>&1 || trouble NoGit
+unset CDPATH
 R=${'$'}(pwd -P)
 P=${'$'}R
 while [ ! -e "${'$'}R/.git" ] && [ -n "${'$'}R" ] && [ "${'$'}R" != / ]; do R=${'$'}{R%/*}; done
@@ -259,10 +260,12 @@ if [ "${'$'}(id -u)" = 0 ]; then
     n=${'$'}(owner U "${'$'}f"); a=${'$'}(owner g "${'$'}f")
     HOME=${'$'}({ getent passwd "${'$'}u" 2>/dev/null || awk -F: -v u="${'$'}u" '${'$'}3==u' /etc/passwd; } | head -n 1 | cut -d: -f6); export HOME; unset XDG_CONFIG_HOME
     mark as; echo "${'$'}n"
+    # The owner can read the environment of what runs as him: nothing of root's goes along, a token least of all.
+    only() { env -i HOME="${'$'}HOME" PATH="${'$'}PATH" "${'$'}@"; }
     case ${'$'}n in UNKNOWN|[0-9]*|'') known=;; *) known=1;; esac
-    if [ -n "${'$'}known" ] && command -v runuser >/dev/null 2>&1; then runuser -u "${'$'}n" -- sh -c "${'$'}B" sh "${'$'}P" "${'$'}R"
-    elif command -v setpriv >/dev/null 2>&1 && setpriv --help 2>&1 | grep -q reuid; then setpriv --reuid="${'$'}u" --regid="${'$'}a" --clear-groups sh -c "${'$'}B" sh "${'$'}P" "${'$'}R"
-    elif [ -n "${'$'}known" ] && command -v su >/dev/null 2>&1; then P=${'$'}P R=${'$'}R B=${'$'}B su -s /bin/sh "${'$'}n" -c 'exec sh -c "${'$'}B" sh "${'$'}P" "${'$'}R"'
+    if [ -n "${'$'}known" ] && command -v runuser >/dev/null 2>&1; then only runuser -u "${'$'}n" -- sh -c "${'$'}B" sh "${'$'}P" "${'$'}R"
+    elif command -v setpriv >/dev/null 2>&1 && setpriv --help 2>&1 | grep -q reuid; then only setpriv --reuid="${'$'}u" --regid="${'$'}a" --clear-groups sh -c "${'$'}B" sh "${'$'}P" "${'$'}R"
+    elif [ -n "${'$'}known" ] && command -v su >/dev/null 2>&1; then only P="${'$'}P" R="${'$'}R" B="${'$'}B" su -s /bin/sh "${'$'}n" -c 'exec sh -c "${'$'}B" sh "${'$'}P" "${'$'}R"'
     else trouble NoSwitch "${'$'}{n:-${'$'}u}"; fi
     exit 0
   done

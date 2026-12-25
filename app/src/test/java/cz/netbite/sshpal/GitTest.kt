@@ -42,6 +42,7 @@ class GitTest {
             environment()["PATH"] = path
             environment()["HOME"] = home.path
             environment()["LANG"] = "C.UTF-8"
+            environment()["DEPLOY_TOKEN"] = "roots-own"
         }.start()
         p.outputStream.use { it.write("{\n$script\n} </dev/null 2>&1\n".toByteArray()) }
         val out = p.inputStream.readBytes().toString(Charsets.UTF_8).trimEnd('\n', '\r')
@@ -262,6 +263,9 @@ class GitTest {
         this@GitTest.path = "$this:${System.getenv("PATH")}"
     }
 
+    /** More stand-ins, the search path left as it is. */
+    private fun stubsOnly(vararg scripts: Pair<String, String>) = path.let { before -> stubs(*scripts); path = before }
+
     /** Root and another owner are played by stand-ins for id, stat and runuser. */
     @Test fun rootNeverReadsSomebodyElsesRepositoryItself() {
         sh("echo a > a; git add a; git commit -qm one; echo b > a")
@@ -271,11 +275,12 @@ class GitTest {
             "id" to "case \"${'$'}*\" in -u) [ -n \"${'$'}SWITCHED\" ] && echo 1234 || echo 0;; *) echo shop;; esac",
             "stat" to "case ${'$'}2 in %u|%g) echo 1234;; %U) echo shop;; *) echo 1 1;; esac",
             "runuser" to "echo \"${'$'}1 ${'$'}2 ${'$'}3 ${'$'}4\" >> ${shellQuote(asked.path)}; shift 3; SWITCHED=1 exec \"${'$'}@\"",
-            "git" to "[ -n \"${'$'}SWITCHED\" ] || { echo root ran git >> ${shellQuote(asked.path)}; exit 1; }; exec $real \"${'$'}@\"",
+            "git" to "[ -z \"${'$'}DEPLOY_TOKEN\" ] || echo token seen >> ${shellQuote(asked.path)}; [ -n \"${'$'}SWITCHED\" ] || { echo root ran git >> ${shellQuote(asked.path)}; exit 1; }; exec $real \"${'$'}@\"",
         )
         val seen = overview()
         assertEquals("shop", seen.readAs)
         assertEquals(listOf("a"), seen.files.map { it.path })
+        // The owner may read the environment of what runs as him, so nothing of root's is in it.
         assertEquals("-u shop -- sh", asked.readText().trim())
         // A number without a name: other tools, and without them a refusal.
         stubs(
@@ -284,7 +289,21 @@ class GitTest {
         )
         overview()
         assertEquals("--reuid=1234", asked.readLines().last())
-        stubs("setpriv" to "exit 1")
+        assertFalse("root's environment came along with setpriv", "token seen" in asked.readText())
+        // A system with only su.
+        stubs("stat" to "case ${'$'}2 in %u|%g) echo 1234;; %U) echo shop;; esac")
+        File(box, "bin/runuser").delete()
+        File(box, "bin/setpriv").delete()
+        val bare = File(box, "without").apply { mkdirs() }
+        run("for d in /usr/sbin /usr/bin /sbin /bin; do for f in ${'$'}d/*; do case ${'$'}{f##*/} in runuser|setpriv) ;; *) [ -e ${shellQuote(bare.path)}/${'$'}{f##*/} ] || ln -s ${'$'}f ${shellQuote(bare.path)}/;; esac; done; done")
+        path = "${File(box, "bin")}:$bare"
+        stubsOnly("su" to "echo \"su ${'$'}1 ${'$'}2 ${'$'}3 ${'$'}4\" >> ${shellQuote(asked.path)}; SWITCHED=1 exec sh -c \"${'$'}5\"")
+        assertEquals(listOf("a"), overview().files.map { it.path })
+        assertEquals("su -s /bin/sh shop -c", asked.readLines().last())
+        assertFalse("root's environment came along with su", "token seen" in asked.readText())
+        File(box, "bin/su").delete()
+        path = "${File(box, "bin")}:${System.getenv("PATH")}"
+        stubs("stat" to "case ${'$'}2 in %u|%g) echo 1234;; %U) echo UNKNOWN;; esac", "setpriv" to "exit 1")
         assertEquals(GitTrouble.NoSwitch, trouble(repo.path))
         assertFalse("root ran git" in asked.readText())
     }
