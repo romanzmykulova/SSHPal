@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import net.schmizz.sshj.sftp.SFTPClient
 import org.connectbot.terminal.TerminalEmulator
 import org.connectbot.terminal.TerminalEmulatorFactory
 
@@ -268,6 +269,9 @@ class ServerConnection(
             null
         }
     }
+
+    /** File transfer beside the terminal; null without a connection. */
+    suspend fun openSftp(): SFTPClient? = link?.openSftp()
 
     // --- tmux -----------------------------------------------------------------------------------
 
