@@ -3,14 +3,21 @@ package cz.netbite.sshpal.ui
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -38,14 +45,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -197,6 +210,28 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) = Text(
     color = MaterialTheme.colorScheme.onSurfaceVariant,
     modifier = modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp),
 )
+
+/** One of a few things people come for most. [about] is spoken; on the screen the word and the picture have to do. */
+class Tile(val text: Int, val icon: ImageVector, val about: Int, val tag: String, val onClick: () -> Unit)
+
+/** Side by side, and in two rows where large text leaves no room for the words. */
+@Composable
+fun Tiles(tiles: List<Tile>, modifier: Modifier = Modifier) = BoxWithConstraints(modifier.fillMaxWidth()) {
+    val each = 76.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val columns = (maxWidth / each).toInt().coerceIn(1, tiles.size).let { if (it == 3 && tiles.size == 4) 2 else it }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (row in tiles.chunked(columns)) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (t in row) Column(
+                Modifier.weight(1f).fillMaxHeight().heightIn(min = 72.dp).clip(Rounded).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .clickable(onClickLabel = stringResource(t.about), role = Role.Button, onClick = t.onClick).testTag(t.tag).padding(horizontal = 4.dp, vertical = 10.dp),
+                Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
+            ) {
+                Icon(t.icon, null, tint = MaterialTheme.colorScheme.primary)
+                Text(stringResource(t.text), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
 
 fun shareText(context: Context, text: String) {
     context.startActivity(

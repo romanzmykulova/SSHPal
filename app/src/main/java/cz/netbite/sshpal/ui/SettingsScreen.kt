@@ -113,12 +113,18 @@ fun SettingsView(
     Column(
         Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
+        SectionTitle(stringResource(R.string.terminal))
+        Group {
+            Line(R.string.keys_title, R.string.keys_line_about, "keys", onKeys)
+            Toggle(R.string.session_tabs, R.string.session_tabs_about, state.sessionTabs, tag = "session-tabs") { on -> onChange { it.copy(sessionTabs = on) } }
+            Line(R.string.shortcuts, R.string.shortcuts_line_about, "shortcuts-line") { shortcuts = true }
+        }
         SectionTitle(stringResource(R.string.connection))
         Group {
             Toggle(R.string.stay_awake, R.string.stay_awake_about, state.stayAwake) { on -> onChange { it.copy(stayAwake = on) } }
             Toggle(
                 R.string.alerts, if (silenced) R.string.alerts_silenced else if (state.stayAwake) R.string.alerts_about else R.string.alerts_about_asleep,
-                state.alerts && !silenced, onChange = onAlerts,
+                state.alerts && !silenced, tag = "alerts", onChange = onAlerts,
             )
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(stringResource(R.string.battery), style = MaterialTheme.typography.bodyLarge)
@@ -128,11 +134,6 @@ fun SettingsView(
                 )
                 if (!unrestricted) Button(onAllow) { Text(stringResource(R.string.battery_allow)) }
             }
-        }
-        SectionTitle(stringResource(R.string.keyboard))
-        Group {
-            Line(R.string.keys_title, R.string.keys_line_about, "keys", onKeys)
-            Line(R.string.shortcuts, R.string.shortcuts_line_about, "shortcuts-line") { shortcuts = true }
         }
         SectionTitle(stringResource(R.string.security))
         Group {
@@ -181,8 +182,8 @@ private fun Line(title: Int, about: Int?, tag: String, onClick: () -> Unit) = Co
 }
 
 @Composable
-private fun Toggle(title: Int, about: Int, on: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) = Row(
-    Modifier.fillMaxWidth().toggleable(on, enabled = enabled, role = Role.Switch, onValueChange = onChange).padding(16.dp),
+private fun Toggle(title: Int, about: Int, on: Boolean, enabled: Boolean = true, tag: String = "", onChange: (Boolean) -> Unit) = Row(
+    Modifier.fillMaxWidth().toggleable(on, enabled = enabled, role = Role.Switch, onValueChange = onChange).testTag(tag).padding(16.dp),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
 ) {
     Column(Modifier.weight(1f)) {

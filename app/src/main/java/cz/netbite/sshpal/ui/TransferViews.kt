@@ -7,15 +7,11 @@ import android.text.format.DateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AttachFile
-import androidx.compose.material.icons.outlined.Difference
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material3.LinearProgressIndicator
@@ -44,22 +40,13 @@ import cz.netbite.sshpal.files.GitException
 import cz.netbite.sshpal.files.GitTrouble
 import cz.netbite.sshpal.files.Moved
 import cz.netbite.sshpal.files.Paths
-import cz.netbite.sshpal.files.Place
 import cz.netbite.sshpal.files.Transfers
+import cz.netbite.sshpal.monitor.amount
 import java.io.File
 import java.util.Date
-import java.util.Locale
 
-fun bytes(n: Long): String = amount(n).replace(".0 ", " ")
-
-private fun amount(n: Long): String = when {
-    n < 1000 -> "$n B"
-    n < 10L * 1024 -> "%.1f KB".format(Locale.US, n / 1024.0)
-    n < 1024 * 1024 -> "${n / 1024} KB"
-    n < 10L * 1024 * 1024 -> "%.1f MB".format(Locale.US, n / 1048576.0)
-    n < 1024L * 1024 * 1024 -> "${n / 1048576} MB"
-    else -> "%.1f GB".format(Locale.US, n / 1073741824.0)
-}
+/** The size of a file; a whole number needs no decimal. */
+fun bytes(n: Long): String = amount(n.toDouble()).replace(Regex("[.,]0 "), " ")
 
 /** Recent things by age, older ones by date. Times are seconds since 1970. */
 fun age(context: Context, time: Long, now: Long = System.currentTimeMillis() / 1000): String =
@@ -199,12 +186,4 @@ fun PickSheet(title: String, about: String, onClose: () -> Unit, onPicked: (List
     Text(about, Modifier.padding(horizontal = 20.dp).padding(bottom = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     MenuRow(stringResource(R.string.pick_pictures), Icons.Outlined.Image, tag = "pick-pictures", onClick = pickers.pictures)
     MenuRow(stringResource(R.string.pick_files), Icons.Outlined.InsertDriveFile, tag = "pick-files", onClick = pickers.files)
-}
-
-/** The ways from the terminal into files and changes. */
-@Composable
-fun FilesRows(folder: String?, onClose: () -> Unit, onFiles: (Place) -> Unit, onAttach: (() -> Unit)? = null) = Column(verticalArrangement = Arrangement.Top) {
-    MenuRow(stringResource(R.string.files), Icons.Outlined.Folder, stringResource(R.string.files_about), tag = "files") { onClose(); onFiles(Place.Folder(folder?.ifEmpty { null })) }
-    if (!folder.isNullOrEmpty()) MenuRow(stringResource(R.string.changes_here), Icons.Outlined.Difference, stringResource(R.string.changes_here_about), tag = "changes") { onClose(); onFiles(Place.Changes(folder)) }
-    if (onAttach != null) MenuRow(stringResource(R.string.attach), Icons.Outlined.AttachFile, stringResource(R.string.attach_about), tag = "attach-menu", onClick = onAttach)
 }

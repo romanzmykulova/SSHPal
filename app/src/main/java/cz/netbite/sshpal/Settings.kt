@@ -112,6 +112,11 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("typingTip", false)
         set(value) = prefs.edit { putBoolean("typingTip", value) }
 
+    /** Somebody was told that the line between panes can be pulled. */
+    var paneTipSeen: Boolean
+        get() = prefs.getBoolean("paneTip", false)
+        set(value) = prefs.edit { putBoolean("paneTip", value) }
+
     var composerOpen: Boolean
         get() = prefs.getBoolean("composer", false)
         set(value) = prefs.edit { putBoolean("composer", value) }

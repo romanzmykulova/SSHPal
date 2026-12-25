@@ -1,6 +1,5 @@
 package cz.netbite.sshpal.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,7 +8,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -23,6 +27,9 @@ import cz.netbite.sshpal.files.Paths
 import cz.netbite.sshpal.term.Look
 import cz.netbite.sshpal.term.TmuxPlace
 import cz.netbite.sshpal.term.TmuxSession
+
+/** How many earlier conversations are shown at once. */
+private const val LATEST = 3
 
 /** What `claude` offers its earlier conversations with. */
 const val RESUME = "claude --resume"
@@ -50,7 +57,9 @@ fun ElsewhereView(look: Look, here: TmuxPlace?, modifier: Modifier = Modifier, o
         if (here == null && look.talks.isNotEmpty()) {
             Heading(stringResource(R.string.talks))
             Note(stringResource(R.string.talks_about, RESUME))
-            for (talk in look.talks) Choice(Paths.shown(talk.folder), stringResource(R.string.session_used, duration(context, look.now - talk.at)), "talk:${talk.folder}") { onTalk(talk.folder) }
+            var all by rememberSaveable { mutableStateOf(false) }
+            for (talk in if (all) look.talks else look.talks.take(LATEST)) Choice(Paths.shown(talk.folder), stringResource(R.string.session_used, duration(context, look.now - talk.at)), "talk:${talk.folder}") { onTalk(talk.folder) }
+            if (!all && look.talks.size > LATEST) TextButton({ all = true }, Modifier.testTag("all-talks")) { Text(stringResource(R.string.show_all, look.talks.size)) }
         }
         val since = look.at(here)?.since
         val socket = here?.socket ?: look.socket
@@ -62,7 +71,7 @@ fun ElsewhereView(look: Look, here: TmuxPlace?, modifier: Modifier = Modifier, o
     }
 
 @Composable
-private fun Heading(text: String) = Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp))
+private fun Heading(text: String) = Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
 
 @Composable
 private fun Note(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

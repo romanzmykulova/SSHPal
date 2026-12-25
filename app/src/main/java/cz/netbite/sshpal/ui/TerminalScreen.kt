@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
@@ -62,10 +63,13 @@ import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -148,7 +152,6 @@ import cz.netbite.sshpal.ui.theme.status
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import org.connectbot.terminal.SelectionController
 import org.connectbot.terminal.Terminal
 import org.connectbot.terminal.VTermKey
 import kotlin.math.abs
@@ -214,6 +217,14 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
     }
     LaunchedEffect(serverId) { connection.messages.collect { snackbar.showSnackbar(it.take(200)) } }
     LaunchedEffect(serverId) { connection.nested.collect { menu = TerminalMenu.Sessions(nested = true) } }
+    val borders = remember(panes) { bordersOf(panes) }
+    val divided = borders.isNotEmpty() && menu == null
+    LaunchedEffect(divided) {
+        if (!divided || app.settings.paneTipSeen) return@LaunchedEffect
+        delay(800)
+        snackbar.showSnackbar(context.getString(R.string.pane_tip), withDismissAction = true, duration = SnackbarDuration.Long)
+        app.settings.paneTipSeen = true
+    }
     LaunchedEffect(hasTmux) { if (!hasTmux) snackbar.showSnackbar(context.getString(R.string.no_tmux_installed)) }
     LaunchedEffect(serverId) {
         app.typedNotice.collect { if (it) { app.typedNotice.value = false; snackbar.showSnackbar(context.getString(R.string.typed_not_run)) } }
@@ -310,7 +321,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
                 onMenu = { menu = TerminalMenu.Window(it) },
                 onSession = { connection.switchSession(it.name) },
                 onSessionMenu = { menu = TerminalMenu.Session(it) },
-                onStart = { connection.newWindow(server?.defaultCwd.orEmpty(), server?.startCommand, run = true) },
+                onStart = { command -> connection.newWindow(server?.defaultCwd.orEmpty(), command, run = true) },
                 onNew = { menu = TerminalMenu.NewWindow },
                 onAll = { menu = TerminalMenu.Sessions() },
             )
@@ -318,7 +329,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
         Box(Modifier.weight(1f).fillMaxWidth().background(ServerConnection.TERMINAL_BACKGROUND)) {
             TerminalPane(
                 connection, fontSize, scrollable = hasTmux && session != null,
-                keyboardEnabled = !composer, keyboard = keyboard && !composer, hardware = hardware, typist = typist, marks = marks, panes = panes, borders = remember(panes) { bordersOf(panes) },
+                keyboardEnabled = !composer, keyboard = keyboard && !composer, hardware = hardware, typist = typist, marks = marks, panes = panes, borders = borders,
                 onKey = { shortcut(it) },
                 onKeyboard = { keyboard = it && !hardware },
                 onFontSize = { size(it) },
@@ -487,13 +498,15 @@ fun TerminalTopBar(
             }
         }
         val spoken = if (problems > 0) pluralStringResource(R.plurals.monitor_problems, problems, problems) else stringResource(R.string.monitor)
-        Row(
-            Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .combinedClickable(onClick = onMonitor).semantics(mergeDescendants = true) { contentDescription = spoken }.padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(stringResource(R.string.monitor), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            if (problems > 0) Badge { Text("$problems") }
+        // The finger has the whole height of the bar.
+        Box(Modifier.fillMaxHeight().combinedClickable(onClick = onMonitor).semantics(mergeDescendants = true) { contentDescription = spoken }, Alignment.Center) {
+            Row(
+                Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(stringResource(R.string.monitor), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                if (problems > 0) Badge { Text("$problems") }
+            }
         }
         IconButton(onMenu) { Icon(Icons.Default.MoreVert, stringResource(R.string.more), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
@@ -538,16 +551,16 @@ fun WindowTabs(
     onMenu: (TmuxWindow) -> Unit,
     onSession: (TmuxSession) -> Unit,
     onSessionMenu: (TmuxSession) -> Unit,
-    onStart: () -> Unit,
+    onStart: (String?) -> Unit,
     onNew: () -> Unit,
     onAll: () -> Unit,
 ) {
     val list = rememberLazyListState()
     val active = tabs.indexOfFirst { it is Tab.Window && it.window.active }
     LaunchedEffect(active, tabs.size) { if (active >= 0) list.animateScrollToItem(active, -60) }
-    val program = startCommand.trim().substringBefore(' ').substringAfterLast('/')
+    var offer by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.Bottom) {
-        SessionChip(session, alone = tabs.size == 1, finished.isNotEmpty(), onAll)
+        SessionChip(session, finished.isNotEmpty(), onAll)
         BoxWithConstraints(Modifier.weight(1f)) {
             // A few tabs share the room; more of them keep a readable width and scroll.
             val room = maxWidth - 6.dp
@@ -573,28 +586,42 @@ fun WindowTabs(
         Box(
             Modifier.size(44.dp, 40.dp).combinedClickable(
                 onClickLabel = stringResource(R.string.new_window), onClick = onNew,
-                onLongClickLabel = stringResource(R.string.start_program, program).takeIf { program.isNotEmpty() },
-                onLongClick = onStart.takeIf { program.isNotEmpty() },
+                onLongClickLabel = stringResource(R.string.start_here), onLongClick = { offer = true },
             ).testTag("new-window"),
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Default.Add, stringResource(R.string.new_window), tint = MaterialTheme.colorScheme.primary) }
+        ) {
+            Icon(Icons.Default.Add, stringResource(R.string.new_window), tint = MaterialTheme.colorScheme.primary)
+            // Holding only offers: nothing starts on a server because a finger rested.
+            DropdownMenu(offer, { offer = false }) {
+                if (startCommand.isNotBlank()) DropdownMenuItem(
+                    { Text(stringResource(R.string.start_program, startCommand.trim()), maxLines = 1, overflow = TextOverflow.Ellipsis) }, { offer = false; onStart(startCommand) },
+                )
+                DropdownMenuItem({ Text(stringResource(R.string.empty_shell)) }, { offer = false; onStart(null) })
+            }
+        }
     }
 }
 
 /** Says that this is tmux and which session, also over an open keyboard; opens the list of all of them. */
 @Composable
-private fun SessionChip(session: String, alone: Boolean, news: Boolean, onClick: () -> Unit) = Box(
+private fun SessionChip(session: String, news: Boolean, onClick: () -> Unit) = Box(
     Modifier.height(40.dp).combinedClickable(onClickLabel = stringResource(R.string.all_windows), onClick = onClick).padding(start = 6.dp, end = 2.dp).testTag("session-chip"),
     contentAlignment = Alignment.Center,
 ) {
+    // Two lines in a bar that keeps its height: they grow with the person's text only as far as they fit.
+    val scale = LocalDensity.current.fontScale.let { it.coerceAtMost(1.15f) / it }
     Row(
-        Modifier.height(28.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(start = 8.dp, end = 6.dp),
+        Modifier.height(36.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(start = 8.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         if (news) Dot(MaterialTheme.status.warn, 7.dp)
-        // Beside other tabs the room is theirs.
-        if (alone) Text("tmux", style = MonoSmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f), maxLines = 1, softWrap = false)
-        Text(session, Modifier.widthIn(max = 72.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column {
+            Text("tmux", style = MonoSmall, fontSize = 9.sp * scale, lineHeight = 11.sp * scale, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f), maxLines = 1, softWrap = false)
+            Text(
+                session, Modifier.widthIn(max = 72.dp), style = MaterialTheme.typography.labelLarge, fontSize = 13.sp * scale, lineHeight = 16.sp * scale,
+                color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
         Text("▾", style = MonoSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
     }
 }

@@ -43,7 +43,7 @@
     <string name="folder">Folder</string>
     <string name="folder_help">New windows open here. Empty means the home folder.</string>
     <string name="start_command">Start command</string>
-    <string name="start_command_help">Offered under + in the terminal. Holding + starts it at once.</string>
+    <string name="start_command_help">Offered under + in the terminal.</string>
     <string name="key">Key</string>
     <string name="key_none">No key yet. Without one the server asks for a password every time. Make a key here, or import one you already use.</string>
     <string name="key_stored">A key is saved on this phone.</string>
@@ -64,7 +64,7 @@
     <string name="next_pane">Go to the next pane</string>
     <string name="this_window">This window</string>
     <string name="this_window_about">Split, rename, close</string>
-    <string name="sessions_about">Switch, open a new one, end one</string>
+    <string name="sessions_about">Switch, open a new one, stop one</string>
     <string name="performance">Performance</string>
     <string name="wait_cpu">Waiting for the processor</string>
     <string name="wait_disk">Waiting for a disk</string>
@@ -144,7 +144,6 @@
     <string name="no_session_restarted">The server restarted since your last visit, and session “%1$s” ended with it. Start session “main”:</string>
     <string name="no_tmux_installed">This server has no tmux. What runs in this shell ends with the connection.</string>
     <string name="nested_text">You are inside tmux already, in session “%1$s”. Open another one or start a new one here, without typing tmux.</string>
-    <string name="join_session">Join a running session</string>
     <string name="new_window_in">New window in “%1$s”</string>
     <string name="folder_or_home">Folder (empty: home)</string>
     <string name="new_session_about">A separate set of windows</string>
@@ -361,7 +360,7 @@
     <string name="field_unit_hint">The engine\'s systemd unit.</string>
     <string name="connection">Connection</string>
     <string name="stay_awake">Stay connected with the screen off</string>
-    <string name="stay_awake_about">For up to an hour, at the price of some battery. After that the app reconnects when you return; your session on the server runs on.</string>
+    <string name="stay_awake_about">For up to an hour, at the price of some battery. After that it reconnects when you return. Your session on the server runs on.</string>
     <string name="battery">Battery limits</string>
     <string name="battery_about">Android cuts sleeping apps off the network. On the next page choose Battery, then Unrestricted, and the connection holds while the phone lies still.</string>
     <string name="battery_allowed">VPSBuddy may work without limits.</string>
