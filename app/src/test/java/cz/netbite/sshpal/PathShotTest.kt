@@ -171,10 +171,12 @@ class PathShotTest {
         settle(300)
         shot("p2-typed-$theme")
         val button = top("empty-shell")
+        val field = top("path")
         assertTrue("the same name stands first", top("suggest:$sites/quietshop") < top("suggest:$sites/quietshop-old"))
         type("no such folder anywhere")
         until("says so") { said("No such folder found") }
         assertEquals("the button stays where it was", button, top("empty-shell"))
+        assertEquals("and so does the field", field, top("path"))
         shot("p3-nothing-$theme")
         type("$sites/quiet")
         until("completed") { there("suggest:$sites/quietshop") }

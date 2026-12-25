@@ -31,7 +31,7 @@ class FolderSearchTest {
 
     private fun prepare() = run("""
         mkdir -p home/eva/notes home/eva/.config/deep projects/crm/docs "projects/Eva's shop/two words" projects/crm/.git/objects projects/crm/node_modules/left
-        mkdir -p projects/crm/vendor/x a/b/c/d/e/f/g locked/inside; mkdir "${'$'}(printf 'evil\n/etc/fake')" "${'$'}(printf 'evil\n/etc/fake')/child"; mkdir "${'$'}(printf 'bell\007')"
+        mkdir -p projects/crm/vendor/x a/b/c/d/e/f/g locked/inside; n=${'$'}(printf 'evil\nX'); mkdir -p "${'$'}{n%X}/etc/fake"; mkdir "${'$'}(printf 'bell\007')"
         touch projects/file; ln -s projects link; chmod 000 locked
     """)
 
