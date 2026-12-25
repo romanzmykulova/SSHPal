@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="drawer">Drawer</string>
+    <plurals name="drawer_new">
+        <item quantity="one">Drawer, %d new thing</item>
+        <item quantity="other">Drawer, %d new things</item>
+    </plurals>
+    <string name="drawer_fresh">New</string>
+    <string name="drawer_empty">Nothing here yet</string>
+    <string name="drawer_empty_text">Pictures, pages, documents and links that an agent names in the open window appear here while you look at the terminal. The app cannot see what has scrolled away.</string>
+    <string name="drawer_empty_ask">The surest way: tell the agent to put files for you into one folder. Whatever is new there appears here too.</string>
+    <string name="drawer_ask">Ask the agent for files</string>
+    <string name="drawer_ask_about">Writes the request into the message field. You send it.</string>
+    <string name="drawer_ask_text">Please put every file that is meant for me (pictures, HTML, Markdown, PDF, tables) into the folder %1$s, make it if it is missing, and tell me the full path of each one.</string>
+    <string name="drawer_add">Add from files</string>
+    <string name="drawer_add_about">Open ⋮ at a file there and choose “Put in the drawer”</string>
+    <string name="drawer_keep">Put in the drawer</string>
+    <string name="drawer_keep_about">Only the list on this phone changes, not the file</string>
+    <string name="drawer_added">It is in the drawer</string>
+    <string name="drawer_clear">Clear the drawer</string>
+    <string name="drawer_clear_about">Clears this list. No file is deleted.</string>
+    <string name="drawer_clear_text">The list on this phone becomes empty. The files stay on the server. One that changes later may appear here again.</string>
+    <string name="drawer_clear_do">Clear the list</string>
+    <string name="drawer_remove">Take off the list</string>
+    <string name="drawer_remove_about">The file stays on the server</string>
+    <string name="drawer_version">version %1$d</string>
+    <string name="drawer_from">From %1$s</string>
+    <string name="drawer_leads">The name is a link. The file is really %1$s</string>
+    <string name="drawer_not_here">This tmux belongs to %1$s, and you are signed in as %2$s. Files named in it are not collected: a name on that screen could make the app read, as %2$s, what %1$s may not see. Sign in as %1$s to use the drawer for it.</string>
+    <string name="drawer_open_with">Open with another app</string>
+    <string name="drawer_open_browser">Open in the browser</string>
+    <string name="drawer_open_with_about">Copies the file to the phone first. That app may load what the file asks for.</string>
+    <string name="drawer_no_app">No app on this phone opens this file.</string>
+    <string name="drawer_copied">Copied</string>
+    <string name="drawer_copy_name">Copy the name</string>
+    <string name="drawer_window">Go to its window</string>
+    <string name="drawer_in_files">Show in Files</string>
+    <string name="drawer_comment">Comment</string>
+    <string name="drawer_comment_about">Writes it into the message field of its window. You send it.</string>
+    <string name="drawer_comment_on">About %1$s</string>
+    <string name="drawer_comment_hint">What should the agent change?</string>
+    <string name="drawer_comment_where">Goes into the message field of the window “%1$s”. You read it there and send it.</string>
+    <string name="drawer_comment_open">Nobody knows which window made this file. The text goes into the message field of the open one: “%1$s”. You read it there and send it.</string>
+    <string name="drawer_comment_do">Write it</string>
+    <string name="drawer_about" translatable="false">About %1$s: %2$s</string>
+    <string name="drawer_circled" translatable="false">The spot I mean is circled in red here:</string>
+    <string name="drawer_mark">Mark a spot</string>
+    <string name="drawer_mark_again">Mark another spot</string>
+    <string name="drawer_mark_about">Pull a ring around the spot with a finger. A copy with the ring is uploaded for the agent; the picture itself stays as it is.</string>
+    <string name="drawer_mark_done">Use this</string>
+    <string name="drawer_copy_text">Copy the text</string>
+    <string name="drawer_refused">Not written</string>
+    <string name="drawer_refused_connection">There is no connection to the server. Try again when it is back.</string>
+    <string name="drawer_refused_tmux">It came from another tmux than the one that is open. Open that one first.</string>
+    <string name="drawer_refused_gone">The window it came from (“%1$s”) is gone.</string>
+    <string name="drawer_refused_program">Another program runs now in the window it came from (“%1$s”).</string>
+    <string name="drawer_refused_shell">The agent in that window (“%1$s”) has ended. A command line runs there now and would take the text as a command.</string>
+
+    <string name="sort_picture">Picture</string>
+    <string name="sort_drawing">Drawing</string>
+    <string name="sort_page">Web page</string>
+    <string name="sort_text">Text</string>
+    <string name="sort_pdf">PDF</string>
+    <string name="sort_table">Table</string>
+    <string name="sort_document">Document</string>
+    <string name="sort_media">Sound or video</string>
+    <string name="sort_archive">Archive</string>
+    <string name="sort_link">Link</string>
+
+    <string name="readable_text">Shown formatted. Pictures in it are only named.</string>
+    <string name="readable_page">Shown safely: no scripts, nothing from the internet or from other files. It may look plainer than in a browser.</string>
+    <string name="readable_as_text">As text</string>
+    <string name="readable_too_much">This page is too much for the phone to show. It can still be saved or shared.</string>
+    <string name="link_open_title">Open this address?</string>
+    <string name="link_not_web">This is not a web address</string>
+    <string name="link_open">Open</string>
+    <string name="link_copy">Copy the address</string>
+    <string name="link_not_encrypted">The connection to it is not encrypted (http).</string>
+</resources>

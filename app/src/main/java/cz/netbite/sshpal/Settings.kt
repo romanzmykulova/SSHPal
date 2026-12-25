@@ -104,6 +104,10 @@ class Settings(context: Context) {
     fun lastPlace(server: Long): TmuxPlace? = place("place:$server")
     fun rememberPlace(server: Long, place: TmuxPlace?) = prefs.edit { putString("place:$server", place?.let(::written)) }
 
+    /** Names and addresses in the drawer, as [cz.netbite.sshpal.drawer.Drawer] writes them. */
+    fun drawer(server: Long): String? = prefs.getString("drawer:$server", null)
+    fun saveDrawer(server: Long, text: String) = prefs.edit { putString("drawer:$server", text) }
+
     fun draft(server: Long): String = prefs.getString("draft:$server", "").orEmpty()
     fun saveDraft(server: Long, text: String) = prefs.edit { putString("draft:$server", text) }
 
@@ -117,7 +121,7 @@ class Settings(context: Context) {
         set(value) = prefs.edit { putBoolean("composer", value) }
 
     fun forget(server: Long) = prefs.edit {
-        listOf("place", "pinnedPlace", "session", "sessionAt", "draft", "pinned", "hidden").forEach { remove("$it:$server") }
+        listOf("place", "pinnedPlace", "session", "sessionAt", "draft", "pinned", "hidden", "drawer").forEach { remove("$it:$server") }
         if (openServer == server) remove("openServer")
     }
 }
