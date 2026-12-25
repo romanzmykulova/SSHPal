@@ -1,0 +1,7 @@
+<!-- Proposal B for the icon: a server unit whose two lamps are eyes, and a smile under it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+        android:pathData="M35,33 H73 A7,7 0 0 1 80,40 V52 A7,7 0 0 1 73,59 H35 A7,7 0 0 1 28,52 V40 A7,7 0 0 1 35,33 z M43,40.5 a5.5,5.5 0 1,0 0.01,0 z M65,40.5 a5.5,5.5 0 1,0 0.01,0 z" />
+    <path android:strokeColor="#FFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="7" android:pathData="M38,69 Q54,81 70,69" />
+</vector>

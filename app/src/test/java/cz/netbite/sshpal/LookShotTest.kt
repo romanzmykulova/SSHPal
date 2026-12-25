@@ -1,0 +1,262 @@
+package cz.netbite.sshpal
+
+import android.os.Looper
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import cz.netbite.sshpal.data.SavedCommandEntity
+import cz.netbite.sshpal.data.WorkspaceEntity
+import cz.netbite.sshpal.monitor.Machine
+import cz.netbite.sshpal.monitor.MonitorState
+import cz.netbite.sshpal.monitor.Sample
+import cz.netbite.sshpal.monitor.Used
+import cz.netbite.sshpal.term.ConnState
+import cz.netbite.sshpal.term.Found
+import cz.netbite.sshpal.term.Look
+import cz.netbite.sshpal.term.Outside
+import cz.netbite.sshpal.term.ServerConnection
+import cz.netbite.sshpal.term.Talk
+import cz.netbite.sshpal.term.TmuxPlace
+import cz.netbite.sshpal.term.TmuxSession
+import cz.netbite.sshpal.ui.AppRoot
+import cz.netbite.sshpal.ui.MonitorActions
+import cz.netbite.sshpal.ui.MonitorView
+import cz.netbite.sshpal.ui.Navigator
+import cz.netbite.sshpal.ui.NoSessionPanel
+import cz.netbite.sshpal.ui.Page
+import cz.netbite.sshpal.ui.Route
+import cz.netbite.sshpal.ui.festive.Season
+import cz.netbite.sshpal.ui.theme.SshPalTheme
+import java.io.File
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Every menu and page with the same data on every kind of screen: dark, light, text twice as large, a phone on its side, a tablet. */
+@OptIn(ExperimentalRoborazziApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], application = TestApp::class, qualifiers = "w384dp-h832dp-night-xhdpi")
+class LookShotTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val lab = System.getenv("SSHPAL_LAB").orEmpty()
+    private val out = System.getenv("SSHPAL_SHOTS").orEmpty()
+    private val port = System.getenv("SSHPAL_LAB_PORT")?.toIntOrNull() ?: 2299
+    private val app get() = ApplicationProvider.getApplicationContext<TestApp>()
+    private var season = Season.None
+
+    @Before fun setUp() {
+        assumeTrue(lab.isNotEmpty() && out.isNotEmpty())
+        lab("stop")
+        lab("start")
+        // The database outlives a test, and its servers would fill the list.
+        runBlocking { app.repository.observeAll().first().forEach { app.repository.delete(it) } }
+    }
+
+    private fun lab(action: String) = ProcessBuilder("bash", "../tools/lab-sshd.sh", action, lab, "$port").inheritIO().start().waitFor()
+
+    private fun tmux(vararg args: String) = ProcessBuilder("tmux", "-u", *args).apply {
+        environment() += mapOf("TMUX_TMPDIR" to "$lab/tmux", "HOME" to "$lab/home", "SHELL" to "/bin/bash", "LANG" to "C.UTF-8")
+        environment().remove("TMUX")
+        directory(File("$lab/home"))
+    }.start().waitFor()
+
+    private fun settle(ms: Long = 700) {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) {
+            shadowOf(Looper.getMainLooper()).idle()
+            rule.mainClock.advanceTimeBy(50)
+            Thread.sleep(20)
+        }
+    }
+
+    private fun until(what: String, seconds: Int = 20, condition: () -> Boolean) {
+        val end = System.currentTimeMillis() + seconds * 1000
+        while (System.currentTimeMillis() < end) {
+            settle(60)
+            if (condition()) return
+        }
+        throw AssertionError("not in time: $what")
+    }
+
+    private fun draw(content: @Composable () -> Unit) {
+        rule.activity.runOnUiThread { rule.activity.setContent { SshPalTheme(season) { content() } } }
+        settle()
+    }
+
+    private fun shot(name: String) = captureScreenRoboImage("$out/look-$name.png")
+
+    private fun seed(): Long = runBlocking {
+        val id = app.repository.save(WorkspaceEntity(name = "Studio box", host = "127.0.0.1", port = port, username = System.getProperty("user.name")!!, defaultCwd = "", startCommand = "claude"))
+        app.repository.keys.savePrivateKey(id, File(lab, "client").readText(), null)
+        for ((label, command) in listOf("Free space" to "df -h", "Follow the web log" to "tail -f /var/log/nginx/error.log", "Deploy the shop" to "cd ~/shop && ./deploy.sh")) {
+            app.repository.dao.saveCommand(SavedCommandEntity(workspaceId = id, label = label, command = command))
+        }
+        id
+    }
+
+    /** Session `work` with two windows open on the phone, `desktop` beside it. */
+    private fun connected(): Pair<ServerConnection, () -> Unit> {
+        val id = seed()
+        for ((name, title) in listOf("work" to "✳ Fix the import encoding", "desktop" to "✳ Prepare the presentation")) {
+            tmux("new-session", "-d", "-s", name, "-x", "150", "-y", "45", "printf '\\033]2;$title\\007'; printf '\\n  The import is repaired.\\n  All 48 tests pass.\\n'; sleep 600")
+        }
+        tmux("new-window", "-d", "-t", "=work:", "sleep 600")
+        app.settings.update { it.copy(fontSize = 12f, batteryAsked = true) }
+        app.settings.typingTipSeen = true
+        /** The terminal anew, with no sheet open. */
+        val fresh = { draw {}; draw { AppRoot(app, Navigator().apply { show(Route.Terminal(id)) }) } }
+        fresh()
+        val c = app.connections.get(id)
+        until("trust") { c.state.value is ConnState.AskTrust }
+        c.answerTrust(true)
+        until("any session") { c.state.value == ConnState.Connected && c.windows.value.isNotEmpty() }
+        c.switchSession("work")
+        until("connected") { c.state.value == ConnState.Connected && c.session.value == "work" && c.windows.value.size == 2 && c.sessionsSeen.value?.sessions?.size == 2 }
+        settle()
+        return c to fresh
+    }
+
+    @Test fun menusDark() = menus("dark")
+    @Test @Config(qualifiers = "w384dp-h832dp-notnight-xhdpi") fun menusLight() = menus("light")
+    @Test @Config(qualifiers = "w360dp-h740dp-night-xhdpi", fontScale = 2f) fun menusLarge() = menus("large")
+    @Test @Config(qualifiers = "w832dp-h384dp-night-xhdpi") fun menusSideways() = menus("sideways")
+    @Test @Config(qualifiers = "w800dp-h1280dp-night-hdpi") fun menusTablet() = menus("tablet")
+
+    private fun menus(kind: String) {
+        val (c, fresh) = connected()
+        shot("terminal-$kind")
+        rule.onNodeWithContentDescription("More").performClick(); settle(); shot("menu-$kind"); fresh()
+        rule.onNodeWithTag("new-window").performClick(); settle(1200); shot("plus-$kind"); fresh()
+        rule.onNodeWithTag("title").performClick(); settle(2500); shot("sessions-$kind"); fresh()
+        // Large text leaves it no room beside the open window.
+        if (runCatching { rule.onNodeWithTag("tab:desktop").assertExists() }.isFailure) { rule.onNodeWithTag("window:0").performTouchInput { swipe(center, center - Offset(500f, 0f), 400) }; settle() }
+        rule.onNodeWithTag("tab:desktop").performTouchInput { longClick() }; settle(); shot("session-$kind"); fresh()
+        c.split(c.windows.value.first { it.active }, beside = true)
+        until("two panes") { c.panes.value.size == 2 && c.windows.value.any { it.active && it.panes == 2 } }
+        settle(); shot("split-$kind")
+        rule.onNodeWithTag("window:0").performClick(); settle(); shot("window-$kind"); fresh()
+    }
+
+    @Test fun pagesDark() = pages("dark")
+    @Test @Config(qualifiers = "w384dp-h832dp-notnight-xhdpi") fun pagesLight() = pages("light")
+    @Test @Config(qualifiers = "w360dp-h740dp-night-xhdpi", fontScale = 2f) fun pagesLarge() = pages("large")
+    @Test @Config(qualifiers = "w832dp-h384dp-night-xhdpi") fun pagesSideways() = pages("sideways")
+    @Test @Config(qualifiers = "w800dp-h1280dp-night-hdpi") fun pagesTablet() = pages("tablet")
+    @Test fun pagesChristmas() { season = Season.Christmas; rule.mainClock.autoAdvance = false; pages("christmas") }
+
+    private fun pages(kind: String) {
+        val nav = Navigator()
+        draw { AppRoot(app, nav) }
+        shot("empty-$kind")
+        val id = seed()
+        runBlocking { app.repository.save(WorkspaceEntity(name = "Client shop", host = "shop.example.com", username = "admin", defaultCwd = "/srv/shop")) }
+        app.settings.update { it.copy(batteryAsked = true) }
+        settle(); shot("servers-$kind")
+        nav.open(Route.Settings); settle(); shot("settings-$kind")
+        if (season == Season.None) rule.onNodeWithTag("shortcuts-line").assertExists()
+        nav.back()
+        nav.open(Route.EditServer(id)); settle(); shot("server-$kind"); nav.back()
+        val server = WorkspaceEntity(id, "Studio box", "studio.example.com", 22, "root", "", startCommand = "claude")
+        fun session(name: String, used: Long, windows: Int) = TmuxSession("$1", name, 100_000 - used, "", 0, windows, "")
+        val look = Look(
+            "root", "/tmp/tmux-0/default", 100_000,
+            listOf(Found(TmuxPlace("/tmp/tmux-1000/default", 1000, "shop"), listOf(session("work", 300, 4)), 20_000)),
+            listOf(), listOf(Outside("claude", "/srv/shop")),
+            listOf(Talk("/srv/shop", 97_000), Talk("/home/shop/projects/website", 60_000), Talk("/srv/api", 50_000), Talk("/srv/mail", 40_000), Talk("/root", 20_000)),
+        )
+        draw { NoSessionPanel(ConnState.NoSession(null, false), server, look) { _, _ -> } }
+        shot("nosession-$kind")
+        chart(kind)
+    }
+
+    private val none = object : MonitorActions {
+        override fun type(command: String) = Unit
+        override fun openTerminal(session: String?) = Unit
+        override fun checkNow() = Unit
+        override fun addCheck() = Unit
+        override fun editCheck(id: Long) = Unit
+        override fun editServices() = Unit
+    }
+
+    private fun chart(kind: String) {
+        val start = 1_766_650_000_000L
+        val history = (0 until 60).map { Sample(start + it * 6_000L, it * 6_000L, 20 + it % 17, 2.4, 52, 25, mapOf("/" to 61), listOf(Used("claude", 9.4)), listOf(Used("claude", 610_000.0)), emptyList()) }
+        val machine = Machine("server", Triple(2.4, 2.1, 1.9), 8, 10L to 20L, 32L * 1024 * 1024, 13L * 1024 * 1024, 0, 0, 51L * 86400, listOf(), listOf(), listOf(), listOf(), listOf(), 31)
+        draw { Page("Studio box", {}, "Running for 51 days") { p -> Box(Modifier.padding(p)) { MonitorView(MonitorState(machine, history = history), listOf(), listOf(), none) } } }
+        // Only as far as the row needs: the clock over the chart belongs into the picture.
+        rule.onNodeWithTag("monitor").performScrollToNode(hasTestTag("measure:cpu")); settle()
+        rule.onNodeWithTag("measure:cpu").performClick(); settle()
+        if (kind == "sideways") { rule.onNodeWithTag("monitor").performTouchInput { swipe(Offset(centerX, height * 0.9f), Offset(centerX, height * 0.4f), 1500) }; settle() }
+        rule.onNodeWithTag("chart").performTouchInput { down(center); moveBy(Offset(-60f, 0f)); moveBy(Offset(-20f, 0f)); up() }; settle()
+        shot("chart-$kind")
+    }
+
+    /** The proposals beside the icon of today: as a launcher draws them, small, in one colour and on light. Roman chooses. */
+    @Test @Config(qualifiers = "w520dp-h560dp-night-xhdpi") fun icons() {
+        val all = listOf("Today" to R.drawable.ic_launcher_foreground, "A  wink" to R.drawable.icon_wink, "B  server" to R.drawable.icon_server, "C  figure" to R.drawable.icon_figure)
+        draw {
+            Column(Modifier.fillMaxSize().background(Color(0xFF20262F)).padding(16.dp), Arrangement.spacedBy(18.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    for ((name, icon) in all) Column(Modifier.width(104.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
+                        Text(name, color = Color.White)
+                        // An adaptive icon shows the middle 72 of its 108 units.
+                        @Composable fun face(size: Int, back: Color, front: Color, shape: Shape) = Box(Modifier.size(size.dp).clip(shape).background(back), Alignment.Center) {
+                            Icon(painterResource(icon), null, Modifier.requiredSize((size * 1.5f).dp), tint = front)
+                        }
+                        face(96, Color(0xFF0B0E13), Color.White, RoundedCornerShape(28.dp))
+                        face(48, Color(0xFF0B0E13), Color(0xFF8FBEF7), CircleShape)
+                        face(48, Color(0xFFD8E7FB), Color(0xFF0C2F5C), CircleShape)
+                        face(24, Color(0xFF0B0E13), Color.White, RoundedCornerShape(0.dp))
+                        face(24, Color.White, Color.Black, RoundedCornerShape(0.dp))
+                    }
+                }
+                Text("96, 48 (themed dark), 48 (themed light), 24 and 24 dp", color = Color.White)
+            }
+        }
+        shot("icons")
+    }
+}
