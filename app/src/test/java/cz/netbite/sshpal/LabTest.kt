@@ -163,6 +163,40 @@ class LabTest {
         until("joined") { c.state.value == ConnState.Connected && c.session.value == "desk" }
     }
 
+    @Test fun comesBackAlsoWhenItsWindowIsGone() {
+        tmux("new-session", "-d", "-s", "work")
+        tmux("new-window", "-t", "=work:")
+        tmux("select-window", "-t", "=work:0")
+        val c = connect()
+        until("windows") { c.windows.value.size == 2 }
+        c.selectWindow(c.windows.value[1])
+        until("second") { c.windows.value.lastOrNull()?.active == true }
+        server("down")
+        until("reconnecting") { c.state.value is ConnState.Reconnecting }
+        tmux("kill-window", "-t", "=work:1")
+        server("start")
+        c.checkNow()
+        until("back in the window that is left") { c.state.value == ConnState.Connected && c.windows.value.size == 1 }
+        assertEquals("work", c.session.value)
+    }
+
+    @Test fun aTapPicksThePaneWithoutClickingInItsProgram() {
+        tmux("new-session", "-d", "-s", "work")
+        val c = connect()
+        until("listed") { c.windows.value.size == 1 }
+        // A program that asks for the mouse and shows what it hears.
+        type(c, "printf '\\033[?1000h\\033[?1006h'; cat -v")
+        c.emulator.dispatchKey(0, VTermKey.ENTER)
+        Thread.sleep(400)
+        c.split(c.windows.value.single(), beside = true)
+        until("two panes") { c.panes.value.size == 2 }
+        val first = c.panes.value.first()
+        c.click(3, 5)
+        until("picked") { tmux("display-message", "-p", "-t", "=work:", "#{pane_id}") == first.id }
+        Thread.sleep(300)
+        assertFalse("no click reached it", tmux("capture-pane", "-p", "-t", first.id).contains("[<0;"))
+    }
+
     @Test fun noticesTmuxTypedInsideTmux() {
         tmux("new-session", "-d", "-s", "work")
         val c = connect()
@@ -510,8 +544,8 @@ class LabTest {
         val second = Machine.parse(c.exec(Machine.script(emptyList()))!!.output)!!
         spinner.destroy()
         println("OUT busy ${first.busy.take(4)}")
-        assertTrue("what runs now is on top, with its share of now", first.busy.take(3).any { it.name == "yes" && it.percent > 40 })
-        assertTrue(first.processes.any { "yes" in it.command && it.cpu > 40 })
+        assertTrue("what runs now is on top, with its share of now", first.busy.take(3).any { it.name == "yes" && it.percent * first.cores > 40 })
+        assertTrue(first.processes.any { "yes" in it.command && it.cpu * first.cores > 40 })
         val cpu = Machine.cpuPercent(first.cpuTicks, second.cpuTicks)
         println("machine: cores=${first.cores} load=${first.load} mem=${first.memPercent}% disks=${first.disks.size} failed=${first.failedUnits?.size} cpu=$cpu top=${first.processes.size} claude=${first.claudes.size}")
         assertTrue(first.memTotalKb > 100_000 && first.disks.isNotEmpty() && first.processes.isNotEmpty())

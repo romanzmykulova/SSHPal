@@ -71,6 +71,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -93,6 +94,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
@@ -614,7 +616,9 @@ fun TerminalPane(
     val emulator = connection.emulator
 
     Box(Modifier.fillMaxSize()) {
-    MaterialTheme(MaterialTheme.colorScheme, MaterialTheme.shapes.copy(large = Gone), MaterialTheme.typography) { Terminal(
+    @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
+    val private = remember(context, clipboard) { PrivateClipboard(context, clipboard) }
+    MaterialTheme(MaterialTheme.colorScheme, MaterialTheme.shapes.copy(large = Gone), MaterialTheme.typography) { @Suppress("DEPRECATION") CompositionLocalProvider(LocalClipboardManager provides private) { Terminal(
         terminalEmulator = emulator,
         modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp).testTag("terminal").pointerInput(connection) {
             var fling: kotlinx.coroutines.Job? = null
@@ -728,7 +732,7 @@ fun TerminalPane(
         onSelectionControllerAvailable = { selection = it },
         onHyperlinkClick = { runCatching { uris.openUri(it) } },
         onPasteRequest = onPaste,
-    ) }
+    ) } }
     if (borders.isNotEmpty()) PaneGrips(borders, held, cell, Modifier.fillMaxSize().padding(horizontal = 2.dp))
     selection?.let { if (it.isSelectionActive && !touching) SelectionBar(it, touch, onPaste) }
     }

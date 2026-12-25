@@ -10,7 +10,7 @@ data class ServiceState(val unit: String, val active: String, val sub: String) {
     val ok: Boolean get() = active == "active" || active == "activating" || active == "reloading"
 }
 
-/** What a process used of one processor core just now; `ps` only knows the average of its whole life. */
+/** What a process used just now, in percent of the whole machine; `ps` only knows the average of its whole life. */
 data class Busy(val pid: Int, val percent: Double, val name: String)
 
 /** Who keeps memory on the disk. */
@@ -153,16 +153,17 @@ data class Machine(
             // user nice system idle iowait irq softirq steal; guest time is already inside user
             val total = ticks.take(8).sum()
             val idle = (ticks.getOrNull(3) ?: 0) + (ticks.getOrNull(4) ?: 0)
+            val cores = (parts["load"]?.getOrNull(1)?.toIntOrNull() ?: 1).coerceAtLeast(1)
             val busy = parts["busy"].orEmpty().mapNotNull { l ->
                 val f = l.split(' ', limit = 3)
-                if (f.size < 3) null else Busy(f[1].toIntOrNull() ?: return@mapNotNull null, f[0].toDoubleOrNull() ?: 0.0, f[2])
+                if (f.size < 3) null else Busy(f[1].toIntOrNull() ?: return@mapNotNull null, (f[0].toDoubleOrNull() ?: 0.0) / cores, f[2])
             }
             val now = busy.associate { it.pid to it.percent }
             fun processes(part: String) = parts[part].orEmpty().mapNotNull(::parseProc).map { if (parts["busy"] == null) it else it.copy(cpu = now[it.pid] ?: 0.0) }
             return Machine(
                 hostname = parts["host"]?.firstOrNull().orEmpty(),
                 load = Triple(loads[0], loads[1], loads[2]),
-                cores = (parts["load"]?.getOrNull(1)?.toIntOrNull() ?: 1).coerceAtLeast(1),
+                cores = cores,
                 cpuTicks = (total - idle) to total,
                 memTotalKb = mem["MemTotal"] ?: 0,
                 memAvailableKb = mem["MemAvailable"] ?: 0,

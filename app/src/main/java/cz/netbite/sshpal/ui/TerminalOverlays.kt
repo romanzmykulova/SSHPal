@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import cz.netbite.sshpal.term.PaneBorder
@@ -112,7 +113,7 @@ fun SelectionBar(selection: SelectionController, touch: Offset, onPaste: () -> U
         Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, shadowElevation = 4.dp, modifier = Modifier.testTag("selection-bar")) {
             Row(Modifier.height(38.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.height(38.dp).clickable { copy(context, selection) }.testTag("copy-selection").padding(horizontal = 14.dp),
+                    Modifier.height(38.dp).clickable { selection.copySelection() }.testTag("copy-selection").padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center,
                 ) { Text(stringResource(LibraryR.string.terminal_selection_copy), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
                 Box(Modifier.size(1.dp, 20.dp).background(MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.25f)))
@@ -126,7 +127,7 @@ fun SelectionBar(selection: SelectionController, touch: Offset, onPaste: () -> U
                         @Composable fun item(text: Int, action: () -> Unit) = DropdownMenuItem({ Text(stringResource(text)) }, { menu = false; action() })
                         item(LibraryR.string.terminal_selection_select_all, selection::selectAll)
                         item(LibraryR.string.terminal_selection_select_all_visible, selection::selectAllVisible)
-                        item(LibraryR.string.terminal_selection_share) { copy(context, selection).takeIf { it.isNotEmpty() }?.let { shareText(context, it) } }
+                        item(LibraryR.string.terminal_selection_share) { selection.copySelection().takeIf { it.isNotEmpty() }?.let { shareText(context, it) } }
                         item(LibraryR.string.terminal_selection_paste) { selection.clearSelection(); onPaste() }
                         item(LibraryR.string.terminal_selection_mode_character) { selection.setSelectionMode(SelectionMode.CHARACTER) }
                         item(LibraryR.string.terminal_selection_mode_word) { selection.setSelectionMode(SelectionMode.WORD) }
@@ -138,6 +139,8 @@ fun SelectionBar(selection: SelectionController, touch: Offset, onPaste: () -> U
     }
 }
 
-/** The library copies openly; the second copy is the one marked as sensitive. */
-private fun copy(context: Context, selection: SelectionController): String =
-    selection.copySelection().also { if (it.isNotEmpty()) copyPrivately(context, it) }
+/** Takes the library's plain copies and marks them as sensitive, so that no other copy ever exists. */
+@Suppress("DEPRECATION")
+class PrivateClipboard(private val context: Context, private val real: androidx.compose.ui.platform.ClipboardManager) : androidx.compose.ui.platform.ClipboardManager by real {
+    override fun setText(annotatedString: AnnotatedString) = copyPrivately(context, annotatedString.text)
+}

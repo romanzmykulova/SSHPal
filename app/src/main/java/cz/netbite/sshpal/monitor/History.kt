@@ -28,8 +28,8 @@ object History {
     fun add(old: List<Sample>, m: Machine, time: Long, at: Long): List<Sample> = old.takeLast(KEPT - 1) + Sample(
         time, at, m.cpuPercent, m.load.first, m.memPercent, m.swapPercent, m.disks.associate { it.mount to it.percent },
         // Workers of one service count together.
-        m.busy.groupBy { it.name }.map { (name, all) -> Used(name, all.sumOf { it.percent } / m.cores) }.sortedByDescending { it.amount }.take(3),
-        m.processes.sortedByDescending { it.memKb }.take(3).map { Used(shortCommand(it.command), it.memKb.toDouble()) },
+        m.busy.groupBy { it.name }.map { (name, all) -> Used(name, all.sumOf { it.percent }) }.sortedByDescending { it.amount }.take(3),
+        m.processes.sortedByDescending { it.memKb }.take(3).map { Used(programOf(it.command), it.memKb.toDouble()) },
         m.pressure.swapped.take(3).map { Used(it.name, it.kb.toDouble()) },
     )
 
@@ -48,8 +48,11 @@ object History {
     }
 }
 
+/** Without its arguments, which may hold secrets and are not kept. */
+fun programOf(command: String): String = command.substringBefore(' ').trimEnd(':').substringAfterLast('/')
+
 fun shortCommand(command: String): String {
-    val program = command.substringBefore(' ').trimEnd(':').substringAfterLast('/')
+    val program = programOf(command)
     val rest = command.substringAfter(' ', "")
     return if (rest.isEmpty()) program else "$program $rest"
 }

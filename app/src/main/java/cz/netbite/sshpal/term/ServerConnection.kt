@@ -168,6 +168,7 @@ class ServerConnection(
             return
         }
         wanted = session
+        start = null
         windowId = null
         _session.value = null
         job = scope.launch { run() }
@@ -300,11 +301,11 @@ class ServerConnection(
     fun toggleZoom(window: TmuxWindow) = act(tmux.toggleZoom(window.id))
     fun nextPane(window: TmuxWindow) = act(tmux.nextPane(window.id))
 
-    /** A tap in a split window picks the pane under the finger, as a mouse click would. */
+    /** A tap in a split window picks the pane under the finger; the program in it hears nothing of it. */
     fun click(column: Int, row: Int) {
-        if ((_windows.value.firstOrNull { it.active }?.panes ?: 1) < 2) return
-        val report = "\u001b[<0;$column;${row}M\u001b[<0;$column;${row}m".toByteArray()
-        commands.trySend { it.write(report) }
+        val pane = _panes.value.firstOrNull { column - 1 in it.left until it.left + it.width && row - 1 in it.top until it.top + it.height } ?: return
+        // In the input queue: what is typed right after the tap belongs to that pane.
+        commands.trySend { runBlocking { exec(tmux.selectPane(pane.id), PROBE_TIMEOUT) } }
     }
 
     enum class Drag(val code: Int, val end: Char) { Press(0, 'M'), Move(32, 'M'), Release(0, 'm') }
@@ -336,6 +337,7 @@ class ServerConnection(
             return
         }
         remember()
+        start = null
         wanted = name
         windowId = window?.id
         window?.let { _finished.value -= it.id }
@@ -346,8 +348,8 @@ class ServerConnection(
 
     /** Makes a session and joins it; [text] is typed there and only [run] presses Enter. */
     fun newSession(name: String, folder: String, text: String? = null, run: Boolean = false) {
-        start = Start(folder, text, run)
         switchSession(name)
+        start = Start(folder, text, run)
     }
 
     fun renameSession(from: String, to: String) {
@@ -407,6 +409,8 @@ class ServerConnection(
         var failures = 0
         while (true) {
             val server = host.server(serverId) ?: return fail(Failure.Unreachable)
+            // Older calls are answered by this attempt; one that comes during it means another at once.
+            while (wake.tryReceive().isSuccess) Unit
             val outcome = try {
                 host.connect(server, ::askTrust)
             } catch (e: CancellationException) {
@@ -451,7 +455,6 @@ class ServerConnection(
             failures++
             val offline = !host.isOnline()
             _state.value = ConnState.Reconnecting(SystemClock.elapsedRealtime() + pause, reason, offline)
-            while (wake.tryReceive().isSuccess) Unit
             if (withTimeoutOrNull(pause) { wake.receive() } != null) failures = 0
             _state.value = ConnState.Reconnecting(null, reason, !host.isOnline())
         }
@@ -501,7 +504,8 @@ class ServerConnection(
                 val size = emulator.dimensions
                 current.openTerminal(plan.command, size.columns, size.rows).also {
                     val now = emulator.dimensions
-                    if (now.columns != size.columns || now.rows != size.rows) it.resize(now.columns, now.rows)
+                    // Writes to the network, which Android forbids on the main thread.
+                    if (now.columns != size.columns || now.rows != size.rows) withContext(Dispatchers.IO) { it.resize(now.columns, now.rows) }
                 }
             } catch (_: java.io.IOException) {
                 return End.Lost

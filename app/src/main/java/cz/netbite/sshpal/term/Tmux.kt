@@ -60,7 +60,7 @@ data class TmuxWindow(
 }
 
 /** One pane of the open window, in cells. */
-data class TmuxPane(val left: Int, val top: Int, val width: Int, val height: Int)
+data class TmuxPane(val id: String, val left: Int, val top: Int, val width: Int, val height: Int)
 
 /** A line between panes: column (upright) or row [at], running [from]..[to]; all counted from 0. */
 data class PaneBorder(val upright: Boolean, val at: Int, val from: Int, val to: Int)
@@ -202,13 +202,17 @@ class Tmux(private val phoneTag: String) {
         } else {
             val target = shellQuote("=$phone:")
             buildString {
-                append("exec tmux -u$features new-session -t ${shellQuote(base?.id ?: "=$baseName")} -s ${shellQuote(phone)}")
+                append("set -- new-session -t ${shellQuote(base?.id ?: "=$baseName")} -s ${shellQuote(phone)}")
                 append(" \\; set-option -t $target @sshpal ${shellQuote(baseName)}")
                 append(" \\; set-option -t $target status off")
                 append(" \\; set-option -t $target mouse on")
                 // Older versions cannot do this; there the phone's session waits for the next visit.
                 if (version >= 3.4) append(" \\; set-option -t $target destroy-unattached keep-last")
-                if (windowId != null && base != null) append(" \\; select-window -t ${shellQuote("=$phone:$windowId")}")
+                // A window closed meanwhile would end the whole chain, and the terminal with it.
+                if (windowId != null && base != null) {
+                    append("; tmux list-windows -t ${shellQuote(base.id)} -F '#{window_id}' | grep -qxF '$windowId' && set -- \"\$@\" \\; select-window -t ${shellQuote("=$phone:$windowId")}")
+                }
+                append("; exec tmux -u$features \"\$@\"")
             }
         }
         return AttachPlan.Tmux(baseName, prepare.toString(), terminalCommand("$ENV; $command"))
@@ -216,11 +220,12 @@ class Tmux(private val phoneTag: String) {
 
     fun windowsScript(base: String): String =
         "$ENV; tmux -u list-windows -t ${shellQuote("=${phoneName(base)}:")} -F '$WINDOW_FORMAT'; " +
-            "tmux list-panes -t ${shellQuote("=${phoneName(base)}:")} -F '%#{pane_left}\t#{pane_top}\t#{pane_width}\t#{pane_height}'"
+            "tmux list-panes -t ${shellQuote("=${phoneName(base)}:")} -F '#{pane_id}\t#{pane_left}\t#{pane_top}\t#{pane_width}\t#{pane_height}'"
 
     /** Panes of the open window, from the same answer as the windows. */
     fun parsePanes(output: String): List<TmuxPane> = output.lines().filter { it.startsWith("%") }.mapNotNull { line ->
-        line.drop(1).split('\t').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 4 }?.let { TmuxPane(it[0], it[1], it[2], it[3]) }
+        val f = line.split('\t')
+        f.drop(1).mapNotNull { it.toIntOrNull() }.takeIf { it.size == 4 }?.let { TmuxPane(f[0], it[0], it[1], it[2], it[3]) }
     }
 
     fun parseWindows(output: String): List<TmuxWindow> = output.lines().mapNotNull { line ->
@@ -282,6 +287,8 @@ class Tmux(private val phoneTag: String) {
 
     fun toggleZoom(windowId: String) = "$ENV; tmux resize-pane -Z -t $windowId"
     fun nextPane(windowId: String) = "$ENV; tmux select-pane -t $windowId.+"
+
+    fun selectPane(paneId: String) = "$ENV; tmux select-pane -t '$paneId'"
 
     fun closeWindow(windowId: String) = "$ENV; tmux kill-window -t $windowId"
 

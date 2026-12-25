@@ -68,7 +68,7 @@ class ReadingTest {
     }
 
     @Test fun readsPanesIntoLines() {
-        val panes = tmux.parsePanes("@1\t0\tx\n%0\t0\t20\t30\n%21\t0\t39\t15\n%21\t16\t39\t14")
+        val panes = tmux.parsePanes("@1\t0\tx\n%0\t0\t0\t20\t30\n%2\t21\t0\t39\t15\n%3\t21\t16\t39\t14")
         assertEquals(listOf(cz.netbite.sshpal.term.PaneBorder(true, 20, 0, 29), cz.netbite.sshpal.term.PaneBorder(false, 15, 21, 59)), cz.netbite.sshpal.term.bordersOf(panes))
         val cell = androidx.compose.ui.geometry.Size(10f, 20f)
         fun near(x: Float, y: Float) = cz.netbite.sshpal.ui.borderNear(cz.netbite.sshpal.term.bordersOf(panes), androidx.compose.ui.geometry.Offset(x, y), cell, 40f, 25f)
