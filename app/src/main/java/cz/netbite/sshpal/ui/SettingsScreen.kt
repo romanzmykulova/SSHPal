@@ -1,11 +1,11 @@
 package cz.netbite.sshpal.ui
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
-import android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+import android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -47,9 +48,9 @@ import cz.netbite.sshpal.SettingsState
 import cz.netbite.sshpal.SshPalApp
 import cz.netbite.sshpal.ui.festive.FestiveMode
 
-@SuppressLint("BatteryLife")
+/** The app's own page in Android's settings; the person chooses there, the app asks for no right to do it. */
 fun askForBattery(context: Context) {
-    runCatching { context.startActivity(Intent(ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))) }
+    runCatching { context.startActivity(Intent(ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))) }
 }
 
 fun unrestricted(context: Context) =
@@ -63,6 +64,7 @@ fun SettingsScreen(app: SshPalApp, nav: Navigator) {
     val lifecycle = LocalLifecycleOwner.current
     LaunchedEffect(Unit) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { free = unrestricted(context) } }
     val title = stringResource(R.string.unlock_title)
+    val transfer = rememberTransfer(app)
 
     SettingsView(
         state, free, AppLock.available(context), nav::back,
@@ -73,6 +75,8 @@ fun SettingsScreen(app: SshPalApp, nav: Navigator) {
             else app.lock.ask(context as FragmentActivity, title) { app.settings.update { it.copy(lock = false) } }
         },
         onChange = app.settings::update,
+        transfer = transfer,
+        onRead = { nav.open(Route.Read(it)) },
     )
 }
 
@@ -85,6 +89,8 @@ fun SettingsView(
     onAllow: () -> Unit,
     onLock: (Boolean) -> Unit,
     onChange: ((SettingsState) -> SettingsState) -> Unit,
+    transfer: TransferActions = TransferActions({}, {}),
+    onRead: (Reading) -> Unit = {},
 ) = Page(stringResource(R.string.settings), onBack) { padding ->
     Column(
         Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
@@ -109,6 +115,11 @@ fun SettingsView(
             )
             Toggle(R.string.block_screenshots, R.string.block_screenshots_about, state.blockScreenshots) { on -> onChange { it.copy(blockScreenshots = on) } }
         }
+        SectionTitle(stringResource(R.string.your_servers))
+        Group {
+            Line(R.string.transfer_save, R.string.transfer_save_about, "transfer-save", transfer.save)
+            Line(R.string.transfer_bring, R.string.transfer_bring_about, "transfer-bring", transfer.bring)
+        }
         SectionTitle(stringResource(R.string.festive))
         Group {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -123,6 +134,8 @@ fun SettingsView(
                 }
             }
         }
+        SectionTitle(stringResource(R.string.about))
+        Group { Reading.entries.forEach { Line(it.title, null, "read-${it.name}") { onRead(it) } } }
         Text(
             "SSHPal ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 24.dp, bottom = 24.dp),
@@ -133,6 +146,12 @@ fun SettingsView(
 @Composable
 private fun Group(content: @Composable () -> Unit) =
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = Rounded, modifier = Modifier.fillMaxWidth()) { Column { content() } }
+
+@Composable
+private fun Line(title: Int, about: Int?, tag: String, onClick: () -> Unit) = Column(Modifier.fillMaxWidth().clickable(onClick = onClick).testTag(tag).padding(16.dp)) {
+    Text(stringResource(title), style = MaterialTheme.typography.bodyLarge)
+    if (about != null) Text(stringResource(about), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
 
 @Composable
 private fun Toggle(title: Int, about: Int, on: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) = Row(

@@ -21,7 +21,9 @@ import cz.netbite.sshpal.SshPalApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -32,6 +34,7 @@ class ConnectionService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var cpu: PowerManager.WakeLock? = null
     private var wifi: WifiManager.WifiLock? = null
+    private var letGo: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -44,7 +47,7 @@ class ConnectionService : Service() {
         )
         show(getString(R.string.notification_connecting))
         scope.launch {
-            combine(app.connections.states, app.repository.observeAll(), app.settings.state) { states, servers, settings ->
+            combine(app.connections.states, app.repository.observeAll(), app.settings.state, app.visible) { states, servers, settings, visible ->
                 val live = states.filterValues { it.isLive }
                 val names = servers.filter { it.id in live }.joinToString { it.name }
                 val text = when {
@@ -53,7 +56,8 @@ class ConnectionService : Service() {
                     live.values.all { it.hasLink } -> getString(R.string.notification_connected, names)
                     else -> getString(R.string.notification_connecting)
                 }
-                text to (settings.stayAwake && live.isNotEmpty())
+                // In use the screen keeps the phone awake by itself.
+                text to (settings.stayAwake && live.isNotEmpty() && !visible)
             }.distinctUntilChanged().collect { (text, awake) ->
                 hold(awake)
                 if (text == null) stopSelf() else show(text)
@@ -95,19 +99,31 @@ class ConnectionService : Service() {
     private fun hold(on: Boolean) {
         if (on && cpu == null) {
             cpu = getSystemService(PowerManager::class.java)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sshpal:connection").apply { acquire() }
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sshpal:connection").apply { acquire(LONGEST) }
             wifi = getSystemService(WifiManager::class.java)
                 .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "sshpal:connection").apply { acquire() }
+            letGo = scope.launch {
+                delay(LONGEST)
+                release()
+            }
         } else if (!on) {
-            cpu?.release()
-            wifi?.release()
+            letGo?.cancel()
+            release()
             cpu = null
-            wifi = null
         }
+    }
+
+    private fun release() {
+        cpu?.let { if (it.isHeld) it.release() }
+        wifi?.let { if (it.isHeld) it.release() }
+        wifi = null
     }
 
     companion object {
         private const val CHANNEL = "connection"
+
+        /** How long a dark phone is kept awake for its connection; after that it reconnects on return. */
+        private const val LONGEST = 60 * 60_000L
         private const val ACTION_DISCONNECT = "cz.netbite.sshpal.DISCONNECT"
 
         fun start(context: Context) {

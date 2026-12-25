@@ -37,6 +37,7 @@ import java.time.LocalDate
 sealed interface Route {
     data object Servers : Route
     data object Settings : Route
+    data class Read(val what: Reading) : Route
     data class Terminal(val server: Long) : Route
     data class Monitor(val server: Long) : Route
     data class EditServer(val server: Long?) : Route
@@ -72,6 +73,7 @@ fun AppRoot(app: SshPalApp, nav: Navigator) {
             when (route) {
                 Route.Servers -> ServersScreen(app, nav)
                 Route.Settings -> SettingsScreen(app, nav)
+                is Route.Read -> ReadingScreen(route.what, nav::back)
                 is Route.Terminal -> TerminalScreen(app, nav, route.server)
                 is Route.Monitor -> MonitorScreen(app, nav, route.server)
                 is Route.EditServer -> EditServerScreen(app, nav, route.server)

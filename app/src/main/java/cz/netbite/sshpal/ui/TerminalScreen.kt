@@ -342,6 +342,19 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
         )
     }
 
+    (state as? ConnState.AskSecret)?.let { ask ->
+        val lines = listOfNotNull(
+            stringResource(R.string.password_wrong).takeIf { ask.wrong },
+            stringResource(R.string.password_key_refused).takeIf { ask.keyRefused && !ask.wrong },
+            ask.question ?: stringResource(R.string.password_kept),
+        )
+        SecretDialog(
+            stringResource(R.string.password_title, server?.address.orEmpty()), lines.joinToString("\n\n"), stringResource(R.string.connect),
+            visible = ask.visible, label = stringResource(if (ask.question == null) R.string.password else R.string.answer),
+            onDismiss = { connection.answerSecret(null) }, onDone = connection::answerSecret,
+        )
+    }
+
     menu?.let { open ->
         TerminalMenus(app, open, connection, server, commands, windows, session, settings.fontSize, hidden, ::hide, { menu = it }) {
             app.connections.disconnect(serverId)
@@ -384,7 +397,7 @@ fun TerminalTopBar(
                 val word = when (state) {
                     ConnState.Connected, is ConnState.NoSession -> stringResource(R.string.state_connected)
                     is ConnState.Reconnecting -> stringResource(R.string.state_reconnecting)
-                    ConnState.Connecting, is ConnState.AskTrust -> stringResource(R.string.state_connecting)
+                    ConnState.Connecting, is ConnState.AskTrust, is ConnState.AskSecret -> stringResource(R.string.state_connecting)
                     else -> stringResource(R.string.state_failed)
                 }
                 // The low bar over an open keyboard has room for one line; the dot still tells the state.
@@ -821,7 +834,11 @@ fun ConnectionProblem(
         Failure.HostKeyRejected -> stringResource(R.string.host_rejected_title) to stringResource(R.string.host_rejected_text)
         Failure.KeyRefused -> stringResource(R.string.key_refused_title) to stringResource(R.string.key_refused_text, server?.username.orEmpty())
         Failure.BadKey -> stringResource(R.string.bad_key_title) to stringResource(R.string.key_unreadable)
-        Failure.NoKey -> stringResource(R.string.no_key_title) to stringResource(R.string.no_key_text)
+        Failure.NoPassword -> stringResource(R.string.no_password_title) to stringResource(R.string.no_password_text)
+        Failure.NoSuchName -> stringResource(R.string.no_name_title) to stringResource(R.string.no_name_text, server?.host.orEmpty())
+        Failure.PortClosed -> stringResource(R.string.port_closed_title) to stringResource(R.string.port_closed_text, server?.host.orEmpty(), server?.port ?: 22)
+        Failure.Silent -> stringResource(R.string.unreachable_title) to stringResource(R.string.silent_text, server?.host.orEmpty(), server?.port ?: 22)
+        Failure.NotSsh -> stringResource(R.string.not_ssh_title) to stringResource(R.string.not_ssh_text, server?.port ?: 22)
         Failure.Attach -> stringResource(R.string.attach_failed_title) to failure.detail
         Failure.Unreachable -> stringResource(R.string.unreachable_title) to stringResource(R.string.unreachable_text, server?.host.orEmpty(), failure.detail)
     }
@@ -838,7 +855,7 @@ fun ConnectionProblem(
                         Failure.HostKeyChanged -> TextButton({ confirming = true }) {
                             Text(stringResource(R.string.host_changed_accept), color = MaterialTheme.colorScheme.error)
                         }
-                        Failure.NoKey, Failure.BadKey -> Button(onEdit) { Text(stringResource(R.string.set_key)) }
+                        Failure.BadKey -> Button(onEdit) { Text(stringResource(R.string.set_key)) }
                         else -> {
                             Button(onRetry) { Text(stringResource(if (failure == null) R.string.connect else R.string.try_again)) }
                             if (failure != null) TextButton(onEdit) { Text(stringResource(R.string.edit)) }

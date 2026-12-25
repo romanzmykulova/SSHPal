@@ -64,6 +64,7 @@ fun ServersScreen(app: SshPalApp, nav: Navigator) {
     val states by app.connections.states.collectAsStateWithLifecycle(emptyMap())
     val settings by app.settings.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val transfer = rememberTransfer(app)
     ServersView(
         servers, states,
         onOpen = { nav.show(Route.Terminal(it.id)) },
@@ -75,6 +76,7 @@ fun ServersScreen(app: SshPalApp, nav: Navigator) {
             app.settings.update { it.copy(batteryAsked = true) }
             if (allow) askForBattery(context)
         },
+        onBring = transfer.bring,
     )
 }
 
@@ -88,10 +90,11 @@ fun ServersView(
     onSettings: () -> Unit,
     askBattery: Boolean = false,
     onBattery: (Boolean) -> Unit = {},
+    onBring: () -> Unit = {},
 ) {
     val season = LocalSeason.current
     if (season != Season.None && servers != null) {
-        FestiveServers(season, servers, states, onOpen, onMonitor, onEdit, onSettings, askBattery, onBattery)
+        FestiveServers(season, servers, states, onOpen, onMonitor, onEdit, onSettings, askBattery, onBattery, onBring)
         return
     }
     Page(
@@ -123,6 +126,7 @@ fun ServersView(
                     modifier = Modifier.widthIn(max = 340.dp),
                 )
                 Button({ onEdit(null) }, Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.add_server)) }
+                TextButton(onBring) { Text(stringResource(R.string.transfer_bring)) }
             }
             else -> LazyColumn(
                 Modifier.fillMaxSize().padding(padding),
@@ -160,6 +164,7 @@ private fun FestiveServers(
     onSettings: () -> Unit,
     askBattery: Boolean,
     onBattery: (Boolean) -> Unit,
+    onBring: () -> Unit,
 ) = Scaffold(
     contentWindowInsets = WindowInsets.navigationBars,
     floatingActionButton = {
@@ -202,6 +207,7 @@ private fun FestiveServers(
                 Text(stringResource(R.string.no_servers), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
                 Text(stringResource(R.string.no_servers_text), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 340.dp))
                 Button({ onEdit(null) }) { Text(stringResource(R.string.add_server)) }
+                TextButton(onBring) { Text(stringResource(R.string.transfer_bring)) }
             }
         }
         items(servers, key = { it.id }) {
@@ -221,7 +227,7 @@ private fun ServerCard(
     val (label, color) = when (state) {
         ConnState.Connected, is ConnState.NoSession -> stringResource(R.string.state_connected) to MaterialTheme.status.fine
         is ConnState.Reconnecting -> stringResource(R.string.state_reconnecting) to MaterialTheme.status.warn
-        ConnState.Connecting, is ConnState.AskTrust -> stringResource(R.string.state_connecting) to MaterialTheme.status.warn
+        ConnState.Connecting, is ConnState.AskTrust, is ConnState.AskSecret -> stringResource(R.string.state_connecting) to MaterialTheme.status.warn
         is ConnState.Failed -> stringResource(R.string.state_failed) to MaterialTheme.status.bad
         else -> null to MaterialTheme.status.quiet
     }

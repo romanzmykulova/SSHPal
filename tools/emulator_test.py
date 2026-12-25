@@ -425,6 +425,44 @@ def _():
     assert pane().strip().endswith("systemctl restart sshpal-demo.service"), "something ran"
 
 
+@step("servers go into a file with a password and come back from it")
+def _():
+    for _ in range(3):
+        if there(desc="Settings"): break
+        shell("input keyevent 4"); time.sleep(0.8)
+    tap(desc="Settings")
+    for _ in range(5):
+        if there(tag="transfer-bring"): break
+        shell("input swipe 500 1500 500 1000 300"); time.sleep(0.5)
+    shot("settings")
+    tap(tag="transfer-save")
+    tap(text="Password"); type_text("correct-horse")
+    tap(text="The same password again"); type_text("correct-horse")
+    shell("input keyevent 4"); time.sleep(0.6)
+    shot("transfer-password")
+    tap(text="Save")
+    # Android's own file dialog.
+    end = time.time() + 30
+    while not (there(text="SAVE") or there(text="Save")) and time.time() < end: time.sleep(0.5)
+    shot("file-dialog")
+    tap(text="SAVE") if there(text="SAVE") else tap(text="Save")
+    find(30, text="1 server saved"); tap(text="OK")
+    tap(tag="transfer-bring")
+    tap(30, contains="sshpal-servers")
+    tap(text="Password"); type_text("wrong-horse"); shell("input keyevent 4"); time.sleep(0.5)
+    tap(text="Bring them"); find(30, contains="does not open the file")
+    tap(text="Password"); type_text("correct-horse"); shell("input keyevent 4"); time.sleep(0.5)
+    tap(text="Bring them"); find(30, text="0 servers added"); find(contains="was here already")
+    shot("transfer-done"); tap(text="OK")
+    for _ in range(4):
+        if there(tag="read-Privacy"): break
+        shell("input swipe 500 1500 500 900 300"); time.sleep(0.5)
+    tap(tag="read-Privacy"); find(contains="collects nothing about you"); shell("input keyevent 4"); time.sleep(0.6)
+    tap(tag="read-Licences"); find(contains="Thank you"); shell("input keyevent 4"); time.sleep(0.6)
+    shell("input keyevent 4"); time.sleep(0.6)
+    tap(text="Studio box"); find(tag="terminal")
+
+
 @step("with a PIN the app locks")
 def _():
     shell("locksettings set-pin 1234"); shell(f"am force-stop {PKG}")

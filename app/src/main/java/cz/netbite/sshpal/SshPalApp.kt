@@ -38,6 +38,9 @@ open class SshPalApp : Application() {
     val monitors by lazy { Monitors(repository, connections) }
     val lock by lazy { AppLock(settings) }
 
+    /** Some screen of the app is in front of the person. */
+    val visible = MutableStateFlow(false)
+
     /** Set when a command was typed into a window without running it; the terminal then says so. */
     val typedNotice = MutableStateFlow(false)
 

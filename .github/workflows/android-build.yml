@@ -25,7 +25,7 @@ jobs:
       - name: Build and test
         run: |
           set -o pipefail
-          build() { ./gradlew assembleRelease testDebugUnitTest "$@" 2>&1 | tee "$RUNNER_TEMP/build.log"; }
+          build() { ./gradlew assembleRelease bundleRelease testDebugUnitTest "$@" 2>&1 | tee "$RUNNER_TEMP/build.log"; }
           build || { sleep 20; build --stacktrace; } || {
             # Annotations are readable without signing in; logs are not.
             why=$(grep -E '^e: |FAILED|went wrong|Could not|Exception:|Error:|^> ' "$RUNNER_TEMP/build.log" | head -n 40 | cut -c1-300 | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')
@@ -53,7 +53,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: sshpal-apk
-          path: sshpal.apk
+          path: |
+            sshpal.apk
+            app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
 
       - name: Publish release (tags only)

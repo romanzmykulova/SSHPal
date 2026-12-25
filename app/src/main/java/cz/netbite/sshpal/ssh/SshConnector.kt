@@ -13,7 +13,13 @@ import net.schmizz.sshj.common.Buffer
 import net.schmizz.sshj.common.SecurityUtils
 import net.schmizz.sshj.transport.verification.HostKeyVerifier
 import net.schmizz.sshj.userauth.UserAuthException
+import net.schmizz.sshj.userauth.keyprovider.KeyProvider
+import net.schmizz.sshj.userauth.method.AuthKeyboardInteractive
+import net.schmizz.sshj.userauth.method.AuthNone
+import net.schmizz.sshj.userauth.method.AuthPublickey
+import net.schmizz.sshj.userauth.method.ChallengeResponseProvider
 import net.schmizz.sshj.userauth.password.PasswordUtils
+import net.schmizz.sshj.userauth.password.Resource
 import java.security.MessageDigest
 import java.security.PublicKey
 import java.util.Base64
@@ -27,33 +33,44 @@ sealed interface ConnectOutcome {
 
     /** Repeating this would get the phone banned, so nobody retries it alone. */
     data object KeyRefused : ConnectOutcome
+
+    /** The server wants a password: there was none yet, or the one given was [wrong]. [keyRefused]: a key was tried first. */
+    data class PasswordWanted(val wrong: Boolean, val keyRefused: Boolean) : ConnectOutcome
     data class BadKey(val message: String) : ConnectOutcome
-    data class Failure(val message: String) : ConnectOutcome
+    data class Failure(val message: String, val cause: Reach = Reach.Other) : ConnectOutcome
 }
+
+/** Why a server could not be reached, as far as the phone can tell. */
+enum class Reach { NoSuchName, PortClosed, Silent, NotSsh, Other }
 
 class SshConnector {
 
     suspend fun connect(
         workspace: WorkspaceEntity,
-        privateKeyPem: String,
+        privateKeyPem: String?,
         passphrase: String?,
         onUnknownHost: suspend (fingerprint: String) -> Boolean,
+        password: String? = null,
+        /** Answers what a server asks beside the password, such as a one-time code; null gives up. */
+        onQuestion: suspend (question: String, visible: Boolean) -> String? = { _, _ -> null },
     ): ConnectOutcome {
-        val first = attempt(workspace, privateKeyPem, passphrase, null, onUnknownHost)
+        val access = Access(privateKeyPem, passphrase, password, onQuestion)
+        val first = attempt(workspace, access, null, onUnknownHost)
         if (first !is ConnectOutcome.HostKeyMismatch) return first
         // A server has several identities (Ed25519, ECDSA, RSA) and which one it shows depends on
         // both sides' versions. Trust stays if it can prove the very one that was accepted.
         for (family in KEY_FAMILIES) {
-            val again = attempt(workspace, privateKeyPem, passphrase, family, onUnknownHost)
-            if (again is ConnectOutcome.Success || again is ConnectOutcome.KeyRefused) return again
+            val again = attempt(workspace, access, family, onUnknownHost)
+            if (again is ConnectOutcome.Success || again is ConnectOutcome.KeyRefused || again is ConnectOutcome.PasswordWanted) return again
         }
         return first
     }
 
+    private class Access(val pem: String?, val passphrase: String?, val password: String?, val onQuestion: suspend (String, Boolean) -> String?)
+
     private suspend fun attempt(
         workspace: WorkspaceEntity,
-        privateKeyPem: String,
-        passphrase: String?,
+        access: Access,
         keyFamily: String?,
         onUnknownHost: suspend (String) -> Boolean,
     ): ConnectOutcome = withContext(Dispatchers.IO) {
@@ -74,14 +91,20 @@ class SshConnector {
         try {
             client.connect(workspace.host, workspace.port)
             client.socket?.tcpNoDelay = true
-            val keys = try {
-                val unlock = passphrase?.takeIf { it.isNotEmpty() }?.let { PasswordUtils.createOneOff(it.toCharArray()) }
-                client.loadKeys(privateKeyPem, null, unlock).also { it.private }
-            } catch (e: Exception) {
-                drop()
-                return@withContext ConnectOutcome.BadKey(e.message ?: e::class.java.simpleName)
+            val keys = access.pem?.let { pem ->
+                try {
+                    val unlock = access.passphrase?.takeIf { it.isNotEmpty() }?.let { PasswordUtils.createOneOff(it.toCharArray()) }
+                    client.loadKeys(pem, null, unlock).also { it.private }
+                } catch (e: Exception) {
+                    drop()
+                    return@withContext ConnectOutcome.BadKey(e.message ?: e::class.java.simpleName)
+                }
             }
-            client.authPublickey(workspace.username, keys)
+            // The host key was proven above, so a password never travels to a stranger.
+            refusal(client, workspace.username, keys, access)?.let {
+                drop()
+                return@withContext it
+            }
             // Keeps the path through mobile NATs open and notices a dead one after three silent rounds.
             (client.connection.keepAlive as? KeepAliveRunner)?.maxAliveCount = 3
             client.connection.keepAlive.keepAliveInterval = 15
@@ -96,8 +119,59 @@ class SshConnector {
             verifier.mismatch ?: when {
                 verifier.rejected -> ConnectOutcome.HostKeyRejected
                 e is UserAuthException -> ConnectOutcome.KeyRefused
-                else -> ConnectOutcome.Failure(e.message ?: e::class.java.simpleName)
+                else -> ConnectOutcome.Failure(e.message ?: e::class.java.simpleName, reach(e))
             }
+        }
+    }
+
+    /** Null when the server let us in. */
+    private fun refusal(client: SSHClient, user: String, keys: KeyProvider?, access: Access): ConnectOutcome? {
+        // Without a key an empty attempt still makes the server say what it accepts.
+        val opening = if (keys != null) AuthPublickey(keys) else AuthNone()
+        if (runCatchingAuth { client.auth(user, opening) }) return null
+        val allowed = client.userAuth.allowedMethods.toList()
+        // A server that took the key and wants more has not refused it.
+        val keyRefused = keys != null && !client.userAuth.hadPartialSuccess()
+        val byPassword = "password" in allowed
+        val byQuestions = "keyboard-interactive" in allowed
+        if (!byPassword && !byQuestions) return ConnectOutcome.KeyRefused
+        if (access.password == null && (byPassword || keys == null || keyRefused)) return ConnectOutcome.PasswordWanted(wrong = false, keyRefused)
+        if (byPassword && runCatchingAuth { client.authPassword(user, access.password) }) return null
+        if (byQuestions && runCatchingAuth { client.auth(user, AuthKeyboardInteractive(Answers(access))) }) return null
+        return ConnectOutcome.PasswordWanted(wrong = true, keyRefused)
+    }
+
+    private inline fun runCatchingAuth(attempt: () -> Unit): Boolean = try {
+        attempt()
+        true
+    } catch (_: UserAuthException) {
+        false
+    }
+
+    /** Gives the password once to the question for it, and passes every other question on to the person. */
+    private class Answers(private val access: Access) : ChallengeResponseProvider {
+        private var given = false
+        override fun getSubmethods(): List<String> = emptyList()
+        override fun init(resource: Resource<*>?, name: String?, instruction: String?) = Unit
+        override fun shouldRetry() = false
+        override fun getResponse(prompt: String?, echo: Boolean): CharArray {
+            if (access.password != null && !given && !echo) {
+                given = true
+                return access.password.toCharArray()
+            }
+            return runBlocking { access.onQuestion(prompt.orEmpty().trim(), echo) }.orEmpty().toCharArray()
+        }
+    }
+
+    private fun reach(e: Throwable): Reach {
+        val chain = generateSequence(e) { it.cause }.take(6).toList()
+        val text = chain.joinToString(" ") { it.message.orEmpty() }.lowercase()
+        return when {
+            chain.any { it is java.net.UnknownHostException } -> Reach.NoSuchName
+            "refused" in text -> Reach.PortClosed
+            chain.any { it is java.net.SocketTimeoutException || it is java.net.NoRouteToHostException } || "timed out" in text || "unreachable" in text -> Reach.Silent
+            "identification" in text || "protocol" in text -> Reach.NotSsh
+            else -> Reach.Other
         }
     }
 

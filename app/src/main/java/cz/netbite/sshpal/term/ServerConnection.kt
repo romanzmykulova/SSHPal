@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.Color
 import cz.netbite.sshpal.data.WorkspaceEntity
 import cz.netbite.sshpal.ssh.ConnectOutcome
 import cz.netbite.sshpal.ssh.ExecResult
+import cz.netbite.sshpal.ssh.Reach
 import cz.netbite.sshpal.ssh.SshLink
 import cz.netbite.sshpal.ssh.TerminalChannel
 import kotlinx.coroutines.CancellationException
@@ -37,6 +38,8 @@ sealed interface ConnState {
 
     /** First contact: the person compares the fingerprint. */
     data class AskTrust(val fingerprint: String) : ConnState
+    /** The server asks something: its password when [question] is null, else for example a one-time code. */
+    data class AskSecret(val question: String?, val visible: Boolean = false, val wrong: Boolean = false, val keyRefused: Boolean = false) : ConnState
     data object Connected : ConnState
 
     /**
@@ -52,18 +55,18 @@ sealed interface ConnState {
     data object Ended : ConnState
     data class Failed(val why: Failure, val detail: String = "", val stored: String = "") : ConnState
 
-    val isLive: Boolean get() = this is Connecting || this is AskTrust || hasLink || this is Reconnecting
+    val isLive: Boolean get() = this is Connecting || this is AskTrust || this is AskSecret || hasLink || this is Reconnecting
 
     /** Commands beside the terminal work. */
     val hasLink: Boolean get() = this is Connected || this is NoSession
 }
 
-enum class Failure { HostKeyChanged, HostKeyRejected, KeyRefused, BadKey, NoKey, Attach, Unreachable }
+enum class Failure { HostKeyChanged, HostKeyRejected, KeyRefused, BadKey, NoPassword, Attach, Unreachable, NoSuchName, PortClosed, Silent, NotSsh }
 
 /** What the connection needs from the outside; the app provides Room and the vault, tests provide plain values. */
 interface ConnectionHost {
     suspend fun server(id: Long): WorkspaceEntity?
-    suspend fun connect(server: WorkspaceEntity, onUnknownHost: suspend (String) -> Boolean): ConnectOutcome?
+    suspend fun connect(server: WorkspaceEntity, password: String?, onUnknownHost: suspend (String) -> Boolean, onQuestion: suspend (String, Boolean) -> String?): ConnectOutcome
     suspend fun trustHostKey(id: Long, fingerprint: String)
     fun isOnline(): Boolean
     fun lastSession(id: Long): Pair<String, Long>?
@@ -147,6 +150,10 @@ class ServerConnection(
     private val commands = Channel<(TerminalChannel) -> Unit>(Channel.UNLIMITED)
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private var trust: CompletableDeferred<Boolean>? = null
+    private var secret: CompletableDeferred<String?>? = null
+
+    /** Kept only in memory and only while connected, so that a drop needs no new typing. */
+    private var password: String? = null
     private var job: Job? = null
 
     @Volatile private var link: SshLink? = null
@@ -178,6 +185,7 @@ class ServerConnection(
         remember()
         job?.cancel()
         job = null
+        password = null
         drop(polite = true)
         _state.value = ConnState.Idle
     }
@@ -190,6 +198,11 @@ class ServerConnection(
 
     fun answerTrust(trusted: Boolean) {
         trust?.complete(trusted)
+    }
+
+    /** Null means the person gave up. */
+    fun answerSecret(text: String?) {
+        secret?.complete(text)
     }
 
     /** Called when the network changed or the screen came back: tries at once, or proves the link is alive. */
@@ -217,7 +230,8 @@ class ServerConnection(
 
     /** tmux takes the wheel as an xterm mouse report and scrolls the pane under it. */
     fun wheel(up: Boolean, column: Int, row: Int, times: Int) {
-        if (_session.value == null) return
+        val base = _session.value ?: return
+        val begins = up && !_scrolled.value
         if (up) _scrolled.value = true
         val report = "\u001b[<${if (up) 64 else 65};$column;${row}M".repeat(times).toByteArray()
         commands.trySend { it.write(report) }
@@ -226,6 +240,14 @@ class ServerConnection(
             delay(250)
             refreshWindows()
         }
+        // The mark tells the server which scrolled view to end when this phone goes away.
+        if (begins) commands.trySend { runBlocking { exec(tmux.markScrolled(base), PROBE_TIMEOUT) } }
+    }
+
+    /** The app went out of sight: whoever sits at the computer gets the present back. */
+    fun outOfSight() {
+        val base = _session.value ?: return
+        if (_scrolled.value) scope.launch { exec(tmux.leaveScrolled(base, onlyIfWatched = true), PROBE_TIMEOUT) }
     }
 
     /** Queued with the input, so what is typed next reaches the program and not tmux. */
@@ -282,7 +304,7 @@ class ServerConnection(
         _finished.value -= window.id
         _windows.value = _windows.value.map { it.copy(active = it.id == window.id, bell = it.bell && it.id != window.id) }
         // In the input queue: what is typed right after the tap belongs to the new window.
-        commands.trySend { runBlocking { exec(tmux.selectWindow(base, window.id), PROBE_TIMEOUT) } }
+        commands.trySend { runBlocking { exec(tmux.selectWindow(base, window.id, leaving = _scrolled.value), PROBE_TIMEOUT) } }
     }
 
     fun newWindow(folder: String, text: String? = null, run: Boolean = false, name: String? = null) {
@@ -412,13 +434,13 @@ class ServerConnection(
             // Older calls are answered by this attempt; one that comes during it means another at once.
             while (wake.tryReceive().isSuccess) Unit
             val outcome = try {
-                host.connect(server, ::askTrust)
+                host.connect(server, password, ::askTrust, ::askSecret)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // The phone's keystore can refuse to open the vault, for example after its lock was reset.
                 return fail(Failure.BadKey, e.message.orEmpty())
-            } ?: return fail(Failure.NoKey)
+            }
             var reason: String? = null
             when (outcome) {
                 is ConnectOutcome.Success -> {
@@ -444,10 +466,25 @@ class ServerConnection(
                     return fail(Failure.HostKeyChanged, outcome.newFingerprint, outcome.storedFingerprint)
                 ConnectOutcome.HostKeyRejected -> return fail(Failure.HostKeyRejected)
                 ConnectOutcome.KeyRefused -> return fail(Failure.KeyRefused)
+                is ConnectOutcome.PasswordWanted -> {
+                    password = ask(ConnState.AskSecret(null, wrong = outcome.wrong, keyRefused = outcome.keyRefused))
+                        ?: return fail(if (outcome.keyRefused) Failure.KeyRefused else Failure.NoPassword)
+                    // At once: nothing failed, the server only waits for the answer.
+                    continue
+                }
                 is ConnectOutcome.BadKey -> return fail(Failure.BadKey, outcome.message)
                 is ConnectOutcome.Failure -> {
                     // On the very first try a wrong address should say so instead of trying for ever.
-                    if (!everConnected && host.isOnline()) return fail(Failure.Unreachable, outcome.message)
+                    if (!everConnected && host.isOnline()) return fail(
+                        when (outcome.cause) {
+                            Reach.NoSuchName -> Failure.NoSuchName
+                            Reach.PortClosed -> Failure.PortClosed
+                            Reach.Silent -> Failure.Silent
+                            Reach.NotSsh -> Failure.NotSsh
+                            Reach.Other -> Failure.Unreachable
+                        },
+                        outcome.message,
+                    )
                     reason = outcome.message
                 }
             }
@@ -604,6 +641,19 @@ class ServerConnection(
             answer.await().also { if (it) _state.value = ConnState.Connecting }
         } finally {
             trust = null
+        }
+    }
+
+    private suspend fun askSecret(question: String, visible: Boolean): String? = ask(ConnState.AskSecret(question, visible))
+
+    private suspend fun ask(question: ConnState.AskSecret): String? {
+        val answer = CompletableDeferred<String?>()
+        secret = answer
+        _state.value = question
+        return try {
+            answer.await().also { if (it != null) _state.value = ConnState.Connecting }
+        } finally {
+            secret = null
         }
     }
 

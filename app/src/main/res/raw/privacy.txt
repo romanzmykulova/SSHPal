@@ -1,0 +1,31 @@
+SSHPal collects nothing about you. It has no account, no advertising, no statistics and no server of its own.
+
+# What stays on your phone
+
+The servers you save, your saved commands and checks, the settings and an unfinished message. Private keys are encrypted with a key held by the Android keystore. None of it goes into Android's backups.
+
+If the app crashes, it writes the technical cause into a file inside its own storage. The file is not sent anywhere.
+
+# What leaves your phone
+
+Only what you send to your own servers, over an encrypted SSH connection made directly from the phone. The developer cannot see it.
+
+A password for a server is never written to storage. It stays in memory while you are connected, so that a short loss of network does not ask for it again.
+
+If you save your servers to a file, the file is encrypted with the password you choose. You decide where it goes.
+
+# What the app does on your servers
+
+It installs nothing. The monitor reads with ordinary commands while its screen is open. In tmux the app adds a session of its own next to yours and removes it again.
+
+# Permissions
+
+Network, to reach your servers. Notifications, to show that a connection is open and to let you end it. A foreground service, to keep the connection you opened while you use another app. Fingerprint or PIN, checked by Android itself; the app learns only whether it was right.
+
+# Deleting your data
+
+Delete a server in the app, or uninstall the app. Nothing is kept anywhere else, except files you saved yourself.
+
+# Contact
+
+The developer's name and address are on the app's page in Google Play.

@@ -29,7 +29,7 @@
     <string name="unlock">Unlock</string>
     <string name="unlock_title">Unlock SSHPal</string>
     <string name="no_servers">No server yet</string>
-    <string name="no_servers_text">Add a Linux server you can reach over SSH. You need its address, a user name and a key. The app can make the key for you.</string>
+    <string name="no_servers_text">Add a Linux server you can reach over SSH. You need its address, a user name, and a key or a password. The app can make the key for you.</string>
     <string name="add_server">Add server</string>
     <string name="edit_server">Server</string>
     <string name="state_connected">Connected</string>
@@ -45,7 +45,7 @@
     <string name="start_command">Start command</string>
     <string name="start_command_help">Offered under + in the terminal. Holding + starts it at once.</string>
     <string name="key">Key</string>
-    <string name="key_none">No key yet. Make one here, or import one you already use.</string>
+    <string name="key_none">No key yet. Without one the server asks for a password every time. Make a key here, or import one you already use.</string>
     <string name="key_stored">A key is saved on this phone.</string>
     <string name="key_new">New key. Save, then add it to the server.</string>
     <string name="key_make">Make a key</string>
@@ -146,6 +146,34 @@
     <string name="chart_spoken">Chart. Low %1$d %%, average %2$d %%, high %3$d %% at %4$s</string>
     <string name="busiest_then">Busiest at that moment</string>
     <string name="largest_then">Most memory at that moment</string>
+    <string name="ok">OK</string>
+    <string name="password">Password</string>
+    <string name="answer">Answer</string>
+    <string name="password_title">%1$s</string>
+    <string name="password_kept">The password is not saved. The app remembers it until you disconnect.</string>
+    <string name="password_wrong">The server did not accept that. Try again.</string>
+    <string name="password_key_refused">The server does not know this phone\'s key, but it takes a password.</string>
+    <string name="your_servers">Your servers</string>
+    <string name="transfer_save">Save servers and keys to a file</string>
+    <string name="transfer_save_about">For a new phone, or in case you lose this one. Only your password opens the file.</string>
+    <string name="transfer_bring">Bring servers from a file</string>
+    <string name="transfer_bring_about">Adds the servers this phone does not have yet.</string>
+    <string name="transfer_bring_short">Bring them</string>
+    <string name="transfer_password_text">The file will hold the keys to all your servers. Choose a password nobody can guess. Without it the file is useless, to you too.</string>
+    <string name="transfer_password_help">At least %1$d characters</string>
+    <string name="transfer_password_again">The same password again</string>
+    <string name="transfer_busy">One moment…</string>
+    <string name="transfer_open">Password of the file</string>
+    <string name="transfer_open_text">The one you chose when you saved it.</string>
+    <string name="transfer_wrong">That password does not open the file. Try again.</string>
+    <string name="transfer_not_ours">This is not a file with SSHPal servers.</string>
+    <string name="transfer_not_written">The file could not be written.</string>
+    <string name="transfer_saved_text">Keep the file somewhere outside this phone.</string>
+    <string name="about">About</string>
+    <string name="privacy">Privacy</string>
+    <string name="licences">Licences</string>
+    <string name="own_processes">Only this user\'s processes. The server hides the others.</string>
+    <string name="busiest_then_own">Busiest at that moment, of this user\'s processes</string>
     <string name="sessions">Sessions</string>
     <string name="new_window">New window</string>
     <string name="window_actions">Window actions</string>
@@ -212,8 +240,15 @@
     <string name="key_refused_title">The server refused the key</string>
     <string name="key_refused_text">The public key of this phone is not allowed for the user %1$s. Open the server\'s settings, copy the command there and run it on the server.</string>
     <string name="bad_key_title">The saved key does not work</string>
-    <string name="no_key_title">No key for this server</string>
-    <string name="no_key_text">Make a key on this phone or import one you already use.</string>
+    <string name="no_password_title">Not signed in</string>
+    <string name="no_password_text">Connect again to enter the password, or make a key in the server\'s settings and never type it again.</string>
+    <string name="no_name_title">No such address</string>
+    <string name="no_name_text">There is no server called %1$s. Check the address for a typing error.</string>
+    <string name="port_closed_title">SSH does not answer there</string>
+    <string name="port_closed_text">%1$s is there, but nothing accepts SSH on port %2$d. Check the port, and whether the SSH service runs.</string>
+    <string name="silent_text">%1$s is silent on port %2$d. The server may be off, a firewall may be in the way, or this phone needs a VPN such as Tailscale to reach it.</string>
+    <string name="not_ssh_title">That is not an SSH server</string>
+    <string name="not_ssh_text">Something answers on port %1$d, but not SSH. Check the port.</string>
     <string name="set_key">Set up a key</string>
     <string name="attach_failed_title">tmux did not start</string>
     <string name="unreachable_title">No answer from the server</string>
@@ -315,11 +350,11 @@
     <string name="field_unit_hint">The engine\'s systemd unit.</string>
     <string name="connection">Connection</string>
     <string name="stay_awake">Stay connected with the screen off</string>
-    <string name="stay_awake_about">Uses more battery while connected. Without it the app reconnects when you return.</string>
+    <string name="stay_awake_about">For up to an hour, at the price of some battery. After that the app reconnects when you return; your session on the server runs on.</string>
     <string name="battery">Battery limits</string>
-    <string name="battery_about">Android cuts sleeping apps off the network. Allow SSHPal to work without limits, or the connection drops when the phone lies still.</string>
+    <string name="battery_about">Android cuts sleeping apps off the network. On the next page choose Battery, then Unrestricted, and the connection holds while the phone lies still.</string>
     <string name="battery_allowed">SSHPal may work without limits.</string>
-    <string name="battery_allow">Allow</string>
+    <string name="battery_allow">Open settings</string>
     <string name="not_now">Not now</string>
     <string name="security">Security</string>
     <string name="lock_app">Lock the app</string>
@@ -339,9 +374,9 @@
         <item quantity="one">%d window</item>
         <item quantity="other">%d windows</item>
     </plurals>
-    <plurals name="claudes">
-        <item quantity="one">%d Claude running</item>
-        <item quantity="other">%d Claudes running</item>
+    <plurals name="agents">
+        <item quantity="one">%d agent running</item>
+        <item quantity="other">%d agents running</item>
     </plurals>
     <plurals name="needs_attention">
         <item quantity="one">%d thing needs attention</item>
@@ -362,5 +397,17 @@
     <plurals name="end_session_text">
         <item quantity="one">Its %d window closes and the program in it ends, on the computer too.</item>
         <item quantity="other">Its %d windows close and the programs in them end, on the computer too.</item>
+    </plurals>
+    <plurals name="transfer_saved">
+        <item quantity="one">%d server saved</item>
+        <item quantity="other">%d servers saved</item>
+    </plurals>
+    <plurals name="transfer_added">
+        <item quantity="one">%d server added</item>
+        <item quantity="other">%d servers added</item>
+    </plurals>
+    <plurals name="transfer_known">
+        <item quantity="one">%d was here already and stays as it is.</item>
+        <item quantity="other">%d were here already and stay as they are.</item>
     </plurals>
 </resources>

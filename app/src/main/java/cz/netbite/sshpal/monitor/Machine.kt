@@ -65,6 +65,8 @@ data class Machine(
     val database: Database? = null,
     /** Busiest first. */
     val busy: List<Busy> = emptyList(),
+    /** The server hides the processes of others from this user. */
+    val ownOnly: Boolean = false,
 ) {
     val memPercent: Int get() = percent(memTotalKb - memAvailableKb, memTotalKb)
     val swapPercent: Int get() = percent(swapTotalKb - swapFreeKb, swapTotalKb)
@@ -96,7 +98,7 @@ data class Machine(
         fun script(services: List<String>): String = buildString {
             append("export LC_ALL=C\n")
             append("[ -r /proc/stat ] || { echo '## unsupported'; uname -s; exit 0; }\n")
-            append("echo '## host'; uname -n\n")
+            append("echo '## host'; uname -n; [ -r /proc/1/stat ] || echo '## own'\n")
             append("echo '## load'; cat /proc/loadavg; grep -c '^processor' /proc/cpuinfo\n")
             append("echo '## stat'; head -n 1 /proc/stat\n")
             append("echo '## mem'; grep -E '^(MemTotal|MemAvailable|SwapTotal|SwapFree):' /proc/meminfo\n")
@@ -179,6 +181,7 @@ data class Machine(
                 processes = (processes("top") + processes("topmem")).distinctBy { it.pid },
                 claudes = processes("claude"),
                 busy = busy,
+                ownOnly = "own" in parts,
                 pressure = parsePressure(parts, ticks),
                 database = parts["db"]?.let(::parseDatabase),
             )

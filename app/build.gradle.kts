@@ -18,8 +18,8 @@ android {
         applicationId = "cz.netbite.sshpal"
         minSdk = 30
         targetSdk = 36
-        versionCode = 15
-        versionName = "1.4.0"
+        versionCode = 16
+        versionName = "1.5.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
@@ -117,6 +117,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi)
+    testImplementation(libs.mina.sshd)
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.ui.test.junit4)
     debugImplementation(libs.androidx.ui.test.manifest)

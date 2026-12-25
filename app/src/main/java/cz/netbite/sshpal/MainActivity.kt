@@ -73,11 +73,14 @@ class MainActivity : FragmentActivity() {
         super.onStart()
         today = LocalDate.now()
         app.lock.onReturn()
+        app.visible.value = true
         app.connections.checkAll()
     }
 
     override fun onStop() {
         app.lock.onLeave()
+        app.visible.value = false
+        app.connections.outOfSight()
         super.onStop()
     }
 

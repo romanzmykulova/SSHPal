@@ -288,6 +288,28 @@ class ShotTest {
         shot("24-chart-$theme")
     }
 
+    @Test fun newDialogs() = dialogs("dark")
+    @Test @Config(qualifiers = "w384dp-h832dp-notnight-xhdpi") fun newDialogsLight() = dialogs("light")
+
+    private fun dialogs(theme: String) {
+        val id = seed()
+        show(Navigator())
+        val server = WorkspaceEntity(id, "Studio box", "studio.example.com", 22, "root", "")
+        fun draw(name: String, content: @androidx.compose.runtime.Composable () -> Unit) {
+            rule.activity.runOnUiThread { rule.activity.setContent { SshPalTheme(season) { content() } } }
+            settle(500)
+            shot("$name-$theme")
+        }
+        draw("60-password") {
+            cz.netbite.sshpal.ui.SecretDialog("root@studio.example.com", "The server does not know this phone's key, but it takes a password.\n\nThe password is not saved. The app remembers it until you disconnect.", "Connect", onDismiss = {}) {}
+        }
+        draw("61-new-password") { cz.netbite.sshpal.ui.NewPasswordDialog({}) {} }
+        draw("62-silent") { cz.netbite.sshpal.ui.ConnectionProblem(ConnState.Failed(cz.netbite.sshpal.term.Failure.Silent, "timeout"), server, {}, {}, {}) }
+        draw("63-privacy") { cz.netbite.sshpal.ui.ReadingScreen(cz.netbite.sshpal.ui.Reading.Privacy) {} }
+        val nav = Navigator().apply { open(Route.Settings) }
+        draw("64-settings") { AppRoot(app, nav) }
+    }
+
     @Test fun scrolledAndLost() {
         val (id) = openTerminal()
         val c = app.connections.get(id)

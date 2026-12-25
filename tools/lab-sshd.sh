@@ -1,6 +1,6 @@
 #!/bin/bash
 # A throwaway SSH server for tests: own port, keys, home folder and tmux socket, nothing of the real account.
-# usage: lab-sshd.sh start|down|freeze|stop <folder> [port]
+# usage: lab-sshd.sh start|down|cut|freeze|stop <folder> [port]
 set -eu
 cmd=$1; mkdir -p "$2"; dir=$(cd "$2" && pwd); port=${3:-2299}
 tmux_dir=$dir/tmux
@@ -39,6 +39,8 @@ case $cmd in
   start) stop; start ;;
   # Live connections fall silent without closing, as when a phone changes networks; new ones work.
   freeze) sessions > "$dir/frozen.new"; mv "$dir/frozen.new" "$dir/frozen"; kill -STOP $(cat "$dir/frozen") ;;
+  # Connections break off as when a phone loses its network; what ran in them learns it from the closed terminal.
+  cut) for p in $(below "$(cat "$dir/sshd.pid")"); do case $(ps -o comm= -p "$p") in sshd*) kill -9 "$p" ;; esac; done ;;
   # Every connection dies and nobody listens; tmux goes on.
   down) stop ;;
   stop) stop; TMUX_TMPDIR=$tmux_dir tmux kill-server 2>/dev/null || true ;;

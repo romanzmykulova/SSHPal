@@ -160,7 +160,7 @@ fun MonitorScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
     ) { padding ->
         Column(Modifier.padding(padding)) {
             StateStrip(state, connection::checkNow)
-            if (state is ConnState.Failed || state is ConnState.AskTrust || (state == ConnState.Ended && readings.machine == null)) {
+            if (state is ConnState.Failed || state is ConnState.AskTrust || state is ConnState.AskSecret || (state == ConnState.Ended && readings.machine == null)) {
                 // The terminal explains what happened and asks what has to be asked.
                 Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(stringResource(R.string.monitor_not_connected), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -379,7 +379,7 @@ private fun MachinePanel(m: Machine, history: List<Sample>) = Panel {
     Column(Modifier.padding(vertical = 6.dp)) {
         Measure("cpu", {
             Gauge(stringResource(R.string.processor), m.cpuPercent, m.cpuPercent?.let { "$it %" } ?: "…", stringResource(R.string.load_short, "%.1f".format(m.load.first), m.cores), m.loadLevel)
-        }) { HistoryChart(history, { it.cpu }, stringResource(R.string.busiest_then), { s -> s.busiest.map { it.name to "%.1f %%".format(it.amount) } }) }
+        }) { HistoryChart(history, { it.cpu }, stringResource(if (m.ownOnly) R.string.busiest_then_own else R.string.busiest_then), { s -> s.busiest.map { it.name to "%.1f %%".format(it.amount) } }) }
         Measure("memory", {
             Gauge(stringResource(R.string.memory), m.memPercent, "${m.memPercent} %", stringResource(R.string.free_of, size(m.memAvailableKb), size(m.memTotalKb)), m.memLevel)
         }) { HistoryChart(history, { it.memory }, stringResource(R.string.largest_then), { kb(it.largest) }) }
@@ -546,7 +546,7 @@ private fun WorkPanel(sessions: List<TmuxSession>, machine: Machine?, actions: M
         if (sessions.isNotEmpty()) Divider()
         Column(Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 14.dp, vertical = 11.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(pluralStringResource(R.plurals.claudes, claudes.size, claudes.size), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Text(pluralStringResource(R.plurals.agents, claudes.size, claudes.size), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 Text(size(claudes.sumOf { it.memKb }), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -566,6 +566,7 @@ private fun ProcessPanel(m: Machine) = Panel {
     Column(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         ProcessLine(stringResource(R.string.process), stringResource(R.string.processor_short), stringResource(R.string.memory), null)
         m.processes.sortedByDescending { it.cpu }.take(8).forEach { ProcessLine(shortCommand(it.command), "%.0f %%".format(it.cpu), size(it.memKb), null) }
+        if (m.ownOnly) Text(stringResource(R.string.own_processes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
     }
 }
 

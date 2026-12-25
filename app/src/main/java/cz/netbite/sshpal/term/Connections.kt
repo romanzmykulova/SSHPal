@@ -90,6 +90,8 @@ class Connections(
 
     fun disconnectAll() = all.value.keys.forEach(::disconnect)
 
+    fun outOfSight() = all.value.values.forEach { it.outOfSight() }
+
     fun checkAll() = all.value.values.forEach { it.checkNow() }
 
     fun forget(serverId: Long) {
@@ -103,11 +105,13 @@ class Connections(
 
     override suspend fun server(id: Long): WorkspaceEntity? = repository.byId(id)
 
-    override suspend fun connect(server: WorkspaceEntity, onUnknownHost: suspend (String) -> Boolean): ConnectOutcome? {
+    override suspend fun connect(
+        server: WorkspaceEntity, password: String?, onUnknownHost: suspend (String) -> Boolean, onQuestion: suspend (String, Boolean) -> String?,
+    ): ConnectOutcome {
         val (key, passphrase) = withContext(Dispatchers.IO) {
             repository.keys.loadPrivateKey(server.id) to repository.keys.loadPassphrase(server.id)
         }
-        return connector.connect(server, key ?: return null, passphrase, onUnknownHost)
+        return connector.connect(server, key, passphrase, onUnknownHost, password, onQuestion)
     }
 
     override suspend fun trustHostKey(id: Long, fingerprint: String) = repository.dao.setHostKey(id, fingerprint)

@@ -198,7 +198,7 @@ class Tmux(private val phoneTag: String) {
 
         val features = if (version >= 3.2) " -T RGB" else ""
         val command = if (base != null && mine.any { it.name == phone }) {
-            "exec tmux -u$features attach-session -d -t ${shellQuote("=$phone")}"
+            "tmux -u$features attach-session -d -t ${shellQuote("=$phone")}"
         } else {
             val target = shellQuote("=$phone:")
             buildString {
@@ -212,10 +212,11 @@ class Tmux(private val phoneTag: String) {
                 if (windowId != null && base != null) {
                     append("; tmux list-windows -t ${shellQuote(base.id)} -F '#{window_id}' | grep -qxF '$windowId' && set -- \"\$@\" \\; select-window -t ${shellQuote("=$phone:$windowId")}")
                 }
-                append("; exec tmux -u$features \"\$@\"")
+                append("; tmux -u$features \"\$@\"")
             }
         }
-        return AttachPlan.Tmux(baseName, prepare.toString(), terminalCommand("$ENV; $command"))
+        // The shell outlives the terminal for a moment, also when the connection is cut, and tidies up after it.
+        return AttachPlan.Tmux(baseName, prepare.toString(), terminalCommand("$ENV; trap : HUP; $command; ${endScrolled(baseName)}"))
     }
 
     fun windowsScript(base: String): String =
@@ -243,8 +244,23 @@ class Tmux(private val phoneTag: String) {
         return Overview(ownSessions(state).map { it to parseWindows(windows[it.id].orEmpty().joinToString("\n")) }, state.sessions, state.now)
     }
 
-    fun selectWindow(base: String, windowId: String) =
-        "$ENV; tmux select-window -t ${shellQuote("=${phoneName(base)}:$windowId")}"
+    /** Remembers that this phone, and nobody at the computer, scrolled the pane back. */
+    fun markScrolled(base: String): String {
+        val pane = shellQuote("=${phoneName(base)}:")
+        return "$ENV; tmux if-shell -F -t $pane '#{pane_in_mode}' ${shellQuote("set-option -p @sshpal_scrolled 1")}"
+    }
+
+    /** Ends the views this phone scrolled back; a person reading back at the computer keeps the place. */
+    private fun endScrolled(base: String): String =
+        "tmux list-panes -s -t ${shellQuote("=$base:")} -F '#{pane_id} #{pane_in_mode}#{@sshpal_scrolled}' 2>/dev/null | while read -r p m; do " +
+            "[ \"\$m\" = 11 ] && tmux send-keys -t \"\$p\" -X cancel; case \$m in ?1) tmux set-option -pu -t \"\$p\" @sshpal_scrolled;; esac; done 2>/dev/null; :"
+
+    /** @param onlyIfWatched leaves everything as it is when no computer is attached */
+    fun leaveScrolled(base: String, onlyIfWatched: Boolean): String =
+        "$ENV; " + (if (onlyIfWatched) "[ \"\$(tmux display-message -p -t ${shellQuote("=$base:")} '#{session_attached}')\" = 0 ] || { ${endScrolled(base)}; }" else endScrolled(base)) + "; :"
+
+    fun selectWindow(base: String, windowId: String, leaving: Boolean = false) =
+        "$ENV; ${if (leaving) endScrolled(base) + "; " else ""}tmux select-window -t ${shellQuote("=${phoneName(base)}:$windowId")}"
 
     /**
      * Opens a window for the phone only; the computer stays where it is. [text] is typed as if by

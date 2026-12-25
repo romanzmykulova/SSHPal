@@ -59,8 +59,13 @@ class LabTest {
         var last: Pair<String, Long>? = null
         var copied: String? = null
         override suspend fun server(id: Long) = server
-        override suspend fun connect(server: WorkspaceEntity, onUnknownHost: suspend (String) -> Boolean): ConnectOutcome? =
-            if (key.isEmpty()) null else SshConnector().connect(server, key, null, onUnknownHost)
+        /** Outcomes given instead of a real connection, first one first. */
+        val instead = ArrayDeque<(password: String?) -> ConnectOutcome?>()
+        val passwords = mutableListOf<String?>()
+        override suspend fun connect(server: WorkspaceEntity, password: String?, onUnknownHost: suspend (String) -> Boolean, onQuestion: suspend (String, Boolean) -> String?): ConnectOutcome {
+            passwords += password
+            return instead.removeFirstOrNull()?.invoke(password) ?: SshConnector().connect(server, key.ifEmpty { null }, null, onUnknownHost, password, onQuestion)
+        }
         override suspend fun trustHostKey(id: Long, fingerprint: String) { server = server.copy(knownHostKeyFingerprint = fingerprint) }
         override fun isOnline() = online
         override fun lastSession(id: Long) = last
@@ -195,6 +200,71 @@ class LabTest {
         until("picked") { tmux("display-message", "-p", "-t", "=work:", "#{pane_id}") == first.id }
         Thread.sleep(1_200)
         assertFalse("no click reached it", tmux("capture-pane", "-p", "-t", first.id).contains("[<0;"))
+    }
+
+    @Test fun asksForThePasswordOnceAndForgetsItAtTheEnd() {
+        tmux("new-session", "-d", "-s", "work")
+        host.server = host.server.copy(knownHostKeyFingerprint = sh("ssh-keygen", "-lf", "$lab/host_ed25519.pub").split(' ')[1])
+        host.instead += { ConnectOutcome.PasswordWanted(wrong = false, keyRefused = true) }
+        host.instead += { ConnectOutcome.PasswordWanted(wrong = true, keyRefused = true) }
+        val c = ServerConnection(1, Tmux("test"), host, scope).also { open += it }
+        c.connect()
+        until("asked") { c.state.value == ConnState.AskSecret(null, keyRefused = true) }
+        c.answerSecret("first")
+        until("asked again") { c.state.value == ConnState.AskSecret(null, wrong = true, keyRefused = true) }
+        c.answerSecret("second")
+        until("in") { c.state.value == ConnState.Connected }
+        server("down")
+        until("lost") { c.state.value is ConnState.Reconnecting }
+        server("start")
+        c.checkNow()
+        until("back without a question") { c.state.value == ConnState.Connected }
+        assertEquals(listOf(null, "first", "second"), host.passwords.take(3))
+        assertTrue("${host.passwords}", host.passwords.drop(3).all { it == "second" })
+        c.disconnect()
+        host.passwords.clear()
+        c.connect()
+        until("in with the key") { c.state.value == ConnState.Connected }
+        assertEquals("forgotten", listOf<String?>(null), host.passwords)
+        c.disconnect()
+        host.instead += { ConnectOutcome.PasswordWanted(wrong = false, keyRefused = false) }
+        c.connect()
+        until("asked") { c.state.value is ConnState.AskSecret }
+        c.answerSecret(null)
+        until("given up") { (c.state.value as? ConnState.Failed)?.why == Failure.NoPassword }
+    }
+
+    @Test fun leavesNoScrolledViewBehindOnTheComputer() {
+        tmux("new-session", "-d", "-s", "work", "-x", "60", "-y", "20")
+        tmux("new-window", "-d", "-t", "=work:")
+        for (w in 0..1) tmux("send-keys", "-t", "=work:$w", "seq 1 300", "Enter")
+        fun modes() = tmux("list-panes", "-s", "-t", "=work:", "-F", "#{pane_in_mode}").lines()
+        val c = connect()
+        until("windows") { c.windows.value.size == 2 }
+        tmux("copy-mode", "-t", "=work:1")
+        fun scroll() {
+            c.wheel(up = true, column = 5, row = 5, times = 4)
+            until("scrolled") { modes() == listOf("1", "1") }
+            Thread.sleep(700)
+        }
+        scroll()
+        c.selectWindow(c.windows.value[1])
+        until("another window opened") { modes() == listOf("0", "1") }
+        c.selectWindow(c.windows.value[0])
+        Thread.sleep(400)
+        runBlocking { c.refreshWindows() }
+        scroll()
+        c.outOfSight()
+        Thread.sleep(700)
+        assertEquals("nobody at the computer: the place is kept", listOf("1", "1"), modes())
+        server("cut")
+        until("the server tidied up, and only after the phone") { modes() == listOf("0", "1") }
+        until("back") { c.state.value == ConnState.Connected && !c.scrolled.value }
+        c.wheel(up = true, column = 5, row = 5, times = 4)
+        until("scrolled again") { modes() == listOf("1", "1") }
+        Thread.sleep(700)
+        c.disconnect()
+        until("left politely") { modes() == listOf("0", "1") }
     }
 
     @Test fun noticesTmuxTypedInsideTmux() {
@@ -518,7 +588,7 @@ class LabTest {
         assertEquals(Failure.BadKey, (connect().state.value as ConnState.Failed).why)
         host.key = File(lab, "client").readText()
         host.server = host.server.copy(port = 1)
-        assertEquals(Failure.Unreachable, (connect().state.value as ConnState.Failed).why)
+        assertEquals(Failure.PortClosed, (connect().state.value as ConnState.Failed).why)
     }
 
     @Test fun aGeneratedKeyOpensTheServer() {
