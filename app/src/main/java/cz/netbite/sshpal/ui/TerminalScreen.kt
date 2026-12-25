@@ -127,6 +127,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import cz.netbite.sshpal.R
 import cz.netbite.sshpal.SshPalApp
 import cz.netbite.sshpal.data.WorkspaceEntity
+import cz.netbite.sshpal.files.Folders
 import cz.netbite.sshpal.monitor.problemsOf
 import cz.netbite.sshpal.term.ConnState
 import cz.netbite.sshpal.term.Failure
@@ -342,7 +343,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
             }
             (state as? ConnState.NoSession)?.let { none ->
                 val look by connection.look.collectAsStateWithLifecycle()
-                NoSessionPanel(none, server, look, onJoin = { place, s -> connection.switchSession(s.name, place = place) }) { folder, text ->
+                NoSessionPanel(none, server, look, desk.folders, onJoin = { place, s -> connection.switchSession(s.name, place = place) }) { folder, text ->
                     connection.newSession(Tmux.freeName(if (text == RESUME) folder else "", emptyList()), folder, text, run = true)
                 }
             }
@@ -861,7 +862,7 @@ private enum class Gesture { Undecided, Scroll, Pinch, Resize }
 /** Nothing runs in tmux: says so, says why if it is known, and offers a start. */
 @Composable
 fun NoSessionPanel(
-    state: ConnState.NoSession, server: WorkspaceEntity?, look: Look? = null, onJoin: (TmuxPlace?, TmuxSession) -> Unit = { _, _ -> }, onStart: (String, String?) -> Unit,
+    state: ConnState.NoSession, server: WorkspaceEntity?, look: Look? = null, folders: Folders? = null, onJoin: (TmuxPlace?, TmuxSession) -> Unit = { _, _ -> }, onStart: (String, String?) -> Unit,
 ) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     // At the top, and what is found comes below: nothing moves away under a finger.
     Surface(shape = Rounded, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.padding(16.dp).widthIn(max = 420.dp).testTag("no-session")) {
@@ -875,7 +876,7 @@ fun NoSessionPanel(
                 },
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            StartForm(server?.defaultCwd.orEmpty(), emptyList(), server?.startCommand.orEmpty(), onStart = onStart)
+            StartForm(server?.defaultCwd.orEmpty(), emptyList(), server?.startCommand.orEmpty(), known = folders, onStart = onStart)
             look?.let { ElsewhereView(it, null, onJoin = onJoin) { folder -> onStart(folder, RESUME) } }
         }
     }

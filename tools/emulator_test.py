@@ -505,6 +505,23 @@ def demo_repository():
     time.sleep(4)
 
 
+@step("a folder is found by a part of its name, chosen by touch and opened")
+def _():
+    sites = f"{LAB}/home/sites"
+    os.makedirs(f"{sites}/quietshop/docs", exist_ok=True)
+    before = len(tmux("list-windows", "-t", "=work").splitlines())
+    tap(desc="New window"); tap(tag="path"); type_text("quietsh")
+    find(tag=f"suggest:{sites}/quietshop"); shot("path-suggested")
+    # The keyboard is open here, as it is in no other test: neither the choice nor the button may lie under it.
+    tap(tag=f"suggest:{sites}/quietshop"); find(tag=f"suggest:{sites}/quietshop/docs"); find(tag="empty-shell")
+    tap(tag="path-pick"); find(tag="entry:docs"); shot("folder-picker")
+    tap(tag="entry:docs"); find(contains="No folders in here"); tap(tag="pick-this")
+    find(tag="empty-shell"); shot("path-chosen"); tap(tag="empty-shell")
+    until("a window there", lambda: f"{sites}/quietshop/docs" in tmux("list-windows", "-t", "=work", "-F", "#{pane_current_path}"))
+    tmux("kill-window", "-t", "=work:$")
+    until("closed again", lambda: len(tmux("list-windows", "-t", "=work").splitlines()) == before)
+
+
 @step("files open where the terminal stands, and one tap leads back")
 def _():
     demo_repository()
