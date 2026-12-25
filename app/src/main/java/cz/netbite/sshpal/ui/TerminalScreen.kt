@@ -378,12 +378,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
                     val text = draft
                     draft = ""
                     scope.launch {
-                        if (text.isNotEmpty()) {
-                            connection.paste(text)
-                            // Claude Code treats an Enter that arrives with the text as part of the paste.
-                            delay(200)
-                        }
-                        connection.emulator.dispatchKey(0, VTermKey.ENTER)
+                        if (!connection.submit(text)) snackbar.showSnackbar(context.getString(R.string.typed_without_enter))
                     }
                 },
             )
