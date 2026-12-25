@@ -32,6 +32,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import net.schmizz.sshj.sftp.SFTPClient
 import org.connectbot.terminal.TerminalEmulator
 import org.connectbot.terminal.TerminalEmulatorFactory
+import org.connectbot.terminal.VTermKey
 
 sealed interface ConnState {
     data object Idle : ConnState
@@ -182,7 +183,7 @@ class ServerConnection(
     /** The tmux to change to before the next terminal. */
     private class Move(val place: TmuxPlace?)
     @Volatile private var move: Move? = null
-    private var windowId: String? = null
+    @Volatile private var windowId: String? = null
     private var switching = false
     private var clockOffset = 0L
     @Volatile private var heardAt = 0L
@@ -295,6 +296,23 @@ class ServerConnection(
     }
 
     fun paste(text: String) = emulator.pasteText(text)
+
+    /**
+     * Types a message and presses Enter. False when another window or terminal was opened in between: there Enter
+     * would run whatever stands at the prompt, so it is not pressed at all.
+     */
+    suspend fun submit(text: String): Boolean {
+        if (text.isNotEmpty()) {
+            val here = terminal
+            val window = windowId
+            paste(text)
+            // Claude Code treats an Enter that arrives with the text as part of the paste.
+            delay(200)
+            if (terminal !== here || (window != null && windowId != window)) return false
+        }
+        emulator.dispatchKey(0, VTermKey.ENTER)
+        return true
+    }
 
     suspend fun exec(script: String, timeoutMs: Long = 15_000): ExecResult? {
         val current = link ?: return null

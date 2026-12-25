@@ -279,4 +279,39 @@ class WeakLineTest {
         measured("four long questions and a check: new connections", door.opened.get() - connections)
         assertEquals(connections, door.opened.get())
     }
+
+    /** Every step at 250 ms each way, in round trips of half a second. */
+    @Test fun countsTheRoundTripsOfAStart() = kotlinx.coroutines.runBlocking {
+        connect().disconnect()
+        door.delayMs = 250
+        suspend fun <T> trips(what: String, block: suspend () -> T): T { val from = System.nanoTime(); return block().also { measured("round trips, $what", "%.1f".format((System.nanoTime() - from) / 5e8)) } }
+        val outcome = trips("sign in") { SshConnector().connect(host.server, host.key, null, { true }) }
+        val link = (outcome as ConnectOutcome.Success).link
+        repeat(2) { trips("one question") { link.exec("echo hello") } }
+        trips("open a terminal") { link.openTerminal("sleep 5", 80, 24) }
+        trips("sign of life") { link.answers(5_000) }
+        link.close()
+    }
+
+    /** The message field presses Enter a moment after the text. */
+    @Test fun theEnterOfAMessageStaysWithItsWindow() {
+        val c = work()
+        until("prompts") { "$" in pane(0) && "$" in pane(1) }
+        tmux("send-keys", "-t", "=work:1", "-l", "echo waiting-$((40+2))")
+        var entered = true
+        val sending = scope.launch { entered = c.submit("echo message-$((40+2))") }
+        pause(100)
+        c.selectWindow(c.windows.value[1])
+        pause(2_500)
+        assertTrue(sending.isCompleted)
+        assertFalse("the person has to be told", entered)
+        measured("Enter after a change of window ran what stood there", "\nwaiting-42" in pane(1))
+        assertFalse("ran what somebody left at the other prompt", "\nwaiting-42" in pane(1))
+        c.selectWindow(c.windows.value[0])
+        pause(1_000)
+        runBlockingSubmit(c, "")
+        until("an empty message is an Enter") { "\nmessage-42" in pane(0) }
+    }
+
+    private fun runBlockingSubmit(c: ServerConnection, text: String) { val job = scope.launch { c.submit(text) }; until("sent") { job.isCompleted } }
 }

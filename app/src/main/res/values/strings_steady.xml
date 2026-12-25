@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="typed_without_enter">Window changed: Enter was not pressed for your message.</string>
+</resources>
