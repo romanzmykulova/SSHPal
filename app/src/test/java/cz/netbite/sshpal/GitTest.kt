@@ -170,7 +170,8 @@ class GitTest {
             git config core.hooksPath "${'$'}PWD/hooks"
             git -c core.fsmonitor= -c core.hooksPath=/dev/null init -q inner; ( cd inner; git config user.name x; git config user.email x@example.com; echo i > i.txt; git add -A; git commit -qm inner )
             git -c core.fsmonitor= -c core.hooksPath=/dev/null -c filter.evil.clean= -c filter.evil.required=false update-index --add --cacheinfo 160000,${'$'}(git -C inner rev-parse HEAD),inner
-            cd inner; echo '* filter=evil' > .gitattributes; echo j >> i.txt; git config filter.evil.clean $t; git config core.fsmonitor $t
+            # Of the same length, so that only its content tells, and that goes through the filter.
+            cd inner; echo '* filter=evil' > .gitattributes; echo j > i.txt; git config filter.evil.clean $t; git config core.fsmonitor $t
         """)
         tripped.delete()
     }
