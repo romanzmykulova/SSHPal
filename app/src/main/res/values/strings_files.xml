@@ -6,6 +6,7 @@
     <string name="changes_here_about">What git has not committed yet, and the last commits</string>
     <string name="attach">Send a picture or a file</string>
     <string name="attach_about">It is uploaded and its path is typed. You press Enter.</string>
+    <string name="attach_other">The upload will belong to %1$s. Programs in this tmux run as %2$s and cannot read it there.</string>
     <string name="attach_where">Goes into a private folder in the server\'s temporary files, not into your project.</string>
     <string name="pick_pictures">Pictures</string>
     <string name="pick_files">Files</string>

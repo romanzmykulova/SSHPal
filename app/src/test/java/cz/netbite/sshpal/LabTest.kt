@@ -14,6 +14,7 @@ import cz.netbite.sshpal.term.ConnectionHost
 import cz.netbite.sshpal.term.Failure
 import cz.netbite.sshpal.term.ServerConnection
 import cz.netbite.sshpal.term.Tmux
+import cz.netbite.sshpal.term.TmuxPlace
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -71,6 +72,9 @@ class LabTest {
         override fun lastSession(id: Long) = last
         override fun rememberSession(id: Long, name: String, at: Long) { last = name to at }
         override fun copyFromServer(text: String) { copied = text }
+        var place: TmuxPlace? = null
+        override fun lastPlace(id: Long) = place
+        override fun rememberPlace(id: Long, place: TmuxPlace?) { this.place = place }
     }
 
     @Before fun setUp() {
@@ -149,6 +153,43 @@ class LabTest {
         c.disconnect()
         until("phone session gone") { sessions() == listOf("old", "work") }
         assertEquals("2", tmux("display-message", "-p", "-t", "=work:", "#{session_windows}"))
+    }
+
+    @Test fun findsAndJoinsATmuxOnAnotherSocket() {
+        val box = java.nio.file.Files.createTempDirectory("sshpal-other").toFile()
+        val socket = "$box/o.sock"
+        try {
+            tmux("-S", socket, "new-session", "-d", "-s", "work", "-x", "90", "-y", "30")
+            val c = connect(start = false)
+            assertTrue("never joined unasked", c.state.value is ConnState.NoSession)
+            until("found") { c.look.value?.places.orEmpty().any { it.place?.socket == socket } }
+            val found = c.look.value!!.places.first { it.place?.socket == socket }
+            c.switchSession("work", place = found.place)
+            until("joined") { c.state.value == ConnState.Connected && c.session.value == "work" && c.windows.value.size == 1 }
+            type(c, "echo at-\$((40+2))")
+            c.emulator.dispatchKey(0, VTermKey.ENTER)
+            until("typed there") { "at-42" in tmux("-S", socket, "capture-pane", "-p", "-t", "=work:") }
+            assertEquals("the usual tmux was not started", "", sessions().filter { "no server" !in it && "error" !in it }.joinToString())
+            server("cut")
+            until("back at the same place") { c.state.value == ConnState.Connected && c.place == found.place && host.place == found.place }
+            c.disconnect()
+            c.connect()
+            until("remembered") { c.state.value == ConnState.Connected && c.session.value == "work" && c.place == found.place }
+            tmux("new-session", "-d", "-s", "home")
+            c.switchSession("home", place = null)
+            until("the usual one") { c.state.value == ConnState.Connected && c.session.value == "home" && c.place == null && host.place == null }
+            c.switchSession("work", place = found.place)
+            until("there again") { c.state.value == ConnState.Connected && c.session.value == "work" }
+            tmux("-S", socket, "kill-server")
+            until("home when that one ends") { c.state.value == ConnState.Connected && c.session.value == "home" && c.place == null }
+            c.switchSession("work", place = found.place)
+            Thread.sleep(1500)
+            until("a tap on what is gone makes nothing") { c.state.value == ConnState.Connected && c.session.value == "home" }
+            assertEquals(listOf("home", "home-phone-test"), sessions())
+        } finally {
+            tmux("-S", socket, "kill-server")
+            box.deleteRecursively()
+        }
     }
 
     @Test fun asksBeforeItStartsTmuxAndJoinsWhatAComputerStarts() {

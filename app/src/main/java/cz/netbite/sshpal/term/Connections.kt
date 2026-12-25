@@ -121,13 +121,15 @@ class Connections(
     /** A pinned session wins over any newer work; when it is gone, the most recently used one opens. */
     override fun lastSession(id: Long) = settings.pinnedSession(id)?.let { it to Long.MAX_VALUE } ?: settings.lastSession(id)
     override fun sessionRenamed(id: Long, from: String, to: String) {
-        if (settings.pinnedSession(id) == from) settings.pinSession(id, to)
+        if (settings.pinnedSession(id) == from) settings.pinSession(id, to, settings.pinnedPlace(id))
         if (from in settings.hiddenSessions(id)) {
             settings.hideSession(id, from, false)
             settings.hideSession(id, to, true)
         }
     }
     override fun rememberSession(id: Long, name: String, at: Long) = settings.rememberSession(id, name, at)
+    override fun lastPlace(id: Long) = if (settings.pinnedSession(id) != null) settings.pinnedPlace(id) else settings.lastPlace(id)
+    override fun rememberPlace(id: Long, place: TmuxPlace?) = settings.rememberPlace(id, place)
     override fun copyFromServer(text: String) {
         scope.launch { copyPrivately(context, text) }
     }

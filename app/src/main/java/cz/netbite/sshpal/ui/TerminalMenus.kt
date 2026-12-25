@@ -71,6 +71,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cz.netbite.sshpal.R
+import cz.netbite.sshpal.Settings
 import cz.netbite.sshpal.SshPalApp
 import cz.netbite.sshpal.data.SavedCommandEntity
 import cz.netbite.sshpal.data.WorkspaceEntity
@@ -212,10 +213,10 @@ fun TerminalMenus(
             MenuTitle(s.name)
             MenuRow(stringResource(R.string.open_session), Icons.Outlined.Terminal) { close(); connection.switchSession(s.name) }
             MenuRow(stringResource(R.string.rename), Icons.Outlined.Edit) { show(TerminalMenu.RenameSession(s.name)) }
-            val pinned = app.settings.pinnedSession(connection.serverId) == s.name
+            val pinned = app.settings.pinnedHere(connection) == s.name
             MenuRow(stringResource(if (pinned) R.string.session_unpin else R.string.session_pin), Icons.Outlined.PushPin) {
                 close()
-                app.settings.pinSession(connection.serverId, s.name.takeIf { !pinned })
+                app.settings.pinSession(connection.serverId, s.name.takeIf { !pinned }, connection.place)
             }
             MenuRow(stringResource(R.string.hide_tab), Icons.Outlined.VisibilityOff, stringResource(R.string.hide_tab_about)) { close(); hide(s.name, true) }
             MenuRow(stringResource(R.string.stop_session), Icons.Outlined.PowerSettingsNew, stringResource(R.string.stop_session_about), danger = true) {
@@ -281,8 +282,12 @@ fun TerminalMenus(
             val seen by connection.sessionsSeen.collectAsState()
             val finished by connection.finished.collectAsState()
             val settings by app.settings.state.collectAsState()
-            var pinned by remember { mutableStateOf(app.settings.pinnedSession(connection.serverId)) }
-            LaunchedEffect(Unit) { connection.refreshOverview() }
+            var pinned by remember { mutableStateOf(app.settings.pinnedHere(connection)) }
+            val look by connection.look.collectAsState()
+            LaunchedEffect(Unit) {
+                connection.refreshOverview()
+                connection.lookAround()
+            }
             Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 MenuTitle(stringResource(R.string.sessions), Modifier.weight(1f))
                 TextButton({ show(TerminalMenu.NewSession) }, Modifier.testTag("new-session")) {
@@ -300,12 +305,21 @@ fun TerminalMenus(
                 onOpen = { s, w -> close(); hide(s.name, false); connection.switchSession(s.name, w) },
                 onPin = { s ->
                     pinned = s.name.takeIf { it != pinned }
-                    app.settings.pinSession(connection.serverId, pinned)
+                    app.settings.pinSession(connection.serverId, pinned, connection.place)
                 },
                 onHide = { s -> hide(s.name, s.name !in hidden) },
                 onRename = { show(TerminalMenu.RenameSession(it.name)) },
                 onEnd = { show(TerminalMenu.EndSession(it, seen?.all.orEmpty())) },
             )
+            look?.let {
+                ElsewhereView(
+                    it, connection.place, Modifier.padding(horizontal = 20.dp).padding(top = 10.dp),
+                    onJoin = { place, s -> close(); connection.switchSession(s.name, place = place) },
+                ) { where ->
+                    close()
+                    connection.newSession(Tmux.freeName(where, seen?.sessions.orEmpty().map { (s, _) -> s.name }), where, RESUME, run = true)
+                }
+            }
             Row(
                 Modifier.fillMaxWidth().toggleable(settings.sessionTabs, role = Role.Switch, onValueChange = { on -> app.settings.update { it.copy(sessionTabs = on) } })
                     .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 4.dp),
@@ -370,9 +384,12 @@ fun TerminalMenus(
         }
 
         TerminalMenu.ReadText -> ReadText(connection, close)
-        TerminalMenu.Attach -> AttachSheet(close, onAttach)
+        TerminalMenu.Attach -> AttachSheet(connection.place?.user?.let { server?.username.orEmpty() to it }, close, onAttach)
     }
 }
+
+/** Another tmux may have a session of the same name. */
+private fun Settings.pinnedHere(connection: ServerConnection) = pinnedSession(connection.serverId)?.takeIf { pinnedPlace(connection.serverId) == connection.place }
 
 /** What is open anywhere on the server under this user, whoever opened it. */
 @Composable

@@ -144,6 +144,7 @@ def step(name):
             results.append(("FAIL", name, f"{e}\non screen: {seen[:40]}"))
             # A sheet left open would fail every step after this one.
             if "Close sheet" in seen: shell("input keyevent 4"); time.sleep(0.8)
+            if there(tag="to-terminal"): tap(tag="to-terminal")
         trail.append(f"{time.time() - BEGAN:6.0f}s  took {time.time() - began:.0f} s")
         with open(f"{OUT}/trail.txt", "w") as t: t.write("\n".join(trail) + "\n")
         print(*results[-1], flush=True)
@@ -316,6 +317,23 @@ def _():
     until("stopped, and back at work", lambda: "desk" not in names() and phone().startswith("work-phone-"))
     assert "work" in names()
     time.sleep(3.5)
+
+
+@step("a tmux on another socket is found, joined and left again")
+def _():
+    socket = f"{LAB}/other.sock"
+    at = lambda *a: tmux("-S", socket, *a)
+    at("new-session", "-d", "-s", "spare", "-x", "90", "-y", "30")
+    try:
+        tap(tag="title"); find(tag="looked"); reveal("elsewhere:spare"); shot("elsewhere"); tap(tag="elsewhere:spare")
+        until("joined there", lambda: "spare-phone-" in at("list-sessions", "-F", "#{session_name}"))
+        time.sleep(2); tap(tag="terminal"); type_text("echo there"); shell("input keyevent 66"); tap(desc="Hide keyboard")
+        until("typed there", lambda: "\nthere" in at("capture-pane", "-p", "-t", "=spare:"))
+        tap(tag="title"); find(tag="looked"); reveal("elsewhere:work"); tap(tag="elsewhere:work")
+        until("back", lambda: phone().startswith("work-phone-") and "phone" not in at("list-sessions", "-F", "#{session_name}"))
+        time.sleep(3.5)
+    finally:
+        at("kill-server")
 
 
 @step("a drag scrolls tmux back and the button returns")

@@ -176,7 +176,7 @@ class ShotTest {
         until("connected") { c.state.value == ConnState.Connected && c.windows.value.size == 3 }
         tmux("new-session", "-d", "-s", "desktop", "bash $lab/home/fake.sh '⠂ Prepare the client presentation'")
         tmux("new-window", "-d", "-t", "=desktop:")
-        app.settings.pinSession(id, "work")
+        app.settings.pinSession(id, "work", null)
         rule.onNodeWithTag("title").performClick()
         settle(2500)
         shot("05-sessions")
@@ -287,6 +287,33 @@ class ShotTest {
         rule.onAllNodesWithTag("chart")[0].performTouchInput { down(center); moveBy(androidx.compose.ui.geometry.Offset(-60f, 0f)); moveBy(androidx.compose.ui.geometry.Offset(-40f, 0f)); up() }
         settle(400)
         shot("24-chart-$theme")
+    }
+
+    @Test fun elsewhere() = elsewhere("dark")
+    @Test @Config(qualifiers = "w384dp-h832dp-notnight-xhdpi") fun elsewhereLight() = elsewhere("light")
+    @Test @Config(qualifiers = "w360dp-h740dp-night-xhdpi", fontScale = 1.5f) fun elsewhereBigText() = elsewhere("bigtext")
+
+    private fun elsewhere(theme: String) {
+        val id = seed()
+        show(Navigator())
+        val server = WorkspaceEntity(id, "Studio box", "studio.example.com", 22, "root", "", startCommand = "claude")
+        val shop = cz.netbite.sshpal.term.TmuxPlace("/tmp/tmux-1000/default", 1000, "shop")
+        fun session(name: String, used: Long, windows: Int) = cz.netbite.sshpal.term.TmuxSession("$1", name, 100_000 - used, "", 0, windows, "")
+        val look = cz.netbite.sshpal.term.Look(
+            "root", "/tmp/tmux-0/default", 100_000,
+            listOf(cz.netbite.sshpal.term.Found(shop, listOf(session("work", 300, 4), session("deploy", 90_000, 1)), 20_000)),
+            listOf(), listOf(cz.netbite.sshpal.term.Outside("claude", "/srv/shop")),
+            listOf(cz.netbite.sshpal.term.Talk("/srv/shop", 97_000), cz.netbite.sshpal.term.Talk("/home/shop/projects/a-rather-long-name-of-a-folder/website", 20_000)),
+        )
+        fun draw(name: String, look: cz.netbite.sshpal.term.Look?) {
+            rule.activity.runOnUiThread {
+                rule.activity.setContent { SshPalTheme(season) { cz.netbite.sshpal.ui.NoSessionPanel(ConnState.NoSession(null, false), server, look) { _, _ -> } } }
+            }
+            settle(500)
+            shot("$name-$theme")
+        }
+        draw("65-elsewhere", look)
+        draw("66-nothing-anywhere", look.copy(places = listOf(), outside = listOf(), talks = listOf(), locked = listOf("deploy")))
     }
 
     @Test fun newDialogs() = dialogs("dark")

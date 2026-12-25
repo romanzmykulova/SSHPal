@@ -2,6 +2,7 @@ package cz.netbite.sshpal
 
 import android.content.Context
 import androidx.core.content.edit
+import cz.netbite.sshpal.term.TmuxPlace
 import cz.netbite.sshpal.ui.festive.FestiveMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -79,7 +80,11 @@ class Settings(context: Context) {
 
     /** The session this phone always opens first, whatever the computer uses. */
     fun pinnedSession(server: Long): String? = prefs.getString("pinned:$server", null)
-    fun pinSession(server: Long, name: String?) = prefs.edit { putString("pinned:$server", name) }
+    fun pinnedPlace(server: Long): TmuxPlace? = place("pinnedPlace:$server")
+    fun pinSession(server: Long, name: String?, place: TmuxPlace?) = prefs.edit {
+        putString("pinned:$server", name)
+        putString("pinnedPlace:$server", place?.takeIf { name != null }?.let(::written))
+    }
 
     /** Sessions without a tab on this phone; they run on. */
     fun hiddenSessions(server: Long): Set<String> = prefs.getStringSet("hidden:$server", null).orEmpty().toSet()
@@ -91,6 +96,13 @@ class Settings(context: Context) {
         putString("session:$server", name)
         putLong("sessionAt:$server", at)
     }
+
+    private fun written(place: TmuxPlace) = "${place.socket}\t${place.uid}\t${place.user.orEmpty()}"
+    private fun place(key: String): TmuxPlace? = prefs.getString(key, null)?.split('\t')?.takeIf { it.size == 3 }?.let { (socket, uid, user) ->
+        uid.toIntOrNull()?.let { TmuxPlace(socket, it, user.ifEmpty { null }) }
+    }
+    fun lastPlace(server: Long): TmuxPlace? = place("place:$server")
+    fun rememberPlace(server: Long, place: TmuxPlace?) = prefs.edit { putString("place:$server", place?.let(::written)) }
 
     fun draft(server: Long): String = prefs.getString("draft:$server", "").orEmpty()
     fun saveDraft(server: Long, text: String) = prefs.edit { putString("draft:$server", text) }
@@ -105,7 +117,7 @@ class Settings(context: Context) {
         set(value) = prefs.edit { putBoolean("composer", value) }
 
     fun forget(server: Long) = prefs.edit {
-        listOf("session", "sessionAt", "draft", "pinned", "hidden").forEach { remove("$it:$server") }
+        listOf("place", "pinnedPlace", "session", "sessionAt", "draft", "pinned", "hidden").forEach { remove("$it:$server") }
         if (openServer == server) remove("openServer")
     }
 }

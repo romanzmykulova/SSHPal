@@ -136,6 +136,8 @@ import cz.netbite.sshpal.term.ServerConnection
 import cz.netbite.sshpal.term.Tmux
 import cz.netbite.sshpal.term.TmuxPane
 import cz.netbite.sshpal.term.TmuxSession
+import cz.netbite.sshpal.term.Look
+import cz.netbite.sshpal.term.TmuxPlace
 import cz.netbite.sshpal.term.TmuxWindow
 import cz.netbite.sshpal.term.bordersOf
 import cz.netbite.sshpal.ui.festive.LocalSeason
@@ -339,7 +341,10 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
                 }
             }
             (state as? ConnState.NoSession)?.let { none ->
-                NoSessionPanel(none, server) { folder, text -> connection.newSession(Tmux.freeName("", emptyList()), folder, text, run = true) }
+                val look by connection.look.collectAsStateWithLifecycle()
+                NoSessionPanel(none, server, look, onJoin = { place, s -> connection.switchSession(s.name, place = place) }) { folder, text ->
+                    connection.newSession(Tmux.freeName(if (text == RESUME) folder else "", emptyList()), folder, text, run = true)
+                }
             }
             ConnectionProblem(
                 state, server,
@@ -855,7 +860,10 @@ private enum class Gesture { Undecided, Scroll, Pinch, Resize }
 
 /** Nothing runs in tmux: says so, says why if it is known, and offers a start. */
 @Composable
-fun NoSessionPanel(state: ConnState.NoSession, server: WorkspaceEntity?, onStart: (String, String?) -> Unit) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+fun NoSessionPanel(
+    state: ConnState.NoSession, server: WorkspaceEntity?, look: Look? = null, onJoin: (TmuxPlace?, TmuxSession) -> Unit = { _, _ -> }, onStart: (String, String?) -> Unit,
+) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    // At the top, and what is found comes below: nothing moves away under a finger.
     Surface(shape = Rounded, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.padding(16.dp).widthIn(max = 420.dp).testTag("no-session")) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.no_session_title), style = MaterialTheme.typography.titleMedium)
@@ -868,6 +876,7 @@ fun NoSessionPanel(state: ConnState.NoSession, server: WorkspaceEntity?, onStart
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             StartForm(server?.defaultCwd.orEmpty(), emptyList(), server?.startCommand.orEmpty(), onStart = onStart)
+            look?.let { ElsewhereView(it, null, onJoin = onJoin) { folder -> onStart(folder, RESUME) } }
         }
     }
 }

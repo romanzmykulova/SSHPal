@@ -182,7 +182,14 @@ fun rememberPickers(onPicked: (List<Uri>) -> Unit): Pickers {
 }
 
 @Composable
-fun AttachSheet(onClose: () -> Unit, onPicked: (List<Uri>) -> Unit) = PickSheet(stringResource(R.string.attach), stringResource(R.string.attach_about) + " " + stringResource(R.string.attach_where), onClose, onPicked)
+fun AttachSheet(
+    /** The login user and the owner of the open tmux, when those are two. */
+    other: Pair<String, String>?, onClose: () -> Unit, onPicked: (List<Uri>) -> Unit,
+) = PickSheet(
+    stringResource(R.string.attach),
+    stringResource(R.string.attach_about) + " " + stringResource(R.string.attach_where) + other?.let { (me, owner) -> "\n\n" + stringResource(R.string.attach_other, me, owner) }.orEmpty(),
+    onClose, onPicked,
+)
 
 /** Stays open until something is picked: the sheet's own launcher has to hear the answer. */
 @Composable

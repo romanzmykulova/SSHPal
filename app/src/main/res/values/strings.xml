@@ -127,6 +127,17 @@
     <string name="key_unreadable">The key cannot be read. Check that it is complete and that the passphrase is right.</string>
     <string name="delete_server_title">Delete %1$s?</string>
     <string name="delete_server_text">Its key, saved commands and checks are deleted from this phone. Nothing changes on the server.</string>
+    <string name="elsewhere">Also on this server</string>
+    <string name="tmux_usual">usual tmux of %1$s</string>
+    <string name="tmux_of">tmux of user %1$s</string>
+    <string name="tmux_other">another tmux, %1$s</string>
+    <string name="tmux_locked">User %1$s has a tmux running too. To join it, sign in to the server as %1$s.</string>
+    <string name="outside">%1$s runs outside tmux in %2$s.</string>
+    <string name="outside_why">What was started outside tmux stays in its own terminal and cannot be opened here.</string>
+    <string name="talks">Earlier Claude conversations</string>
+    <string name="talks_about">A tap starts “%1$s” in a new session in that folder. There you choose the conversation. If it is still open somewhere else, close it there first.</string>
+    <string name="looked">tmux of %1$s, running for %3$s:\n%2$s</string>
+    <string name="looked_nothing">No tmux of %1$s runs at\n%2$s</string>
     <string name="no_session_title">tmux is not running</string>
     <string name="no_session_text">Connected, but %1$s has no tmux session here. Start session “main”. It keeps running when the phone leaves.</string>
     <string name="no_session_lost">Session “%1$s”, open here last time, has ended and no other one runs. Start session “main”:</string>

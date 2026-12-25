@@ -42,6 +42,12 @@ computer until somebody types there or the phone leaves. The phone's session dis
 (`destroy-unattached keep-last`, tmux 3.4 or newer; with older versions one waits for the next visit). No windows are
 ever closed by leaving, and a view the phone scrolled back returns to the present. Without tmux the app opens a plain shell, which ends with the connection.
 
+A tmux on another socket is found too (`/proc/net/unix`, the environment of running programs, the usual folders) and
+offered in the list of sessions; it is never joined unasked. Signed in as root, the app also finds the tmux of other
+users. A tmux can tell whoever connects to it to run a command, so root joins it as its owner (`setpriv`, `runuser` or
+`su`, with an empty environment), and only when nobody but the owner and root could have put the socket there. Programs
+outside tmux cannot be joined; the app names them, and starts `claude --resume` in a folder of an earlier conversation.
+
 ## Files and git
 
 Files go over SFTP on the connection that is open anyway. An upload has a hidden name until it is complete and then
