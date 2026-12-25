@@ -13,6 +13,9 @@ import cz.netbite.sshpal.files.Moved
 import cz.netbite.sshpal.files.Paths
 import cz.netbite.sshpal.files.ServerFiles
 import cz.netbite.sshpal.files.Transfers
+import cz.netbite.sshpal.files.Viewer
+import cz.netbite.sshpal.files.What
+import cz.netbite.sshpal.ui.rowsOf
 import cz.netbite.sshpal.ssh.ConnectOutcome
 import cz.netbite.sshpal.ssh.SshConnector
 import cz.netbite.sshpal.term.ConnState
@@ -275,6 +278,35 @@ class FilesTest {
         second?.destroy()
         second?.waitFor()
         assertEquals("named but not installed", FileTrouble.NoSftp, trouble { ServerFiles(connect(other("Subsystem sftp /nowhere/sftp-server", "")), scope).home() })
+    }
+
+    @Test fun aReadingThatWasLeftIsNoTrouble() = runBlocking {
+        val troubles = mutableListOf<Exception>()
+        val left = launch(Dispatchers.Default) {
+            // The connection answers a cancelled command with an error of its own.
+            cz.netbite.sshpal.ui.reading({ troubles += it }) { try { kotlinx.coroutines.delay(60_000) } catch (e: Exception) { throw java.io.IOException("closed", e) } }
+        }
+        kotlinx.coroutines.delay(100)
+        left.cancel()
+        left.join()
+        assertEquals(emptyList<Exception>(), troubles)
+        cz.netbite.sshpal.ui.reading({ troubles += it }) { throw java.io.IOException("real") }
+        assertEquals(1, troubles.size)
+    }
+
+    @Test fun decidesFromTheContentWhatAFileIs() {
+        assertEquals("ž\n" to true, Viewer.text("ž\n".toByteArray()))
+        assertEquals("a letter cut at the edge", "ab" to true, Viewer.text("abž".toByteArray().copyOf(3), cutEnd = true))
+        assertEquals("b" to true, Viewer.text("žb".toByteArray().drop(1).toByteArray(), cutStart = true))
+        assertEquals("a whole letter stays", "abž" to true, Viewer.text("abž".toByteArray() + "ř".toByteArray().copyOf(1), cutEnd = true))
+        assertEquals("p\u00e9" to false, Viewer.text(byteArrayOf(0x70, 0xE9.toByte())))
+        assertEquals("hi" to true, Viewer.text(byteArrayOf(-1, -2, 0x68, 0, 0x69, 0)))
+        assertEquals(null, Viewer.text(byteArrayOf(1, 0, 2)))
+        assertEquals("" to true, Viewer.text(ByteArray(0)))
+        assertTrue(Viewer.isPicture(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47)))
+        assertEquals(What.Pdf, Viewer.binary("%PDF-1.7".toByteArray()))
+        assertEquals(listOf(1000, 1000, 5), rowsOf("x".repeat(2005)).map { it.length })
+        assertTrue("no letter is cut in two", rowsOf("x".repeat(999) + "😀".repeat(3)).none { it.last().isHighSurrogate() })
     }
 
     @Test fun namesAndPaths() {

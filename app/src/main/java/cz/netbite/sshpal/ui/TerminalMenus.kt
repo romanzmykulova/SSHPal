@@ -1,5 +1,6 @@
 package cz.netbite.sshpal.ui
 
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -73,6 +74,7 @@ import cz.netbite.sshpal.R
 import cz.netbite.sshpal.SshPalApp
 import cz.netbite.sshpal.data.SavedCommandEntity
 import cz.netbite.sshpal.data.WorkspaceEntity
+import cz.netbite.sshpal.files.Place
 import cz.netbite.sshpal.term.Overview
 import cz.netbite.sshpal.term.ServerConnection
 import cz.netbite.sshpal.term.Tmux
@@ -91,6 +93,7 @@ sealed interface TerminalMenu {
     data class Sessions(val nested: Boolean = false) : TerminalMenu
     data object NewSession : TerminalMenu
     data object ReadText : TerminalMenu
+    data object Attach : TerminalMenu
     data class Window(val window: TmuxWindow) : TerminalMenu
     data class RenameWindow(val window: TmuxWindow) : TerminalMenu
     data class CloseSplit(val window: TmuxWindow) : TerminalMenu
@@ -102,7 +105,7 @@ sealed interface TerminalMenu {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Sheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+internal fun Sheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -114,7 +117,7 @@ private fun Sheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun MenuRow(
+internal fun MenuRow(
     title: String,
     icon: ImageVector? = null,
     detail: String? = null,
@@ -139,7 +142,7 @@ private fun MenuRow(
 }
 
 @Composable
-private fun MenuTitle(text: String, modifier: Modifier = Modifier) =
+internal fun MenuTitle(text: String, modifier: Modifier = Modifier) =
     Text(text, style = MaterialTheme.typography.titleMedium, modifier = modifier.padding(horizontal = 20.dp, vertical = 8.dp))
 
 @Composable
@@ -155,6 +158,8 @@ fun TerminalMenus(
     hidden: Set<String>,
     hide: (String, Boolean) -> Unit,
     show: (TerminalMenu?) -> Unit,
+    onFiles: (Place) -> Unit,
+    onAttach: (List<Uri>) -> Unit,
     onDisconnect: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -165,6 +170,8 @@ fun TerminalMenus(
     val folders = (windows.sortedByDescending { it.active }.map { it.path } + folder).filter { it.isNotBlank() }.distinct()
     when (menu) {
         TerminalMenu.Main -> Sheet(close) {
+            // At the top: a sheet stands on its lower edge, so everything below stays where the thumb knows it.
+            FilesRows(windows.firstOrNull { it.active }?.path, close, onFiles) { show(TerminalMenu.Attach) }
             if (session != null) {
                 MenuRow(stringResource(R.string.read_text), Icons.Outlined.Subject, stringResource(R.string.read_text_about)) { show(TerminalMenu.ReadText) }
                 windows.firstOrNull { it.active }?.let { w ->
@@ -235,6 +242,7 @@ fun TerminalMenus(
         is TerminalMenu.Window -> Sheet(close) {
             MenuTitle(menu.window.label)
             Text(menu.window.path, style = MonoSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp))
+            FilesRows(menu.window.path, close, onFiles)
             MenuRow(stringResource(R.string.read_text), Icons.Outlined.Subject) {
                 if (!menu.window.active) connection.selectWindow(menu.window)
                 show(TerminalMenu.ReadText)
@@ -361,6 +369,7 @@ fun TerminalMenus(
         }
 
         TerminalMenu.ReadText -> ReadText(connection, close)
+        TerminalMenu.Attach -> AttachSheet(close, onAttach)
     }
 }
 

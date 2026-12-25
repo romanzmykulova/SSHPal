@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="files">Files</string>
+    <string name="files_about">Look at files, save them, or upload new ones</string>
+    <string name="changes_here">Changes here</string>
+    <string name="changes_here_about">What git has not committed yet, and the last commits</string>
+    <string name="attach">Send a picture or a file</string>
+    <string name="attach_about">It is uploaded and its path is typed. You press Enter.</string>
+    <string name="attach_where">Goes into a private folder in the server\'s temporary files, not into your project.</string>
+    <string name="pick_pictures">Pictures</string>
+    <string name="pick_files">Files</string>
+    <string name="upload">Upload</string>
+    <string name="upload_here">Upload into this folder</string>
+    <string name="upload_about">Nothing is overwritten: a file whose name is taken gets a number.</string>
+    <string name="to_terminal">Back to the terminal</string>
+    <string name="home_folder">Home folder</string>
+    <string name="show_hidden">Show hidden files</string>
+    <string name="wrap_lines">Wrap long lines</string>
+    <string name="folder_empty">This folder is empty.</string>
+    <string name="folder_only_hidden">Only hidden files are here.</string>
+    <string name="file_actions">Actions with %1$s</string>
+    <string name="select_more">Select</string>
+    <string name="selection_end">End selecting</string>
+    <string name="save_to_phone">Save to the phone</string>
+    <string name="copy_path">Copy the path</string>
+    <string name="path_copied">Path copied</string>
+    <string name="type_path">Type the path</string>
+    <string name="type_path_about">Into the terminal or the open message, without Enter</string>
+    <string name="window_here">Open a terminal window here</string>
+    <string name="type_cd_here">Go here in the terminal</string>
+    <string name="type_cd_here_about">Types the command. You press Enter.</string>
+    <string name="ago">%1$s ago</string>
+    <string name="link_lost">Link that leads nowhere</string>
+    <string name="kind_special">Device, pipe or socket</string>
+    <string name="kind_folder">Folder</string>
+    <string name="kind_file">File</string>
+    <string name="kind_link">link</string>
+    <string name="folder_gone">%1$s is not there any more. This is your home folder.</string>
+    <plurals name="selected">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
+
+    <string name="moving_up">Uploading %1$s</string>
+    <string name="moving_down">Fetching %1$s</string>
+    <string name="moving_of">%1$d of %2$d</string>
+    <string name="uploaded_one">Uploaded as %1$s</string>
+    <plurals name="uploaded_many">
+        <item quantity="one">%1$d file uploaded into %2$s</item>
+        <item quantity="other">%1$d files uploaded into %2$s</item>
+    </plurals>
+    <string name="uploaded_numbered">Uploaded into %1$s. Taken names got a number: %2$s</string>
+    <string name="sent_to">Uploaded into %1$s. The path is typed, not sent.</string>
+    <string name="sent_other_window">Uploaded into %1$s. You changed the window meanwhile.</string>
+    <string name="type_here">Type the path here</string>
+    <plurals name="saved_files">
+        <item quantity="one">%d file saved</item>
+        <item quantity="other">%d files saved</item>
+    </plurals>
+    <string name="transfer_failed">%1$s was not transferred. %2$s</string>
+    <plurals name="transfer_before">
+        <item quantity="one">%d file before it is done.</item>
+        <item quantity="other">%d files before it are done.</item>
+    </plurals>
+
+    <string name="trouble_not_connected">The connection was lost. Try again when it is back.</string>
+    <string name="trouble_no_sftp">This server does not offer file transfer (SFTP). Its administrator can switch it on in /etc/ssh/sshd_config with the line “Subsystem sftp”.</string>
+    <string name="trouble_shell_prints">The server\'s shell prints text when it should be silent, and file transfer breaks on it. It begins with: “%1$s”\n\nUsually the text comes from ~/.bashrc. Move it below this line there:\n\n[[ $- != *i* ]] &amp;&amp; return</string>
+    <string name="trouble_not_allowed">Your user on the server may not do this here.</string>
+    <string name="trouble_not_there">It is not there, or a link leads nowhere.</string>
+    <string name="trouble_not_a_folder">This is not a folder.</string>
+    <string name="trouble_is_a_folder">This is a folder.</string>
+    <string name="trouble_special">This is a device, a pipe or a socket, not a file with content.</string>
+    <string name="trouble_unreadable_name">The name is not written in UTF-8, so the app cannot ask for this file.</string>
+    <string name="trouble_server_full">The server has no space left for it.</string>
+    <string name="trouble_slow">The server did not answer in time.</string>
+    <string name="trouble_no_private_folder">The server did not let the app make a private folder for temporary files.</string>
+    <string name="trouble_phone">The phone could not read or write its side of the file.</string>
+    <string name="trouble_other">The server refused: %1$s. A full disk is a common cause.</string>
+
+    <string name="view_long">The file has %1$s. You see the first %2$s.</string>
+    <string name="view_long_end">The file has %1$s. You see the last %2$s.</string>
+    <string name="view_end">Show the end</string>
+    <string name="view_beginning">Show the beginning</string>
+    <string name="view_empty">The file is empty.</string>
+    <string name="view_not_utf8">The text is not UTF-8. Some letters may be wrong.</string>
+    <string name="view_picture_large">The picture has %1$s, too much to show here. You can save it to the phone.</string>
+    <string name="view_picture_broken">It looks like a picture, but the phone cannot draw it.</string>
+    <string name="view_other">%1$s, %2$s. There is no text to show. You can save or share it.</string>
+    <string name="what_pdf">PDF document</string>
+    <string name="what_archive">Archive</string>
+    <string name="what_program">Program</string>
+    <string name="what_database">SQLite database</string>
+    <string name="what_media">Sound or video</string>
+    <string name="what_binary">Binary file</string>
+
+    <string name="changes">Changes</string>
+    <string name="not_committed">Not committed yet</string>
+    <string name="all_committed">Nothing. Everything is committed.</string>
+    <string name="commits">Commits</string>
+    <string name="commit">Commit</string>
+    <string name="no_commits">No commit yet.</string>
+    <string name="older_commits">Older commits</string>
+    <string name="commit_merge">merge</string>
+    <string name="commit_merge_about">A merge. You see what it brought into the branch.</string>
+    <string name="no_branch">no branch</string>
+    <plurals name="files_count">
+        <item quantity="one">%d file</item>
+        <item quantity="other">%d files</item>
+    </plurals>
+    <plurals name="show_all_files">
+        <item quantity="one">Show %d more file</item>
+        <item quantity="other">Show %d more files</item>
+    </plurals>
+    <string name="too_many_new">There are also %1$d new files git does not know. That is too many to list. A folder may be missing in .gitignore.</string>
+    <string name="list_cut">The list is longer. Only its beginning is shown.</string>
+    <string name="read_as">Read as user %1$s, who owns the repository.</string>
+    <string name="git_said">git said: %1$s</string>
+    <string name="no_files_changed">This commit changed no files.</string>
+    <string name="change_new">new</string>
+    <string name="change_changed">changed</string>
+    <string name="change_deleted">deleted</string>
+    <string name="change_renamed">renamed</string>
+    <string name="change_kind">another kind of file</string>
+    <string name="change_conflict">conflict</string>
+    <string name="diff_new">New file</string>
+    <string name="diff_deleted">The file was deleted</string>
+    <string name="diff_renamed">Renamed from %1$s</string>
+    <string name="diff_kind">Became another kind of file, for example a link</string>
+    <string name="diff_conflict">A merge ended in a conflict here. Both versions are in the file.</string>
+    <string name="diff_repository">Another repository inside this one. Only the commit it stands on is recorded.</string>
+    <string name="diff_binary">Binary or very large file. git shows no lines of it.</string>
+    <string name="diff_nothing">No line changed.</string>
+    <string name="diff_not_any_more">There is no difference any more.</string>
+    <string name="diff_runnable">Can now be run as a program</string>
+    <string name="diff_not_runnable">Can no longer be run as a program</string>
+    <string name="diff_no_newline">No line break at the end of the file</string>
+    <string name="diff_changed_meanwhile">The file changed meanwhile. It was read again from the beginning.</string>
+    <string name="diff_line">Line %1$d</string>
+    <string name="line_cut">… the line is longer</string>
+    <string name="file_of">%1$d of %2$d</string>
+    <string name="previous_file">Previous file</string>
+    <string name="next_file">Next file</string>
+    <string name="git_no_repository">This folder is not in a git repository.</string>
+    <string name="git_no_git">git is not installed on the server.</string>
+    <string name="git_owner_blocked">The user %1$s owns the repository, but may not enter this folder. For safety git does not run as root in somebody else\'s repository.</string>
+    <string name="git_no_switch">The repository belongs to %1$s. For safety git does not run as root in somebody else\'s repository, and the server has no way to switch to that user.</string>
+    <string name="git_no_temp">The server has no place for a few temporary files. Its disk may be full.</string>
+    <string name="git_timed_out">git needed too long. The repository may be very large or the server busy.</string>
+</resources>

@@ -56,6 +56,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
@@ -65,6 +66,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -104,7 +106,9 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -212,6 +216,12 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
     val shell = windows.firstOrNull { it.active }?.isShell ?: !hasTmux
     val badge = remember(monitorState) { problemsOf(context, monitorState).size }
 
+    val desk = remember(connection) { app.desks.get(serverId) }
+    /** Where the person was when the upload began; a path must not land in another program. */
+    var attachedIn by remember { mutableStateOf<String?>(null) }
+    fun here() = windows.firstOrNull { it.active }?.id
+    fun give(path: String) = if (composer) draft = withPath(draft, path) else connection.paste("$path ")
+
     fun paste() {
         val text = context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(context)
         if (text.isNullOrEmpty()) scope.launch { snackbar.showSnackbar(context.getString(R.string.nothing_to_paste)) }
@@ -284,14 +294,22 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
                     }
                 },
             )
+            TransferEnd(desk, snackbar) { paths, folder ->
+                if (composer || attachedIn == here()) {
+                    give(paths)
+                    snackbar.showSnackbar(context.getString(R.string.sent_to, folder))
+                } else if (snackbar.showSnackbar(context.getString(R.string.sent_other_window, folder), context.getString(R.string.type_here), withDismissAction = true) == SnackbarResult.ActionPerformed) give(paths)
+            }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }
+        TransferStrip(desk.transfers)
         // Without a session there is nothing to type into.
         val typing = state !is ConnState.NoSession
         if (composer && typing) {
             Composer(
                 draft, { draft = it }, Modifier.focusRequester(composerFocus),
                 enabled = state == ConnState.Connected,
+                onAttach = { menu = TerminalMenu.Attach },
                 onInsert = { connection.paste(draft); draft = "" },
                 onSend = {
                     val text = draft
@@ -356,7 +374,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
     }
 
     menu?.let { open ->
-        TerminalMenus(app, open, connection, server, commands, windows, session, settings.fontSize, hidden, ::hide, { menu = it }) {
+        TerminalMenus(app, open, connection, server, commands, windows, session, settings.fontSize, hidden, ::hide, { menu = it }, onFiles = { nav.open(Route.Files(serverId, it)) }, onAttach = { attachedIn = here(); desk.transfers.upload(it, null) }) {
             app.connections.disconnect(serverId)
             nav.back()
         }
@@ -880,6 +898,7 @@ fun Composer(
     onChange: (String) -> Unit,
     modifier: Modifier,
     enabled: Boolean,
+    onAttach: () -> Unit,
     onInsert: () -> Unit,
     onSend: () -> Unit,
 ) {
@@ -887,10 +906,14 @@ fun Composer(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(start = 8.dp, end = 4.dp, top = 6.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
+        // Text added from outside, a path for example, is followed by what the person types next.
+        var field by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
+        if (field.text != text) field = TextFieldValue(text, TextRange(text.length))
         TextField(
-            text, onChange,
+            field, { field = it; if (it.text != text) onChange(it.text) },
             modifier.weight(1f).testTag("composer"),
             placeholder = { Text(stringResource(R.string.composer_hint)) },
+            trailingIcon = { IconButton(onAttach, Modifier.testTag("attach"), enabled) { Icon(Icons.Outlined.AttachFile, stringResource(R.string.attach)) } },
             maxLines = 6,
             shape = Rounded,
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(

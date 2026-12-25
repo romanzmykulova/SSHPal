@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,7 +23,7 @@ data class Moving(val up: Boolean, val name: String, val index: Int, val count: 
 
 /** How it ended. [folder] is where the files are now, null on the phone. */
 sealed interface Moved {
-    data class Up(val folder: String, val names: List<String>, val renamed: Boolean, val forAgent: Boolean) : Moved
+    data class Up(val folder: String, val names: List<String>, val numbered: List<String>, val forAgent: Boolean) : Moved
     data class Saved(val count: Int) : Moved
     data class Share(val files: List<File>) : Moved
     data class Failed(val error: Throwable, val name: String, val doneBefore: Int) : Moved
@@ -39,6 +40,10 @@ class Transfers(private val context: Context, private val files: ServerFiles, pr
     private val jobs = ArrayList<Job>()
     private var current: Progress? = null
 
+    init {
+        scope.launch(Dispatchers.IO) { tidy() }
+    }
+
     fun cancel() {
         jobs.forEach { it.cancel() }
         jobs.clear()
@@ -50,17 +55,17 @@ class Transfers(private val context: Context, private val files: ServerFiles, pr
     fun upload(uris: List<Uri>, folder: String?) = start(uris.size) { progress ->
         val where = folder ?: files.privateFolder()
         val names = ArrayList<String>()
-        var renamed = false
+        val numbered = ArrayList<String>()
         for (uri in uris) {
             val (given, size) = withContext(Dispatchers.IO) { about(uri) }
             val name = Paths.fileName(given, plain = folder == null)
             progress.begin(true, name, size)
             val input = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openInputStream(uri) }.getOrNull() } ?: throw FileException(FileTrouble.Phone)
             val final = input.use { files.upload(where, name, it, plainNames = folder == null, onBytes = progress::add) }
-            if (final != name) renamed = true
+            if (final != name) numbered += final
             names += final
         }
-        Moved.Up(where, names, renamed, forAgent = folder == null)
+        Moved.Up(where, names, numbered, forAgent = folder == null)
     }
 
     fun save(path: String, to: Uri) = start(1) { progress ->
@@ -81,8 +86,8 @@ class Transfers(private val context: Context, private val files: ServerFiles, pr
     }
 
     fun share(paths: List<String>) = start(paths.size) { progress ->
-        val box = File(context.cacheDir, SHARED)
-        withContext(Dispatchers.IO) { box.deleteRecursively() }
+        val box = File(context.cacheDir, "$SHARED/${System.currentTimeMillis()}")
+        withContext(Dispatchers.IO) { tidy() }
         Moved.Share(paths.mapIndexed { i, path ->
             val file = withContext(Dispatchers.IO) { File(box, "$i").apply { mkdirs() }.resolve(Paths.fileName(Paths.name(path))) }
             progress.begin(false, file.name, files.size(path))
@@ -111,6 +116,12 @@ class Transfers(private val context: Context, private val files: ServerFiles, pr
                 if (c.moveToFirst()) c.getString(0) to (if (c.isNull(1)) null else c.getLong(1)) else null
             }
         }.getOrNull() ?: (uri.lastPathSegment to null)
+    }
+
+    /** The app a file was shared with may still read it for a while. */
+    private fun tidy() {
+        val old = System.currentTimeMillis() - 3_600_000
+        File(context.cacheDir, SHARED).listFiles()?.filter { (it.name.toLongOrNull() ?: 0) < old }?.forEach { it.deleteRecursively() }
     }
 
     private inner class Progress(val count: Int) {
@@ -152,6 +163,7 @@ class Transfers(private val context: Context, private val files: ServerFiles, pr
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                ensureActive()
                 Moved.Failed(e, _now.value?.name.orEmpty(), (progress.index - 1).coerceAtLeast(0))
             }
             current = null
