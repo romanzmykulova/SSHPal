@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pick_folder">Choose a folder</string>
+    <string name="pick_search">Search folders by name</string>
+    <string name="pick_this">Use %1$s</string>
+    <string name="pick_none_inside">No folders in here.</string>
+    <string name="folders_hint">Type a part of a folder\'s name, or a path.</string>
+    <string name="folders_looking">Reading the server\'s folders…</string>
+    <string name="folders_none">No such folder found. You can use what you typed all the same.</string>
+    <string name="folders_offline">The server is not connected, so its folders cannot be listed. Folders you used before are offered, and any path can be typed.</string>
+</resources>

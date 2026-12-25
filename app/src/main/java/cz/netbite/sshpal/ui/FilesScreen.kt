@@ -98,6 +98,7 @@ import cz.netbite.sshpal.files.Kind
 import cz.netbite.sshpal.files.Paths
 import cz.netbite.sshpal.files.Place
 import cz.netbite.sshpal.files.Places
+import cz.netbite.sshpal.files.ServerFiles
 import cz.netbite.sshpal.files.Viewer
 import cz.netbite.sshpal.files.What
 import cz.netbite.sshpal.term.ConnState
@@ -155,6 +156,7 @@ fun FilesScreen(app: SshPalApp, nav: Navigator, serverId: Long, places: Places) 
             nav.back()
         },
         window = { folder ->
+            desk.folders.use(folder)
             if (hasTmux) desk.connection.newWindow(folder)
             else {
                 desk.connection.paste("cd " + Paths.typed(folder))
@@ -249,6 +251,22 @@ fun Waiting() = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center)
     if (late) CircularProgressIndicator()
 }
 
+/** Reads what is in the folder. When it is gone, for example deleted under its window, the home folder is next. */
+internal suspend fun readFolder(files: ServerFiles, place: Place.Folder, onGone: (String) -> Unit) {
+    val asked = place.path
+    val folder = asked ?: files.home()
+    val entries = try {
+        files.list(folder)
+    } catch (e: FileException) {
+        if (asked == null || e.why != FileTrouble.NotThere || place.entries != null) throw e
+        place.path = files.home()
+        onGone(asked)
+        return
+    }
+    place.path = folder
+    place.entries = entries
+}
+
 private sealed interface FolderMenu {
     data object Main : FolderMenu
     data object Upload : FolderMenu
@@ -267,20 +285,8 @@ private fun FolderScreen(way: Way, place: Place.Folder, state: ConnState) {
     val chosen = place.selected
 
     suspend fun read() {
-        val asked = place.path
-        val folder = asked ?: desk.files.home()
-        val entries = try {
-            desk.files.list(folder)
-        } catch (e: FileException) {
-            // The window's folder may have been deleted under it.
-            if (asked == null || e.why != FileTrouble.NotThere || place.entries != null) throw e
-            place.path = desk.files.home()
-            way.say(context.getString(R.string.folder_gone, Paths.shown(asked)))
-            return
-        }
-        place.path = folder
-        place.entries = entries
-        chosen.retainAll(entries.map { it.name }.toSet())
+        readFolder(desk.files, place) { way.say(context.getString(R.string.folder_gone, Paths.shown(it))) }
+        place.entries?.let { all -> chosen.retainAll(all.map { it.name }.toSet()) }
     }
     fun refresh() {
         if (place.error != null) { place.error = null; return }
@@ -431,7 +437,7 @@ private fun PathRows(way: Way, path: String, close: () -> Unit) {
 
 /** The path as steps to tap, the end of it in view. */
 @Composable
-private fun Crumbs(path: String, onOpen: (String) -> Unit) {
+internal fun Crumbs(path: String, onOpen: (String) -> Unit) {
     val scroll = rememberScrollState()
     LaunchedEffect(path, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
     Row(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 10.dp).testTag("crumbs"), verticalAlignment = Alignment.CenterVertically) {
@@ -457,7 +463,7 @@ private fun iconOf(e: Entry): ImageVector = when (e.kind) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun EntryRow(e: Entry, selecting: Boolean, selectable: Boolean, selected: Boolean, onOpen: () -> Unit, onHold: () -> Unit, onMenu: () -> Unit) {
+internal fun EntryRow(e: Entry, selecting: Boolean = false, selectable: Boolean = false, selected: Boolean = false, onOpen: () -> Unit, onHold: (() -> Unit)? = null, onMenu: (() -> Unit)? = null) {
     val context = LocalContext.current
     Row(
         Modifier.fillMaxWidth().background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.background)
@@ -484,8 +490,8 @@ private fun EntryRow(e: Entry, selecting: Boolean, selectable: Boolean, selected
             )
             Text(about.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (!selecting) IconButton(onMenu, Modifier.testTag("more:${e.name}")) { Icon(Icons.Default.MoreVert, stringResource(R.string.file_actions, Paths.shown(e.name)), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-        else if (selectable) Checkbox(selected, null, Modifier.padding(end = 14.dp))
+        if (!selecting && onMenu != null) IconButton(onMenu, Modifier.testTag("more:${e.name}")) { Icon(Icons.Default.MoreVert, stringResource(R.string.file_actions, Paths.shown(e.name)), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (selecting && selectable) Checkbox(selected, null, Modifier.padding(end = 14.dp))
     }
 }
 
