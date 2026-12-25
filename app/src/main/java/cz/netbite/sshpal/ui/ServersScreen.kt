@@ -77,7 +77,9 @@ fun ServersScreen(app: SshPalApp, nav: Navigator) {
             if (allow) askForBattery(context)
         },
         onBring = transfer.bring,
+        about = { AgentLine(app, it.id) },
     )
+    WatchAgents(app)
 }
 
 @Composable
@@ -91,10 +93,12 @@ fun ServersView(
     askBattery: Boolean = false,
     onBattery: (Boolean) -> Unit = {},
     onBring: () -> Unit = {},
+    /** More about a server that is connected. */
+    about: @Composable (WorkspaceEntity) -> Unit = {},
 ) {
     val season = LocalSeason.current
     if (season != Season.None && servers != null) {
-        FestiveServers(season, servers, states, onOpen, onMonitor, onEdit, onSettings, askBattery, onBattery, onBring)
+        FestiveServers(season, servers, states, onOpen, onMonitor, onEdit, onSettings, askBattery, onBattery, onBring, about)
         return
     }
     Page(
@@ -134,7 +138,7 @@ fun ServersView(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (askBattery) item { BatteryHint(onBattery) }
-                items(servers, key = { it.id }) { ServerCard(it, states[it.id] ?: ConnState.Idle, onOpen, onMonitor, onEdit) }
+                items(servers, key = { it.id }) { ServerCard(it, states[it.id] ?: ConnState.Idle, onOpen, onMonitor, onEdit, about) }
             }
         }
     }
@@ -165,6 +169,7 @@ private fun FestiveServers(
     askBattery: Boolean,
     onBattery: (Boolean) -> Unit,
     onBring: () -> Unit,
+    about: @Composable (WorkspaceEntity) -> Unit,
 ) = Scaffold(
     contentWindowInsets = WindowInsets.navigationBars,
     floatingActionButton = {
@@ -211,7 +216,7 @@ private fun FestiveServers(
             }
         }
         items(servers, key = { it.id }) {
-            Box(Modifier.padding(horizontal = 16.dp).snowCap(true, it.id.toInt())) { ServerCard(it, states[it.id] ?: ConnState.Idle, onOpen, onMonitor, onEdit) }
+            Box(Modifier.padding(horizontal = 16.dp).snowCap(true, it.id.toInt())) { ServerCard(it, states[it.id] ?: ConnState.Idle, onOpen, onMonitor, onEdit, about) }
         }
     }
 }
@@ -223,6 +228,7 @@ private fun ServerCard(
     onOpen: (WorkspaceEntity) -> Unit,
     onMonitor: (WorkspaceEntity) -> Unit,
     onEdit: (WorkspaceEntity) -> Unit,
+    about: @Composable (WorkspaceEntity) -> Unit,
 ) {
     val (label, color) = when (state) {
         ConnState.Connected, is ConnState.NoSession -> stringResource(R.string.state_connected) to MaterialTheme.status.fine
@@ -253,6 +259,7 @@ private fun ServerCard(
                         Text(label, style = MaterialTheme.typography.labelMedium, color = color)
                     }
                 }
+                about(server)
             }
             IconButton({ onMonitor(server) }) {
                 Icon(Icons.Outlined.MonitorHeart, stringResource(R.string.monitor), tint = MaterialTheme.colorScheme.primary)

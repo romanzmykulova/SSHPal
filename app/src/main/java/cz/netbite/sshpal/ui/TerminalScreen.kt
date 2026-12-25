@@ -316,14 +316,14 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
             )
         }
         Box(Modifier.weight(1f).fillMaxWidth().background(ServerConnection.TERMINAL_BACKGROUND)) {
-            TerminalPane(
+            AnswerSpace(connection) { TerminalPane(
                 connection, fontSize, scrollable = hasTmux && session != null,
                 keyboardEnabled = !composer, keyboard = keyboard && !composer, hardware = hardware, typist = typist, marks = marks, panes = panes, borders = remember(panes) { bordersOf(panes) },
                 onKey = { shortcut(it) },
                 onKeyboard = { keyboard = it && !hardware },
                 onFontSize = { size(it) },
                 onPaste = ::paste,
-            )
+            ) }
             Column(Modifier.align(Alignment.TopCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 StateStrip(state, onRetry = connection::checkNow)
             }
@@ -639,7 +639,8 @@ private fun SessionTab(tab: Tab.Session, finished: Set<String>, modifier: Modifi
             .testTag("tab:${tab.session.name}").padding(start = 9.dp, end = 7.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        (tab.windows.firstOrNull { it.id in finished || it.bell } ?: tab.windows.firstOrNull { it.working } ?: tab.windows.firstOrNull { it.active } ?: tab.windows.firstOrNull())
+        val waiting = LocalWaiting.current
+        (tab.windows.firstOrNull { it.id in waiting } ?: tab.windows.firstOrNull { it.id in finished || it.bell } ?: tab.windows.firstOrNull { it.working } ?: tab.windows.firstOrNull { it.active } ?: tab.windows.firstOrNull())
             ?.let { WindowMark(it, it.id in finished, color) }
         Text(
             tab.label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = color,
@@ -652,6 +653,7 @@ private fun SessionTab(tab: Tab.Session, finished: Set<String>, modifier: Modifi
 /** Pulsing: works. Solid: finished or rang while nobody looked. A faint ring: a program at rest. A prompt: a shell. */
 @Composable
 fun WindowMark(w: TmuxWindow, finished: Boolean, color: Color) {
+    if (w.id in LocalWaiting.current) return WaitingMark()
     val said = when {
         w.working -> stringResource(R.string.window_working)
         finished || w.bell -> stringResource(R.string.window_finished)

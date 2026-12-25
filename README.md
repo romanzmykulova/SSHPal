@@ -12,6 +12,8 @@ An Android app for looking after a Linux server from a phone:
   With a real keyboard nothing covers the terminal; Ctrl+Shift+K lists the shortcuts. A mouse scrolls, marks text and
   pulls lines. The second row of keys can be chosen, with keys of one's own. If switched on, a notification says when an
   agent stops or a window rings, over the connection that is open anyway.
+  When Claude Code or Codex asks, its choices stand as buttons under the terminal. Tabs, the list of sessions and the
+  list of servers show who waits, works or has stopped. The text of an agent opens as flowing text to read and copy.
 - **Monitor.** What is wrong comes first: load, memory, disks, failed units, services you chose, and checks of your own.
   A tap on processor, memory, swap or a disk opens the chart of its past; a finger on the chart shows what was
   busiest at that moment. The past is what was read while the monitor was open, kept until the app is closed.
@@ -26,6 +28,20 @@ An Android app for looking after a Linux server from a phone:
 
 Nothing is installed on the server. The monitor reads with ordinary commands over the same SSH connection, only while
 its screen is open (opening the terminal takes one reading for the badge).
+
+## Agents
+
+Nothing is installed or configured for this: the app reads the visible lines of the panes in which `claude`, `codex` or
+`node` runs, every 2 seconds in the terminal and every 5 on the list of servers, only while that screen is open. A
+question counts only in the exact shape these programs print it, with their help line as the last thing on the screen.
+Anything else gets neither a mark nor buttons.
+
+A button types the number of its choice and never Enter. Just before that the server compares the pane's whole screen
+with the one that holds the question the person saw, in the same script that types; when anything but a running clock
+differs, nothing is sent. What remains are the few milliseconds between that comparison and the key. Panes that
+share their keys (`synchronize-panes`) or are scrolled back get nothing. The bar then says what the screen shows: the
+question is gone, only marked, or still there. Questions with marks to set or a field to fill are answered in the
+terminal.
 
 ## Signing in, and a second phone
 

@@ -289,6 +289,9 @@ class ServerConnection(
         }
     }
 
+    /** Who waits for an answer in this tmux; asked only while a screen shows it. */
+    val agents = Agents({ script -> exec(tmux.script(script))?.takeIf { it.exit == 0 && !it.timedOut }?.output })
+
     /** File transfer beside the terminal; null without a connection. */
     suspend fun openSftp(): SFTPClient? = link?.openSftp()
 
@@ -439,6 +442,13 @@ class ServerConnection(
     suspend fun history(): String? {
         val base = _session.value ?: return null
         return exec(tmux.history(base))?.takeIf { it.exit == 0 }?.output
+    }
+
+    suspend fun paneText(): PaneText? {
+        val base = _session.value ?: return null
+        val said = exec(tmux.paneText(base))?.takeIf { it.exit == 0 }?.output ?: return null
+        val (width, alternate) = Regex("""(\d+) (\d)""").matchEntire(said.substringBefore('\n'))?.destructured ?: return null
+        return PaneText(said.substringAfter('\n', ""), width.toInt(), alternate == "1")
     }
 
     private fun act(script: String) {

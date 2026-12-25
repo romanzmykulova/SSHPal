@@ -445,6 +445,46 @@ def _():
     tmux("kill-session", "-t", "=agent"); time.sleep(4)
 
 
+def stand_in_agent(*commands):
+    """A program that tmux calls claude: asks about one command after another and writes down every key it gets."""
+    rule = "\u2500" * 40
+    for i, c in enumerate(commands):
+        with open(f"{LAB}/home/ask-{i}", "w") as f:
+            f.write(f"\u25cf Bash({c})\n  \u23bf  Waiting\u2026\n\n{rule}\n Bash command\n   {c}\n\n Do you want to proceed?\n"
+                    " \u276f 1. Yes\n   2. Yes, and don't ask again\n   3. No\n\n Esc to cancel \u00b7 Tab to amend\n")
+    with open(f"{LAB}/home/agent.sh", "w") as f:
+        f.write("stty -echo; i=0\nwhile [ -f ~/ask-$i ]; do printf '\\033[2J\\033[H'; cat ~/ask-$i; IFS= read -rsn1 k; echo \"$i $k\" >> ~/keys; i=$((i+1)); done\n"
+                "printf '\\033[2J\\033[H\\342\\217\\272 All tests pass, so the import can go to the server now.\\n'; sleep 600\n")
+    if os.path.exists(f"{LAB}/home/keys"): os.remove(f"{LAB}/home/keys")
+    tmux("new-window", "-n", "asks", "-t", f"={phone()}:", "exec bash -c 'exec -a claude bash ~/agent.sh'")
+
+
+def agent_got():
+    try:
+        with open(f"{LAB}/home/keys") as f: return f.read().strip()
+    except FileNotFoundError: return ""
+
+
+@step("an agent's question is answered with a button, and a late tap answers nothing")
+def _():
+    stand_in_agent("make test", "rm -r build", "make install")
+    find(tag="answer:3"); time.sleep(2); shot("agent-asks")
+    tap(tag="answer:3")
+    until("answered", lambda: agent_got() == "0 3")
+    until("the next question is there", lambda: "rm -r build" in pane()); find(tag="answer:1"); time.sleep(3)
+    x, y = middle(find(tag="answer:1"))
+    tmux("send-keys", "-t", f"={phone()}:", "3"); shell(f"input tap {x} {y}"); time.sleep(2)
+    assert agent_got() == "0 3\n1 3", f"the late tap answered: {agent_got()}"
+    shot("agent-late")
+    shell("input keyevent 4"); time.sleep(1); find(contains="waits for you"); shot("agent-servers")
+    tap(text="Studio box"); find(tag="answer:1"); tap(tag="answers-away"); time.sleep(3)
+    assert not there(tag="answer:1"), "the buttons came back"
+    tmux("send-keys", "-t", f"={phone()}:", "1"); time.sleep(2)
+    tap(desc="More"); tap(text="Read and copy text"); find(tag="clean-text"); find(contains="All tests pass"); shot("agent-text")
+    tap(tag="text-raw"); time.sleep(1.5); tap(desc="Back")
+    tmux("kill-window", "-t", f"={phone()}:asks"); time.sleep(3)
+
+
 @step("the size follows rotation")
 def _():
     size = lambda: tmux("display-message", "-p", "-t", f"={phone()}:", "#{client_width}x#{client_height}")
