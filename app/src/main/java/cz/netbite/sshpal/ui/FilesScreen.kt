@@ -281,7 +281,6 @@ private fun FolderScreen(way: Way, place: Place.Folder, state: ConnState) {
         place.path = folder
         place.entries = entries
         chosen.retainAll(entries.map { it.name }.toSet())
-        place.inRepository = desk.files.inRepository(folder)
     }
     fun refresh() {
         if (place.error != null) { place.error = null; return }
@@ -291,6 +290,10 @@ private fun FolderScreen(way: Way, place: Place.Folder, state: ConnState) {
         }
     }
     Loading(place, path, missing = place.entries == null) { read() }
+    // On its own: the arrival of the list ends the loading above.
+    LaunchedEffect(place, path, place.entries) {
+        if (path != null && place.entries != null) reading({}) { place.inRepository = desk.files.inRepository(path) }
+    }
     // An upload into this folder shows up by itself.
     val moving by desk.transfers.now.collectAsStateWithLifecycle()
     var wasUp by remember { mutableStateOf(false) }

@@ -131,7 +131,44 @@ class FilesShotTest {
         File(shop, "Client photos/window.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private fun openTerminal(): Long {
+    /** The lab server at the end of a mobile network: everything takes [ms] longer in each direction. */
+    private fun far(ms: Long): Int {
+        val door = java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"))
+        fun carry(from: java.net.Socket, to: java.net.Socket) = kotlin.concurrent.thread(isDaemon = true) {
+            runCatching {
+                val buffer = ByteArray(65536)
+                while (true) {
+                    val n = from.getInputStream().read(buffer)
+                    if (n < 0) break
+                    Thread.sleep(ms)
+                    to.getOutputStream().write(buffer, 0, n)
+                }
+            }
+            runCatching { to.close() }
+        }
+        kotlin.concurrent.thread(isDaemon = true) {
+            while (true) {
+                val phone = door.accept()
+                val server = java.net.Socket("127.0.0.1", port)
+                carry(phone, server)
+                carry(server, phone)
+            }
+        }
+        return door.localPort
+    }
+
+    /** The list restarted the loading and cut off the question whether git is here, whenever its answer took longer than a frame. */
+    @Test fun showsTheChangesOverASlowConnectionToo() {
+        sample()
+        openTerminal(far(60))
+        rule.onNodeWithContentDescription("More").performClick()
+        settle()
+        tap("files")
+        until("listed") { there("entry:src") }
+        until("changes offered", 8) { there("folder-changes") }
+    }
+
+    private fun openTerminal(port: Int = this.port): Long {
         val id = runBlocking {
             app.repository.save(WorkspaceEntity(name = "Studio box", host = "127.0.0.1", port = port, username = System.getProperty("user.name")!!, defaultCwd = "")).also {
                 app.repository.keys.savePrivateKey(it, File(lab, "client").readText(), null)
