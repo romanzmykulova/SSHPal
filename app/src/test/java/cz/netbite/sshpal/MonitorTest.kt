@@ -85,7 +85,8 @@ class MonitorTest {
         fun refused(m: String): Refusal? { mode(m); return ContainerReader.parse(run(shells[0], ContainerReader.STATES))!!.refused["docker"] }
         assertEquals(listOf(Refusal.NotAllowed, Refusal.NotRunning, null), listOf("denied", "down", "empty").map(::refused))
         bin.deleteRecursively()
-        assertEquals("no engine, no section", emptyList<String>(), ContainerReader.parse(run(shells[0], ContainerReader.STATES))!!.engines)
+        // Only the programs of BusyBox: the machine of the test may have a Docker of its own.
+        assertEquals("no engine, no section", emptyList<String>(), ContainerReader.parse(run(shells[2], ContainerReader.STATES, busyboxPath()))!!.engines)
     }
 
     @Test fun doesNotWakePodmanWhereNobodyUsesIt() {
