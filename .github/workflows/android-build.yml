@@ -31,7 +31,9 @@ jobs:
         run: |
           set -o pipefail
           build() { ./gradlew assembleRelease bundleRelease testDebugUnitTest "$@" 2>&1 | tee "$RUNNER_TEMP/build.log"; }
-          build || { sleep 20; build --stacktrace; } || {
+          # The library server turns busy addresses away for a while ("429 Too Many Requests").
+          refused() { grep -qE 'status code (429|5[0-9][0-9])|Could not (GET|resolve|download)' "$RUNNER_TEMP/build.log"; }
+          build || { refused && sleep 90 && build; } || { refused && sleep 240 && build; } || {
             # Annotations are readable without signing in; logs are not.
             why=$({ python3 tools/failed_tests.py app/build/test-results/testDebugUnitTest; grep -E '^e: |FAILED|went wrong|Could not|Exception:|Error:|^> ' "$RUNNER_TEMP/build.log" | grep -v '^> Task .*[A-Z]$'; } | head -n 40 | cut -c1-600 | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')
             echo "::error title=Build failed::$why"
