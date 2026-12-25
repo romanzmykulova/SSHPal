@@ -2,6 +2,8 @@ package cz.netbite.sshpal
 
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyboardShortcutGroup
+import android.view.Menu
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -17,6 +19,7 @@ import cz.netbite.sshpal.ui.LockScreen
 import cz.netbite.sshpal.ui.Navigator
 import cz.netbite.sshpal.ui.Route
 import cz.netbite.sshpal.ui.festive.Festive
+import cz.netbite.sshpal.ui.shortcutGroup
 import cz.netbite.sshpal.ui.theme.SshPalTheme
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -52,6 +55,10 @@ class MainActivity : FragmentActivity() {
                 } else AppRoot(app, nav)
             }
         }
+    }
+
+    override fun onProvideKeyboardShortcuts(data: MutableList<KeyboardShortcutGroup>, menu: Menu?, deviceId: Int) {
+        data += shortcutGroup(this)
     }
 
     private fun unlock() = app.lock.unlock(this, getString(R.string.unlock_title))

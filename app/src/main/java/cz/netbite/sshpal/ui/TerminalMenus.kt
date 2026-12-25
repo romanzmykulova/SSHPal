@@ -174,7 +174,8 @@ fun TerminalMenus(
             }
             Row(Modifier.fillMaxWidth().padding(start = 60.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.text_size), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                fun size(by: Float) = app.settings.update { it.copy(fontSize = (it.fontSize + by).coerceIn(MIN_FONT, MAX_FONT)) }
+                val large = largeScreen()
+                fun size(by: Float) = app.settings.update { it.withTextSize(large, (it.textSize(large) + by).coerceIn(MIN_FONT, MAX_FONT)) }
                 OutlinedButton({ size(-1f) }) { Text("A−") }
                 Text(if (fontSize % 1f == 0f) "${fontSize.toInt()}" else "$fontSize", Modifier.padding(horizontal = 12.dp))
                 OutlinedButton({ size(1f) }) { Text("A+") }

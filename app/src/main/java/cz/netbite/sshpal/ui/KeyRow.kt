@@ -54,7 +54,6 @@ import cz.netbite.sshpal.ui.theme.Mono
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.connectbot.terminal.ModifierManager
-import org.connectbot.terminal.TerminalEmulator
 import org.connectbot.terminal.VTermKey
 
 enum class Sticky { Off, Once, Locked }
@@ -74,7 +73,8 @@ class StickyModifiers : ModifierManager {
     }
 
     /** The bits libvterm uses. */
-    fun take(): Int = ((if (isAltActive()) ALT else 0) or (if (isCtrlActive()) CTRL else 0)).also { clearTransients() }
+    fun held(): Int = (if (isAltActive()) ALT else 0) or (if (isCtrlActive()) CTRL else 0)
+    fun take(): Int = held().also { clearTransients() }
 
     companion object {
         const val SHIFT = 1
@@ -91,8 +91,7 @@ class StickyModifiers : ModifierManager {
 
 @Composable
 fun KeyRows(
-    emulator: TerminalEmulator,
-    modifiers: StickyModifiers,
+    typist: Typist,
     keyboardShown: Boolean,
     composerShown: Boolean,
     onNewline: () -> Unit,
@@ -100,8 +99,9 @@ fun KeyRows(
     onComposer: () -> Unit,
     onKeyboard: () -> Unit,
 ) {
-    fun key(code: Int, extra: Int = 0) = emulator.dispatchKey(modifiers.take() or extra, code)
-    fun char(c: Char, extra: Int = 0) = emulator.dispatchCharacter(modifiers.take() or extra, c.code)
+    val modifiers = typist.modifiers
+    fun key(code: Int, extra: Int = 0) = typist.key(code, extra)
+    fun char(c: Char) = typist.press(c.code)
 
     val main: @Composable RowScope.() -> Unit = {
         Key("esc", stringResource(R.string.key_escape)) { key(VTermKey.ESCAPE) }
@@ -117,7 +117,7 @@ fun KeyRows(
     val more: @Composable RowScope.() -> Unit = {
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
             val w = Modifier.width(43.dp)
-            Key("^C", stringResource(R.string.key_interrupt), w) { modifiers.clearTransients(); emulator.dispatchCharacter(StickyModifiers.CTRL, 'c'.code) }
+            Key("^C", stringResource(R.string.key_interrupt), w) { modifiers.clearTransients(); typist.press('c'.code, StickyModifiers.CTRL) }
             Key("⏎", stringResource(R.string.key_enter), w) { key(VTermKey.ENTER) }
             Key("⇧⏎", stringResource(R.string.key_newline), w) { onNewline() }
             Key("/", "/", w) { char('/') }

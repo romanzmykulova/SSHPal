@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mouse_copy">Copy</string>
+    <string name="mouse_all">Select everything here</string>
+    <string name="shortcuts">Shortcuts</string>
+    <string name="shortcuts_about">Everything else you press goes to the program. The wheel scrolls, dragging marks text, and the second mouse button offers Copy and Paste.</string>
+    <string name="shortcut_copy">Copy the marked text</string>
+    <string name="shortcut_next">Next window</string>
+    <string name="shortcut_previous">Previous window</string>
+    <string name="shortcut_window">Window 1 to 9</string>
+    <string name="shortcut_larger">Larger text</string>
+    <string name="shortcut_smaller">Smaller text</string>
+    <string name="strip_keys">Keys</string>
+    <string name="nothing_marked">No text is marked</string>
+    <string name="typing_tip">Swiping, dictation and autocorrection work in the message field.</string>
+    <string name="typing_tip_open">Write there</string>
+    <string name="close">Close</string>
+</resources>
