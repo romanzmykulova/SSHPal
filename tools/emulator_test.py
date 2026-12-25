@@ -73,6 +73,16 @@ def tap(seconds=20, **how):
     time.sleep(0.6)
 
 
+def reveal(tag):
+    """Scrolls a row clear of the screen's edges: below them lie Android's own buttons."""
+    height = max(int(re.findall(r"\d+", n.attrib["bounds"])[3]) for n in nodes())
+    for _ in range(8):
+        n = next((n for n in nodes() if matches(n, tag=tag)), None)
+        if n is not None and 0.15 * height < middle(n)[1] < 0.8 * height: return
+        shell("input swipe 500 1500 500 1000 300"); time.sleep(0.6)
+    raise AssertionError(f"cannot scroll to {tag}")
+
+
 def type_text(text):
     shell("input text " + "'" + text.replace(" ", "%s").replace("'", "'\\''") + "'")
 
@@ -431,9 +441,7 @@ def _():
         if there(desc="Settings"): break
         shell("input keyevent 4"); time.sleep(0.8)
     tap(desc="Settings")
-    for _ in range(5):
-        if there(tag="transfer-bring"): break
-        shell("input swipe 500 1500 500 1000 300"); time.sleep(0.5)
+    reveal("transfer-bring")
     shot("settings")
     tap(tag="transfer-save")
     tap(text="Password"); type_text("correct-horse")
@@ -454,10 +462,9 @@ def _():
     tap(text="Password"); type_text("correct-horse"); shell("input keyevent 4"); time.sleep(0.5)
     tap(text="Bring them"); find(30, text="0 servers added"); find(contains="was here already")
     shot("transfer-done"); tap(text="OK")
-    for _ in range(4):
-        if there(tag="read-Privacy"): break
-        shell("input swipe 500 1500 500 900 300"); time.sleep(0.5)
+    reveal("read-Privacy")
     tap(tag="read-Privacy"); find(contains="collects nothing about you"); shell("input keyevent 4"); time.sleep(0.6)
+    reveal("read-Licences")
     tap(tag="read-Licences"); find(contains="Thank you"); shell("input keyevent 4"); time.sleep(0.6)
     shell("input keyevent 4"); time.sleep(0.6)
     tap(text="Studio box"); find(tag="terminal")
