@@ -328,7 +328,11 @@ class Tmux(private val phoneTag: String) {
         private const val WINDOWS_FOLLOW = "## windows"
 
         /** What tmux answers to somebody who types tmux inside tmux. */
-        const val NESTED = "sessions should be nested with care"
+        private const val NESTED = "sessionsshouldbenestedwithcare"
+        private val DRAWING = Regex("\u001b(\\[[0-9;?]*[ -/]*[@-~]|[()][0-9A-Za-z])|[\\s\u0000-\u001f]")
+
+        /** Reads through line breaks and cursor moves: in a narrow pane the sentence stands on several lines. */
+        fun refusesNesting(output: String): Boolean = NESTED in DRAWING.replace(output, "")
 
         /** Turned into underscores by tmux itself; the app has to know the resulting name. */
         fun sessionName(text: String) = text.trim().replace(Regex("[.:]"), "_")

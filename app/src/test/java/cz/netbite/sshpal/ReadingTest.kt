@@ -78,6 +78,13 @@ class ReadingTest {
         assertEquals("left of where the flat line begins", null, near(100f, 310f))
     }
 
+    @Test fun hearsTmuxRefuseAlsoInANarrowPane() {
+        assertTrue(Tmux.refusesNesting("tmux\r\nsessions should be nested with care, unset \$TMUX to force"))
+        // As tmux 3.6 draws it into a pane 23 columns wide.
+        assertTrue(Tmux.refusesNesting("tmux\u001b[2;26Hsessions should be nest\u001b[3;26Hed with care, unset \$TM\u001b[4;26HUX to force\u001b[5;26Hbash-5.3\$ "))
+        assertFalse(Tmux.refusesNesting("echo sessions should be\r\nsessions should be\r\n"))
+    }
+
     @Test fun namesSessionsNobodyNamed() {
         assertEquals(listOf("main", "shop", "my_site-2", "main-2"), listOf(Tmux.freeName("~", listOf()), Tmux.freeName("/srv/shop/", listOf()), Tmux.freeName("/srv/my.site", listOf("my_site")), Tmux.freeName("", listOf("main"))))
     }

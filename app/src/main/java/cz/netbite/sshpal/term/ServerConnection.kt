@@ -132,7 +132,7 @@ class ServerConnection(
 
     /** Somebody typed tmux inside tmux and was refused. */
     val nested: SharedFlow<Unit> = _nested.asSharedFlow()
-    @Volatile private var enteredAt = 0L
+    @Volatile private var enteredAt = NEVER
 
     val emulator: TerminalEmulator = TerminalEmulatorFactory.create(
         initialRows = 30,
@@ -253,6 +253,8 @@ class ServerConnection(
     /** Queued with the input, so what is typed next reaches the program and not tmux. */
     fun backToLive() {
         val base = _session.value ?: return
+        // A reading still on its way would bring the old state back.
+        wheelSettled?.cancel()
         _scrolled.value = false
         commands.trySend { runBlocking { exec(tmux.backToLive(base), PROBE_TIMEOUT) } }
     }
@@ -616,11 +618,13 @@ class ServerConnection(
                     if (heardAt - enteredAt > NESTED_WITHIN) tail = ""
                     else {
                         tail += String(buffer, 0, n, Charsets.ISO_8859_1)
-                        if (Tmux.NESTED in tail) {
-                            enteredAt = 0
+                        if (Tmux.refusesNesting(tail)) {
+                            // Said once; the same words must not be found again in what is kept.
+                            enteredAt = NEVER
+                            tail = ""
                             _nested.tryEmit(Unit)
                         }
-                        tail = tail.takeLast(Tmux.NESTED.length)
+                        tail = tail.takeLast(400)
                     }
                 }
             }.isFailure
@@ -674,6 +678,7 @@ class ServerConnection(
         private const val STABLE_AFTER = 10_000L
         private const val NO_SESSION_POLL = 15_000L
         private const val NESTED_WITHIN = 3_000L
+        private const val NEVER = Long.MIN_VALUE / 2
         private val BACKOFF = longArrayOf(300, 1_000, 2_000, 4_000, 8_000, 15_000, 30_000, 60_000)
 
         val TERMINAL_BACKGROUND = Color(0xFF0B0E13)

@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -168,7 +169,7 @@ fun SecretDialog(title: String, text: String?, action: String, visible: Boolean 
 
 @Composable
 private fun SecretField(value: String, onChange: (String) -> Unit, label: String, modifier: Modifier, visible: Boolean = false, error: Boolean = false, help: String? = null) = OutlinedTextField(
-    value, onChange, modifier, label = { Text(label) }, isError = error, supportingText = help?.let { { Text(it) } }, singleLine = true, shape = Rounded,
+    value, onChange, modifier.fillMaxWidth(), label = { Text(label) }, isError = error, supportingText = help?.let { { Text(it) } }, singleLine = true, shape = Rounded,
     visualTransformation = if (visible) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
 )

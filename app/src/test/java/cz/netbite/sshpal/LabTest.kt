@@ -284,6 +284,14 @@ class LabTest {
         c.emulator.resize(20, 60)
         Thread.sleep(700)
         assertEquals("a redraw of the same words is no new attempt", 1, refused)
+        // Beside another pane the message breaks over several lines.
+        c.emulator.resize(20, 48)
+        c.split(c.windows.value.single(), beside = true)
+        until("two panes") { c.panes.value.size == 2 }
+        Thread.sleep(500)
+        type(c, "tmux")
+        c.emulator.dispatchKey(0, VTermKey.ENTER)
+        until("noticed in a narrow pane") { refused == 2 }
         watch.cancel()
     }
 
