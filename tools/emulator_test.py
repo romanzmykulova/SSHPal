@@ -456,7 +456,10 @@ def _():
     tap(text="SAVE") if there(text="SAVE") else tap(text="Save")
     find(30, text="1 server saved"); tap(text="OK")
     tap(tag="transfer-bring")
-    tap(30, contains="sshpal-servers")
+    # The name itself; the button beside it, which speaks the name too, only shows a preview.
+    until("the file is listed", lambda: any(n.attrib.get("text", "").startswith("sshpal-servers") for n in nodes()), 30)
+    x, y = middle(next(n for n in nodes() if n.attrib.get("text", "").startswith("sshpal-servers")))
+    shell(f"input tap {x} {y}"); time.sleep(1)
     tap(text="Password"); type_text("wrong-horse"); shell("input keyevent 4"); time.sleep(0.5)
     tap(text="Bring them"); find(30, contains="does not open the file")
     tap(text="Password"); type_text("correct-horse"); shell("input keyevent 4"); time.sleep(0.5)
