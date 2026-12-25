@@ -111,8 +111,8 @@ class AlertsTest {
             // Off, which is how everybody begins: nothing asks and nothing is said.
             app.visible.value = false
             run("tmux", "-u", "select-pane", "-t", "=other:", "-T", done)
-            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(60))
-            Thread.sleep(500)
+            // A minute of Android's time, with real moments in which an answer could arrive.
+            repeat(60) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1)); Thread.sleep(40) }
             assertEquals("asked while switched off", true, c.sessionsSeen.value!!.sessions.first { it.first.name == "other" }.second.single().working)
             assertEquals(0, shown.size)
 
