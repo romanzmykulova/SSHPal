@@ -28,6 +28,13 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          # Otherwise only the main branch would fill the cache, and nothing is pushed there.
+          cache-read-only: false
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/apk/old.apk
+          key: old-apk-${{ env.OLD_COMMIT }}
 
       - name: Build the old and the new app
         run: |
@@ -35,9 +42,11 @@ jobs:
           # Downloads fail now and then; the end of a failed build is published with the screenshots.
           set -o pipefail
           build() { ./gradlew "$@" 2>&1 | tee /tmp/build.log || { sleep 20; ./gradlew "$@" 2>&1 | tee /tmp/build.log; } || { tail -n 60 /tmp/build.log > /tmp/shots/build-failed.txt; return 1; }; }
-          git worktree add /tmp/old "$OLD_COMMIT"
-          (cd /tmp/old && build assembleDebug --quiet)
-          cp /tmp/old/app/build/outputs/apk/debug/app-debug.apk /tmp/apk/old.apk
+          if [ ! -f /tmp/apk/old.apk ]; then
+            git worktree add /tmp/old "$OLD_COMMIT"
+            (cd /tmp/old && build assembleDebug --quiet)
+            cp /tmp/old/app/build/outputs/apk/debug/app-debug.apk /tmp/apk/old.apk
+          fi
           build assembleRelease
           cp app/build/outputs/apk/release/app-release.apk /tmp/apk/new.apk
           keytool -genkeypair -storetype PKCS12 -keystore /tmp/apk/throwaway.p12 -storepass throwaway -alias sshpal \

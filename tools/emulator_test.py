@@ -12,6 +12,7 @@ OLD, NEW, ROTATED, LAB, OUT = sys.argv[1:6]
 PKG, PORT = "cz.netbite.sshpal", "2299"
 os.makedirs(OUT, exist_ok=True)
 results = []
+BEGAN = time.time()
 
 
 def adb(*args, check=False, binary=False):
@@ -21,8 +22,18 @@ def adb(*args, check=False, binary=False):
     return r.stdout if binary else (r.stdout + r.stderr).decode(errors="replace")
 
 
+trail, seen_line = [], [""]
+
+
 def shell(cmd):
-    return adb("shell", cmd)
+    out = adb("shell", cmd)
+    # What the first window's prompt shows after every touch and key: text nobody typed can be traced to its moment.
+    if cmd.startswith("input") and LAB:
+        lines = tmux("capture-pane", "-p", "-t", "=work:0").strip().splitlines()
+        now = lines[-1] if lines else ""
+        if now != seen_line[0]: trail.append(f"{time.time() - BEGAN:6.0f}s  {cmd[:70]}  =>  {now[:90]}")
+        seen_line[0] = now
+    return out
 
 
 def shot(name):
@@ -118,6 +129,8 @@ def pane():
 
 def step(name):
     def wrap(f):
+        began = time.time()
+        trail.append(f"--- {name}")
         if any(r[0] == "FAIL" for r in results[:2]):
             results.append(("FAIL", name, "not tried: the first two steps carry the rest"))
             return
@@ -130,6 +143,8 @@ def step(name):
             results.append(("FAIL", name, f"{e}\non screen: {seen[:40]}"))
             # A sheet left open would fail every step after this one.
             if "Close sheet" in seen: shell("input keyevent 4"); time.sleep(0.8)
+        trail.append(f"{time.time() - BEGAN:6.0f}s  took {time.time() - began:.0f} s")
+        with open(f"{OUT}/trail.txt", "w") as t: t.write("\n".join(trail) + "\n")
         print(*results[-1], flush=True)
     return wrap
 
@@ -141,6 +156,8 @@ def launch():
 
 @step("old app: make a server, a key and trust")
 def _():
+    # The emulator has a keyboard of its own; with this switch Android shows the one on the screen as well.
+    shell("settings put secure show_ime_with_hard_keyboard 1")
     adb("install", "-r", OLD, check=True)
     launch()
     # That button has no name for accessibility: it is the clickable thing low on the right.
@@ -350,6 +367,21 @@ def _():
     until("as before", lambda: height() == before)
     shell("input keycombination 113 59 39"); find(text="Next window"); shot("shortcuts"); tap(text="OK")
     tap(desc="Hide keyboard")
+
+
+@step("with a real keyboard only, nothing covers the terminal and no tap is needed")
+def _():
+    def only_the_real_one(yes):
+        shell("input keyevent 3"); time.sleep(1)
+        shell(f"settings put secure show_ime_with_hard_keyboard {0 if yes else 1}"); launch()
+    only_the_real_one(True)
+    try:
+        find(tag="keyboard-strip")
+        assert not there(desc="Escape"), "the key rows are still there"
+        type_text("echo untapped-$((40+2))"); shell("input keyevent 66")
+        until("typed", lambda: "\nuntapped-42" in pane()); shot("keyboard-strip")
+    finally: only_the_real_one(False)
+    find(desc="Escape")
 
 
 @step("a key of one's own is made and pressed")

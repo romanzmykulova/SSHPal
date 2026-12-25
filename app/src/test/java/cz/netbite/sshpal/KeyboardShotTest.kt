@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -331,6 +332,20 @@ class KeyboardShotTest {
             runBlocking(kotlinx.coroutines.Dispatchers.IO) { c.refreshWindows() }
             assertEquals("round $round", c.windows.value.lastIndex, active(c))
         }
+    }
+
+    /** A security key or a remote control also counts as a keyboard; Android's switch says that the person types on the screen all the same. */
+    @Test @Config(qualifiers = "w384dp-h832dp-night-xhdpi-keysexposed-qwerty") fun theRowsStayWhenAndroidShowsItsKeyboardAnyway() {
+        android.provider.Settings.Secure.putInt(rule.activity.contentResolver, "show_ime_with_hard_keyboard", 1)
+        val c = open()
+        assertTrue(rule.onAllNodesWithContentDescription("Escape").fetchSemanticsNodes().isNotEmpty())
+        assertEquals(0, rule.onAllNodesWithTag("keyboard-strip").fetchSemanticsNodes().size)
+        rule.onNodeWithTag("terminal").performClick()
+        settle()
+        type("echo both-$((40+2))")
+        press(KeyEvent.KEYCODE_ENTER)
+        until("the real one types as well after a tap") { "\nboth-42" in pane() }
+        assertEquals(ConnState.Connected, c.state.value)
     }
 
     /** Compose's own field; a keyboard that still composes when the message goes must not write it again. */

@@ -2,6 +2,7 @@ package cz.netbite.sshpal.ui
 
 import android.content.Context
 import android.content.res.Configuration
+import android.provider.Settings
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.KeyboardShortcutGroup
@@ -29,7 +30,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -37,14 +41,29 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import cz.netbite.sshpal.R
 import cz.netbite.sshpal.ui.theme.MonoSmall
 
-/** A real keyboard is connected and open. */
+/** A real keyboard is connected and open, and the person did not ask Android for the one on the screen as well. */
 @Composable
-fun hardwareKeyboard(): Boolean = LocalConfiguration.current.let {
-    it.keyboard != Configuration.KEYBOARD_NOKEYS && it.keyboard != Configuration.KEYBOARD_UNDEFINED && it.hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_YES
+fun hardwareKeyboard(): Boolean {
+    val context = LocalContext.current
+    var both by remember { mutableStateOf(screenKeyboardAsWell(context)) }
+    // The switch is in Android's settings, so it changes only while the app is away.
+    LifecycleResumeEffect(context) {
+        both = screenKeyboardAsWell(context)
+        onPauseOrDispose {}
+    }
+    val connected = LocalConfiguration.current.let {
+        it.keyboard != Configuration.KEYBOARD_NOKEYS && it.keyboard != Configuration.KEYBOARD_UNDEFINED && it.hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_YES
+    }
+    return connected && !both
 }
+
+/** Android's switch "Show on-screen keyboard while a physical keyboard is active". */
+private fun screenKeyboardAsWell(context: Context) =
+    runCatching { Settings.Secure.getInt(context.contentResolver, "show_ime_with_hard_keyboard", 0) == 1 }.getOrDefault(false)
 
 /** A tablet, an unfolded phone or a monitor. The screen counts, not the window: pulling a window's edge must not change the letters. */
 fun largeScreen(context: Context): Boolean {
