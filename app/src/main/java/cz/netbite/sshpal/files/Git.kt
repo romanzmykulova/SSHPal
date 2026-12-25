@@ -108,7 +108,7 @@ class Git(private val exec: suspend (script: String, timeoutMs: Long) -> ExecRes
         val own = shellQuote(file.path)
         val said = run(
             folder,
-            (if (id == null) "$INDEX\nfrom=\$base; to=\ng add -N -- $own 2>/dev/null\nmark stamp; stat -c '%Y %s' -- $own 2>/dev/null || ls -ln -- $own 2>/dev/null\n" else range(id)) +
+            (if (id == null) "$INDEX\nfrom=\$base; to=\n[ -n \"\$(g ls-files -- $own | head -c 1)\" ] || printf '%s\\0' $own | known\nmark stamp; stat -c '%Y %s' -- $own 2>/dev/null || ls -ln -- $own 2>/dev/null\n" else range(id)) +
                 "\nmark diff; g diff $FLAGS --unified=3 \"\$from\" \$to -- $paths 2>>\"\$S/err\" | " +
                 "sed -n '${start.line + 1},${start.line + PART_LINES + 1}p;${start.line + PART_LINES + 1}q' | cut -b1-${LINE_BYTES + 1} | head -c $DIFF_BYTES",
         )
@@ -195,6 +195,12 @@ cd -- "${'$'}{top:-${'$'}S/home}" || trouble OwnerBlocked "${'$'}(id -un)"
         /** A copy, so that neither the real index nor its lock is ever touched while an agent works. */
         private const val INDEX = """
 [ -f "${'$'}gd/index" ] && cp -p -- "${'$'}gd/index" "${'$'}S/index"
+# Puts new files into the copy as empty ones, so that git compares them like all others. Not with `git add`: that looks
+# at everything else too, and in a submodule it runs what the submodule's own configuration names.
+known() {
+  xargs -0 sh -c 'for f; do case ${'$'}f in */) ;; *) if [ -L "${'$'}f" ] || [ ! -d "${'$'}f" ]; then printf "100644 %s 0\t%s\0" "${'$'}0" "${'$'}f"; fi;; esac; done' "${'$'}(g hash-object -t blob /dev/null)" |
+    g update-index -z --index-info 2>>"${'$'}S/err"
+}
 for f in "${'$'}gd"/sharedindex.*; do [ -f "${'$'}f" ] && cp -p -- "${'$'}f" "${'$'}S/"; done
 """
 
@@ -208,7 +214,10 @@ $INDEX
 mark conflicts; g ls-files -u -z | head -c $LIST_BYTES
 n=${'$'}(g ls-files -o --exclude-standard 2>>"${'$'}S/err" | wc -l)
 if [ "${'$'}n" -gt $NEW_FILES ]; then mark toomany; echo ${'$'}n
-elif [ "${'$'}n" -gt 0 ]; then g add -N --ignore-errors . >/dev/null 2>&1 || { mark names; g ls-files -o -z --exclude-standard 2>/dev/null | head -c $LIST_BYTES; }; fi
+elif [ "${'$'}n" -gt 0 ]; then
+  g ls-files -o -z --exclude-standard | known
+  mark names; g ls-files -o -z --exclude-standard 2>/dev/null | head -c $LIST_BYTES
+fi
 mark files; g diff $FLAGS --raw --numstat -z "${'$'}base" -- 2>>"${'$'}S/err" | head -c $LIST_BYTES
 fi
 """
