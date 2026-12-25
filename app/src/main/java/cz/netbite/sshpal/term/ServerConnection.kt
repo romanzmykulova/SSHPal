@@ -133,6 +133,7 @@ class ServerConnection(
     /** The pane shows its history instead of the present. */
     val scrolled: StateFlow<Boolean> = _scrolled.asStateFlow()
     private var wheelSettled: Job? = null
+    private var answer: Job? = null
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
@@ -186,6 +187,7 @@ class ServerConnection(
     private var clockOffset = 0L
     @Volatile private var heardAt = 0L
     @Volatile private var checkedAt = 0L
+    @Volatile private var typedAt = 0L
 
     fun connect(session: String? = null) {
         if (job?.isActive == true) {
@@ -228,12 +230,16 @@ class ServerConnection(
     /** Called when the network changed or the screen came back: tries at once, or proves the link is alive. */
     fun checkNow() {
         wake.trySend(Unit)
+        proveAlive()
+    }
+
+    private fun proveAlive() {
         val current = link ?: return
         if (!_state.value.hasLink) return
         checkedAt = SystemClock.elapsedRealtime()
         scope.launch {
             // On its own: on a dead line it blocks until the abort below, and must not hold up the verdict.
-            val probe = scope.async { runCatching { current.exec(":", PROBE_TIMEOUT).exit == 0 }.getOrDefault(false) }
+            val probe = scope.async { withContext(Dispatchers.IO) { runCatching { current.answers(PROBE_TIMEOUT) }.getOrDefault(false) } }
             val alive = withTimeoutOrNull(PROBE_TIMEOUT) { probe.await() }
             if (alive != true && link === current) current.abort()
         }
@@ -242,10 +248,19 @@ class ServerConnection(
     fun send(bytes: ByteArray) {
         if (_scrolled.value) backToLive()
         commands.trySend { it.write(bytes) }
-        // Typing after a quiet while is the moment a dead line would be noticed: ask before the person does.
         val now = SystemClock.elapsedRealtime()
+        typedAt = now
         if (bytes.contains('\r'.code.toByte())) enteredAt = now
-        if (now - heardAt > QUIET && now - checkedAt > QUIET) checkNow()
+        // Typing after a quiet while is the moment a dead line would be noticed: ask before the person does.
+        if (now - heardAt > QUIET && now - checkedAt > QUIET) proveAlive()
+        // Else the answer to what was typed is the proof; a program may also have nothing to say.
+        else if (answer?.isActive != true) answer = scope.launch {
+            do {
+                val typed = typedAt
+                delay(PATIENCE)
+                if (heardAt < typed && checkedAt < typed) proveAlive()
+            } while (typedAt > typed)
+        }
     }
 
     /** tmux takes the wheel as an xterm mouse report and scrolls the pane under it. */
@@ -283,9 +298,17 @@ class ServerConnection(
 
     suspend fun exec(script: String, timeoutMs: Long = 15_000): ExecResult? {
         val current = link ?: return null
-        return runCatching { current.exec(script, timeoutMs) }.getOrElse {
-            if (it is CancellationException) throw it
-            null
+        val doubt = scope.launch {
+            delay(PATIENCE)
+            if (SystemClock.elapsedRealtime() - checkedAt > QUIET) proveAlive()
+        }
+        try {
+            return runCatching { current.exec(script, timeoutMs) }.getOrElse {
+                if (it is CancellationException) throw it
+                null
+            }
+        } finally {
+            doubt.cancel()
         }
     }
 
@@ -732,6 +755,9 @@ class ServerConnection(
     companion object {
         private const val PROBE_TIMEOUT = 4_000L
         private const val QUIET = 5_000L
+
+        /** How long an answer may take before the line is asked for a sign of life. */
+        private const val PATIENCE = 3_000L
         private const val STABLE_AFTER = 10_000L
         private const val NO_SESSION_POLL = 15_000L
         private const val NESTED_WITHIN = 3_000L

@@ -1,0 +1,282 @@
+package cz.netbite.sshpal
+
+import android.app.Application
+import android.os.Looper
+import cz.netbite.sshpal.data.WorkspaceEntity
+import cz.netbite.sshpal.ssh.ConnectOutcome
+import cz.netbite.sshpal.ssh.SshConnector
+import cz.netbite.sshpal.term.ConnState
+import cz.netbite.sshpal.term.ConnectionHost
+import cz.netbite.sshpal.term.ServerConnection
+import cz.netbite.sshpal.term.Tmux
+import cz.netbite.sshpal.term.TmuxPlace
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import net.i2p.crypto.eddsa.EdDSASecurityProvider
+import org.bouncycastle.jce.provider.BouncyCastleProvider
+import org.connectbot.terminal.VTermKey
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.io.File
+import java.security.Security
+import java.util.concurrent.TimeUnit
+
+/** Bad lines between the phone and the real server: slow, silent, crowded. Prints what it measures as `MEASURED`. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class WeakLineTest {
+
+    private val lab = System.getenv("SSHPAL_LAB").orEmpty()
+    private val port = System.getenv("SSHPAL_LAB_PORT")?.toIntOrNull() ?: 2299
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val door by lazy { Door(port) }
+    private val host = Host()
+    private val open = mutableListOf<ServerConnection>()
+
+    private inner class Host : ConnectionHost {
+        var server = WorkspaceEntity(1, "lab", "127.0.0.1", door.localPort, System.getProperty("user.name")!!, "")
+        var key = if (lab.isEmpty()) "" else File(lab, "client").readText()
+        var online = true
+        var last: Pair<String, Long>? = null
+        var copied: String? = null
+        override suspend fun server(id: Long) = server
+        override suspend fun connect(server: WorkspaceEntity, password: String?, onUnknownHost: suspend (String) -> Boolean, onQuestion: suspend (String, Boolean) -> String?): ConnectOutcome {
+            return SshConnector().connect(server, key.ifEmpty { null }, null, onUnknownHost, password, onQuestion)
+        }
+        override suspend fun trustHostKey(id: Long, fingerprint: String) { server = server.copy(knownHostKeyFingerprint = fingerprint) }
+        override fun isOnline() = online
+        override fun lastSession(id: Long) = last
+        override fun rememberSession(id: Long, name: String, at: Long) { last = name to at }
+        override fun copyFromServer(text: String) { copied = text }
+        var place: TmuxPlace? = null
+        override fun lastPlace(id: Long) = place
+        override fun rememberPlace(id: Long, place: TmuxPlace?) { this.place = place }
+    }
+
+    @Before fun setUp() {
+        assumeTrue(lab.isNotEmpty())
+        Security.addProvider(EdDSASecurityProvider())
+        Security.removeProvider("BC")
+        Security.insertProviderAt(BouncyCastleProvider(), 1)
+        server("start")
+        tmux("kill-server")
+    }
+
+    @After fun tearDown() {
+        if (lab.isEmpty()) return
+        open.forEach { it.disconnect() }
+        door.close()
+        Thread.sleep(300)
+        tmux("kill-server")
+    }
+
+    private fun sh(vararg command: String): String {
+        val p = ProcessBuilder(*command).redirectErrorStream(true).apply {
+            environment()["TMUX_TMPDIR"] = "$lab/tmux"
+            environment()["HOME"] = "$lab/home"
+            environment()["SHELL"] = "/bin/bash"
+            environment().remove("TMUX")
+        }.start()
+        val out = p.inputStream.bufferedReader().readText()
+        p.waitFor(10, TimeUnit.SECONDS)
+        return out.trim()
+    }
+
+    private fun tmux(vararg args: String) = sh("tmux", "-u", *args)
+    private fun server(action: String) = sh("bash", File("../tools/lab-sshd.sh").path, action, lab, port.toString())
+    private fun sessions() = tmux("list-sessions", "-F", "#{session_name}").lines().filter { it.isNotBlank() }
+
+    private fun until(what: String, seconds: Int = 15, condition: () -> Boolean) {
+        val end = System.currentTimeMillis() + seconds * 1000
+        while (System.currentTimeMillis() < end) {
+            tick()
+            if (condition()) return
+            Thread.sleep(40)
+        }
+        throw AssertionError("not in time: $what; state=${open.lastOrNull()?.state?.value}\n${screen()}")
+    }
+
+    private fun screen() = open.lastOrNull()?.emulator?.text().orEmpty()
+
+    private fun connect(tag: String = "test", trust: Boolean = true, start: Boolean = true): ServerConnection {
+        val c = ServerConnection(1, Tmux(tag), host, scope).also { open += it }
+        c.connect()
+        until("trust or connected", 60) { c.state.value.let { it is ConnState.AskTrust || !(it is ConnState.Connecting || it is ConnState.Idle) } }
+        if (c.state.value is ConnState.AskTrust) c.answerTrust(trust)
+        until("decided", 60) { c.state.value.let { it.hasLink || it is ConnState.Failed } }
+        if (start && c.state.value is ConnState.NoSession) {
+            c.newSession("main", "")
+            until("started") { c.state.value == ConnState.Connected }
+        }
+        return c
+    }
+
+    private fun type(c: ServerConnection, text: String) = text.codePoints().forEach { c.emulator.dispatchCharacter(0, it) }
+
+    private fun enter(c: ServerConnection, text: String) { type(c, text); c.emulator.dispatchKey(0, VTermKey.ENTER) }
+    private fun pane(window: Int) = tmux("capture-pane", "-p", "-J", "-t", "=work:$window")
+    private var clock = System.nanoTime()
+
+    /** Robolectric's clock stands still by itself, and the app measures quiet with it. */
+    private fun tick() {
+        val ms = (System.nanoTime() - clock) / 1_000_000
+        if (ms > 0) { clock += ms * 1_000_000; org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(ms)) }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun measured(what: String, value: Any) = println("MEASURED $what: $value")
+    private fun pause(ms: Long) { val end = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < end) { tick(); Thread.sleep(10) } }
+
+    /** Seconds until [condition] holds, or null. */
+    private fun time(seconds: Int, condition: () -> Boolean): Double? {
+        val from = System.nanoTime()
+        while (System.nanoTime() - from < seconds * 1_000_000_000L) {
+            tick()
+            if (condition()) return (System.nanoTime() - from) / 1e9
+            Thread.sleep(10)
+        }
+        return null
+    }
+
+    private fun work(windows: Int = 2): ServerConnection {
+        tmux("new-session", "-d", "-s", "work", "-x", "100", "-y", "40")
+        repeat(windows - 1) { tmux("new-window", "-d", "-t", "=work:") }
+        val c = connect()
+        until("windows", 40) { c.windows.value.size == windows }
+        return c
+    }
+
+    private fun silent(what: String, quiet: Long, typing: Boolean) {
+        val c = work(1)
+        enter(c, "echo ready-$((1+1))")
+        until("ready") { "ready-2" in pane(0) }
+        pause(quiet)
+        door.silence()
+        pause(500)
+        if (typing) enter(c, "echo ghost-$((40+2))")
+        val before = door.opened.get()
+        val seen = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val from = System.nanoTime()
+        val watcher = scope.launch { c.state.collect { seen += "%.1f %s".format((System.nanoTime() - from) / 1e9, it::class.java.simpleName) } }
+        val told = time(80) { c.state.value is ConnState.Reconnecting || door.opened.get() > before }
+        pause(3_000)
+        watcher.cancel()
+        measured("silent line, $what: states", "$seen, new connections ${door.opened.get() - before}")
+        measured("silent line, $what: seconds until told", told ?: "over 80")
+        val givenUp = told != null
+        door.speak()
+        pause(1500)
+        val ran = pane(0).lines().count { it == "ghost-42" }
+        measured("silent line, $what: how often the late command ran", ran)
+        assertTrue("told after $told s", told != null && told < 12)
+        if (givenUp) assertEquals("what was typed into a line given up must not arrive later", 0, ran)
+    }
+
+    @Test fun aSilentLineIsNoticedWhileTypingAfterAQuietWhile() = silent("typed after 6 s of quiet", 6_000, true)
+    @Test fun theClockOfTheseTestsRuns() {
+        val before = android.os.SystemClock.elapsedRealtime()
+        pause(1_000)
+        assertTrue(android.os.SystemClock.elapsedRealtime() - before in 900..2_000)
+    }
+
+    @Test fun aSilentLineIsNoticedWhileTypingAtOnce() = silent("typed at once", 0, true)
+
+    /** The terminal's screen asks for the windows every three seconds; the person only looks. */
+    @Test fun aSilentLineIsNoticedByLooking() {
+        val c = work(1)
+        val before = door.opened.get()
+        val screen = scope.launch { while (true) { c.refreshWindows(); kotlinx.coroutines.delay(3_000) } }
+        pause(4_000)
+        door.silence()
+        val told = time(80) { door.opened.get() > before }
+        measured("silent line, only watched: seconds until a new connection", told ?: "over 80")
+        screen.cancel()
+        assertTrue("noticed after $told s", told != null && told < 15)
+    }
+
+    /** The line speaks again while the app is still on its way back: the old connection delivers what waited in it. */
+    @Test fun whatWaitedInALineGivenUpIsThrownAway() {
+        val c = work(1)
+        pause(6_000)
+        door.silence()
+        enter(c, "echo ghost-$((40+2))")
+        val before = door.opened.get()
+        door.delayMs = 250
+        assertTrue(time(80) { door.opened.get() > before } != null)
+        door.speak()
+        until("back", 40) { c.state.value == ConnState.Connected }
+        pause(2_000)
+        val ran = pane(0).lines().count { it == "ghost-42" }
+        measured("the line speaks while the app comes back: how often the late command ran", ran)
+        assertEquals(0, ran)
+    }
+
+    @Test fun aSlowLineIsKeptAndTypingGoesOn() {
+        for (ms in listOf(0L, 60L, 250L, 700L)) {
+            tmux("kill-server")
+            door.delayMs = ms
+            host.last = null
+            val began = System.nanoTime()
+            val c = work(1)
+            measured("$ms ms each way: seconds to the first windows", (System.nanoTime() - began) / 1e9)
+            pause(ms * 6)
+            enter(c, "echo slow-$((40+2))")
+            measured("$ms ms each way: seconds to the answer on the screen", time(20) { "slow-42" in screen() } ?: "over 20")
+            val connections = door.opened.get()
+            c.checkNow()
+            pause(6_000)
+            measured("$ms ms each way: new connections after a check", door.opened.get() - connections)
+            assertEquals("a slow line was taken for a dead one at $ms ms", connections, door.opened.get())
+            c.disconnect()
+            pause(500)
+        }
+    }
+
+    @Test fun whatIsTypedAfterATapOnATabNeverReachesTheOldWindow() {
+        val c = work()
+        // The question to tmux takes longer than its limit, the terminal's own bytes still pass.
+        door.delayMs = 1_600
+        c.selectWindow(c.windows.value[1])
+        enter(c, "echo tab-$((40+2))")
+        pause(16_000)
+        measured("typed after a tap on a slow line: old window, new window", pane(0).contains("tab-42") to pane(1).contains("tab-42"))
+        assertFalse("typed into the window the person had left", "echo tab" in pane(0))
+    }
+
+    @org.junit.Ignore("Fails: selectWindow does not look at the answer yet")
+    @Test fun whatIsTypedAfterATapOnAVanishedTabReachesNoOtherWindow() {
+        val c = work()
+        val gone = c.windows.value[1]
+        tmux("kill-window", "-t", gone.id)
+        c.selectWindow(gone)
+        enter(c, "echo tab-$((40+2))")
+        pause(3_000)
+        measured("typed after a tap on a vanished tab: runs in the old window", "tab-42" in pane(0))
+        assertFalse("typed into the window the person had left", "echo tab" in pane(0))
+        until("the list tells the truth") { c.windows.value.size == 1 && c.windows.value[0].active }
+        enter(c, "echo after-$((40+2))")
+        until("typing goes on") { "after-42" in pane(0) }
+    }
+
+    @Test fun aBusyConnectionIsNotTakenForADeadOne() {
+        val c = work(1)
+        val connections = door.opened.get()
+        repeat(4) { scope.launch { c.exec("sleep 7", 20_000) } }
+        pause(500)
+        c.checkNow()
+        pause(8_000)
+        measured("four long questions and a check: new connections", door.opened.get() - connections)
+        assertEquals(connections, door.opened.get())
+    }
+}
