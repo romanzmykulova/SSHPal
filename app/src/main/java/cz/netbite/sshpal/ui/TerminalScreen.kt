@@ -3,6 +3,8 @@ package cz.netbite.sshpal.ui
 import android.Manifest
 import android.content.ClipboardManager
 import android.graphics.Typeface
+import android.view.KeyEvent
+import android.view.ViewGroup
 import android.os.Build
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -91,8 +93,12 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -112,6 +118,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.res.ResourcesCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -127,6 +134,7 @@ import cz.netbite.sshpal.term.Overview
 import cz.netbite.sshpal.term.PaneBorder
 import cz.netbite.sshpal.term.ServerConnection
 import cz.netbite.sshpal.term.Tmux
+import cz.netbite.sshpal.term.TmuxPane
 import cz.netbite.sshpal.term.TmuxSession
 import cz.netbite.sshpal.term.TmuxWindow
 import cz.netbite.sshpal.term.bordersOf
@@ -209,7 +217,14 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
         app.typedNotice.collect { if (it) { app.typedNotice.value = false; snackbar.showSnackbar(context.getString(R.string.typed_not_run)) } }
     }
 
-    val modifiers = remember(serverId) { StickyModifiers() }
+    val typist = remember(serverId) { Typist(connection.emulator, StickyModifiers()) }
+    val marks = remember(serverId) { Marks(MouseSelection(connection.emulator)) }
+    val hardware = hardwareKeyboard()
+    var keysAnyway by remember(hardware) { mutableStateOf(false) }
+    var shortcuts by remember { mutableStateOf(false) }
+    val large = largeScreen()
+    val fontSize = settings.textSize(large)
+    fun size(new: Float) = app.settings.update { it.withTextSize(large, new.coerceIn(MIN_FONT, MAX_FONT)) }
     var keyboard by remember { mutableStateOf(false) }
     val imeVisible = WindowInsets.isImeVisible
     val composerFocus = remember { FocusRequester() }
@@ -220,20 +235,62 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
     /** Where the person was when the upload began; a path must not land in another program. */
     var attachedIn by remember { mutableStateOf<String?>(null) }
     fun here() = windows.firstOrNull { it.active }?.id
-    fun give(path: String) = if (composer) draft = withPath(draft, path) else connection.paste("$path ")
+    fun give(path: String) = if (composer) draft = withPath(draft, path) else typist.insert("$path ")
 
     fun paste() {
         val text = context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(context)
         if (text.isNullOrEmpty()) scope.launch { snackbar.showSnackbar(context.getString(R.string.nothing_to_paste)) }
         else if (composer) draft += text
-        else connection.paste(text.toString())
+        else typist.insert(text.toString())
     }
 
     /** Claude Code takes Ctrl+J as a new line; a shell would run the command, but continues after a backslash. */
-    fun newline() = if (shell) connection.send("\\\r".toByteArray()) else connection.send("\n".toByteArray())
+    fun newline() {
+        if (shell) {
+            typist.character('\\'.code)
+            typist.key(VTermKey.ENTER)
+        } else typist.character('\n'.code)
+    }
+    val lines by rememberUpdatedState({ newline() })
+    LaunchedEffect(typist) { typist.onNewline = { lines() } }
+    // What was typed in another window lies no longer before the cursor.
+    LaunchedEffect(windows.firstOrNull { it.active }?.id) { typist.onAside() }
+
+    fun compose(open: Boolean) {
+        composer = open
+        app.settings.composerOpen = open
+        keyboard = !open && !hardware
+        if (open) scope.launch { delay(60); runCatching { composerFocus.requestFocus() } }
+    }
+
+    var tip by remember { mutableStateOf(!app.settings.typingTipSeen) }
+    fun hideTip() {
+        tip = false
+        app.settings.typingTipSeen = true
+    }
+
+    fun shortcut(e: KeyEvent): Boolean {
+        val which = shortcutOf(e) ?: return false
+        if (which == Shortcut.Copy && composer && !marks.any) return false
+        if (e.repeatCount > 0 && which != Shortcut.Larger && which != Shortcut.Smaller) return true
+        fun window(step: Int) = windows.indexOfFirst { it.active }.takeIf { it >= 0 }?.let { connection.selectWindow(windows[(it + step).mod(windows.size)]) }
+        when (which) {
+            Shortcut.Copy -> if (!marks.copy(context)) scope.launch { snackbar.showSnackbar(context.getString(R.string.nothing_marked)) }
+            Shortcut.Paste -> paste()
+            Shortcut.NextWindow -> window(1)
+            Shortcut.PreviousWindow -> window(-1)
+            Shortcut.Window -> windows.getOrNull(e.keyCode - KeyEvent.KEYCODE_1)?.let(connection::selectWindow)
+            Shortcut.NewWindow -> if (state.hasLink) connection.newWindow(windows.firstOrNull { it.active }?.path ?: server?.defaultCwd.orEmpty())
+            Shortcut.Larger -> size(fontSize + 1)
+            Shortcut.Smaller -> size(fontSize - 1)
+            Shortcut.Message -> compose(!composer)
+            Shortcut.List -> shortcuts = true
+        }
+        return true
+    }
 
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow)
+        Modifier.fillMaxSize().onPreviewKeyEvent { it.type == KeyEventType.KeyDown && shortcut(it.nativeKeyEvent) }.background(MaterialTheme.colorScheme.surfaceContainerLow)
             .windowInsetsPadding(WindowInsets.displayCutout).statusBarsPadding().navigationBarsPadding().imePadding(),
     ) {
         TerminalTopBar(
@@ -258,10 +315,11 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
         }
         Box(Modifier.weight(1f).fillMaxWidth().background(ServerConnection.TERMINAL_BACKGROUND)) {
             TerminalPane(
-                connection, settings.fontSize, scrollable = hasTmux && session != null,
-                keyboardEnabled = !composer, keyboard = keyboard && !composer, modifiers = modifiers, borders = remember(panes) { bordersOf(panes) },
-                onKeyboard = { keyboard = it },
-                onFontSize = { size -> app.settings.update { it.copy(fontSize = size) } },
+                connection, fontSize, scrollable = hasTmux && session != null,
+                keyboardEnabled = !composer, keyboard = keyboard && !composer, hardware = hardware, typist = typist, marks = marks, panes = panes, borders = remember(panes) { bordersOf(panes) },
+                onKey = { shortcut(it) },
+                onKeyboard = { keyboard = it && !hardware },
+                onFontSize = { size(it) },
                 onPaste = ::paste,
             )
             Column(Modifier.align(Alignment.TopCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -307,7 +365,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
         val typing = state !is ConnState.NoSession
         if (composer && typing) {
             Composer(
-                draft, { draft = it }, Modifier.focusRequester(composerFocus),
+                draft, { draft = it }, Modifier.focusRequester(composerFocus), focusShowsKeyboard = !hardware,
                 enabled = state == ConnState.Connected,
                 onAttach = { menu = TerminalMenu.Attach },
                 onInsert = { connection.paste(draft); draft = "" },
@@ -325,23 +383,21 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
                 },
             )
         }
-        if (typing) KeyRows(
-            connection.emulator, modifiers, imeVisible, composer,
+        if (typing && tip && imeVisible && !composer && !hardware) TypingTip({ hideTip(); compose(true) }, { hideTip() })
+        if (typing && (!hardware || keysAnyway || imeVisible)) KeyRows(
+            typist, imeVisible, composer, remember(settings.rowKeys) { RowKeys.read(settings.rowKeys) }, { nav.open(Route.Keys) },
             onNewline = { if (composer) draft += "\n" else newline() },
             onPaste = ::paste,
-            onComposer = {
-                composer = !composer
-                app.settings.composerOpen = composer
-                keyboard = !composer
-                if (composer) scope.launch { delay(60); runCatching { composerFocus.requestFocus() } }
-            },
+            onComposer = { compose(!composer) },
             onKeyboard = {
                 if (composer && !imeVisible) runCatching { composerFocus.requestFocus() }
                 keyboard = !imeVisible
                 if (composer) app.showKeyboard(context, !imeVisible)
             },
         )
+        if (typing && hardware) KeyboardStrip(keysAnyway, { keysAnyway = !keysAnyway }, { compose(!composer) }, { shortcuts = true })
     }
+    if (shortcuts) ShortcutsDialog { shortcuts = false }
 
     (state as? ConnState.AskTrust)?.let { ask ->
         AlertDialog(
@@ -374,7 +430,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
     }
 
     menu?.let { open ->
-        TerminalMenus(app, open, connection, server, commands, windows, session, settings.fontSize, hidden, ::hide, { menu = it }, onFiles = { nav.open(Route.Files(serverId, it)) }, onAttach = { attachedIn = here(); desk.transfers.upload(it, null) }) {
+        TerminalMenus(app, open, connection, server, commands, windows, session, fontSize, hidden, ::hide, { menu = it }, onFiles = { nav.open(Route.Files(serverId, it)) }, onAttach = { attachedIn = here(); desk.transfers.upload(it, null) }) {
             app.connections.disconnect(serverId)
             nav.back()
         }
@@ -622,8 +678,12 @@ fun TerminalPane(
     scrollable: Boolean,
     keyboardEnabled: Boolean,
     keyboard: Boolean,
-    modifiers: StickyModifiers,
+    hardware: Boolean,
+    typist: Typist,
+    marks: Marks,
+    panes: List<TmuxPane>,
     borders: List<PaneBorder>,
+    onKey: (KeyEvent) -> Boolean,
     onKeyboard: (Boolean) -> Unit,
     onFontSize: (Float) -> Unit,
     onPaste: () -> Unit,
@@ -631,7 +691,7 @@ fun TerminalPane(
     val context = LocalContext.current
     val uris = LocalUriHandler.current
     val typeface = remember { runCatching { ResourcesCompat.getFont(context, R.font.jetbrains_mono_nl) }.getOrNull() ?: Typeface.MONOSPACE }
-    var selection by remember { mutableStateOf<SelectionController?>(null) }
+    var selection by marks::touch
     val size by rememberUpdatedState(fontSize)
     val changeSize by rememberUpdatedState(onFontSize)
     val canScroll by rememberUpdatedState(scrollable)
@@ -645,19 +705,34 @@ fun TerminalPane(
     var touch by remember { mutableStateOf(Offset.Zero) }
     val scope = rememberCoroutineScope()
     val emulator = connection.emulator
+    val split by rememberUpdatedState(panes)
+    val mouse = remember(connection) {
+        MouseHost(marks.mouse, connection, { grid }, { lines }, { split }, { canScroll }, { by -> changeSize(size + by) })
+    }
+    val real = LocalViewConfiguration.current
+    val quiet = remember(real, mouse) { QuietForMouse(real) { mouse.here && canScroll } }
+    val typing = remember(connection) { TypingView(context) }
+    typing.typist = typist
+    typing.onPaste = onPaste
+    typing.before = { onKey(it) || marks.key(it) }
+    // Without a tap only a real keyboard may write: it brings nothing up over the screen.
+    LaunchedEffect(hardware, keyboardEnabled) { if (hardware && keyboardEnabled) typing.requestFocus() }
+    LaunchedEffect(keyboard) { if (keyboard) typing.showKeyboard() else typing.hideKeyboard() }
 
     Box(Modifier.fillMaxSize()) {
+    if (keyboardEnabled) AndroidView({ typing.also { (it.parent as? ViewGroup)?.removeView(it) } }, Modifier.size(1.dp))
     @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
     val private = remember(context, clipboard) { PrivateClipboard(context, clipboard) }
-    MaterialTheme(MaterialTheme.colorScheme, MaterialTheme.shapes.copy(large = Gone), MaterialTheme.typography) { @Suppress("DEPRECATION") CompositionLocalProvider(LocalClipboardManager provides private) { Terminal(
+    MaterialTheme(MaterialTheme.colorScheme, MaterialTheme.shapes.copy(large = Gone), MaterialTheme.typography) { @Suppress("DEPRECATION") CompositionLocalProvider(LocalClipboardManager provides private, LocalViewConfiguration provides quiet) { Terminal(
         terminalEmulator = emulator,
-        modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp).testTag("terminal").pointerInput(connection) {
+        modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp).testTag("terminal").mouse(mouse).pointerInput(connection) {
             var fling: kotlinx.coroutines.Job? = null
             // The library knows neither tmux nor its mouse, and forgets a pinch when it ends. Both are
             // taken here before it sees them; taps, long presses and selection stay with it.
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 fling?.cancel()
+                if (down.type == PointerType.Mouse && canScroll) return@awaitEachGesture
                 touching = true
                 touch = down.position
                 val pinchFrom = size
@@ -755,16 +830,23 @@ fun TerminalPane(
         initialFontSize = fontSize.sp,
         backgroundColor = ServerConnection.TERMINAL_BACKGROUND,
         foregroundColor = ServerConnection.TERMINAL_FOREGROUND,
-        keyboardEnabled = keyboardEnabled,
-        showSoftKeyboard = keyboard,
-        modifierManager = modifiers,
-        onTerminalTap = { onKeyboard(true) },
+        // Typing goes through the view above; the library's own loses and doubles text.
+        keyboardEnabled = false,
+        onTerminalTap = {
+            if (keyboardEnabled) {
+                typing.requestFocus()
+                if (keyboard) typing.showKeyboard()
+                onKeyboard(true)
+            }
+        },
         onImeVisibilityChanged = { if (!it && keyboardEnabled) onKeyboard(false) },
         onSelectionControllerAvailable = { selection = it },
         onHyperlinkClick = { runCatching { uris.openUri(it) } },
         onPasteRequest = onPaste,
     ) } }
-    if (borders.isNotEmpty()) PaneGrips(borders, held, cell, Modifier.fillMaxSize().padding(horizontal = 2.dp))
+    if (borders.isNotEmpty()) PaneGrips(borders, mouse.held ?: held, cell, Modifier.fillMaxSize().padding(horizontal = 2.dp))
+    MarkedText(marks.mouse, cell, Modifier.fillMaxSize().padding(horizontal = 2.dp))
+    MouseMenu(mouse, marks.any, { marks.copy(context) }, onPaste, { marks.mouse.all(panes) })
     selection?.let { if (it.isSelectionActive && !touching) SelectionBar(it, touch, onPaste) }
     }
 }
@@ -899,6 +981,7 @@ fun Composer(
     modifier: Modifier,
     enabled: Boolean,
     onAttach: () -> Unit,
+    focusShowsKeyboard: Boolean = true,
     onInsert: () -> Unit,
     onSend: () -> Unit,
 ) {
@@ -911,13 +994,14 @@ fun Composer(
         if (field.text != text) field = TextFieldValue(text, TextRange(text.length))
         TextField(
             field, { field = it; if (it.text != text) onChange(it.text) },
-            modifier.weight(1f).testTag("composer"),
+            modifier.weight(1f).testTag("composer").onPreviewKeyEvent { sends(it.nativeKeyEvent).also { yes -> if (yes && enabled && it.type == KeyEventType.KeyDown) onSend() } },
             placeholder = { Text(stringResource(R.string.composer_hint)) },
             trailingIcon = { IconButton(onAttach, Modifier.testTag("attach"), enabled) { Icon(Icons.Outlined.AttachFile, stringResource(R.string.attach)) } },
             maxLines = 6,
             shape = Rounded,
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                 capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences,
+                showKeyboardOnFocus = focusShowsKeyboard,
             ),
             colors = TextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,

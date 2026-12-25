@@ -332,6 +332,68 @@ def _():
     tap(desc="Control C"); tap(desc="Hide keyboard")
 
 
+@step("shortcuts of a real keyboard: next window, larger text")
+def _():
+    index = lambda: tmux("display-message", "-p", "-t", f"={phone()}:", "#{window_index}")
+    height = lambda: int(tmux("display-message", "-p", "-t", f"={phone()}:", "#{client_height}"))
+    tap(tag="window:0") if index() != "0" else None
+    tap(tag="terminal"); time.sleep(1); shot("typing-tip")
+    if there(tag="typing-tip"): tap(desc="Close")
+    shell("input keycombination 113 61")
+    until("next window", lambda: index() != "0")
+    shell("input keycombination 113 59 61")
+    until("and back", lambda: index() == "0")
+    before = height()
+    shell("input keycombination 113 70"); shell("input keycombination 113 70")
+    until("larger", lambda: height() < before)
+    shell("input keycombination 113 69"); shell("input keycombination 113 69")
+    until("as before", lambda: height() == before)
+    shell("input keycombination 113 59 39"); find(text="Next window"); shot("shortcuts"); tap(text="OK")
+    tap(desc="Hide keyboard")
+
+
+@step("a key of one's own is made and pressed")
+def _():
+    def along_the_row(**how):
+        for _ in range(8):
+            if there(**how): return
+            _, y = middle(find(desc="Write a message")); shell(f"input swipe 450 {y} 80 {y} 300"); time.sleep(0.6)
+        raise AssertionError(f"not in the row: {how}")
+    along_the_row(desc="Choose keys"); tap(desc="Choose keys")
+    find(text="In the second row"); reveal("own-key"); tap(tag="own-key"); time.sleep(0.8)
+    # The switch above the field has the same words.
+    x, y = middle([n for n in nodes() if matches(n, text="Presses keys")][-1]); shell(f"input tap {x} {y}"); time.sleep(0.6)
+    type_text("Ctrl+A Ctrl+K"); shell("input keyevent 4"); time.sleep(0.6)
+    tap(text="What stands on the key"); type_text("wipe"); shell("input keyevent 4"); time.sleep(0.6)
+    shot("own-key"); tap(text="Save"); time.sleep(0.6)
+    shot("keys"); shell("input keyevent 4"); find(tag="terminal")
+    tap(tag="terminal"); type_text("rubbish"); until("typed", lambda: pane().rstrip().endswith("rubbish"))
+    along_the_row(desc="Ctrl+A Ctrl+K"); tap(desc="Ctrl+A Ctrl+K")
+    until("pressed", lambda: "rubbish" not in pane().rstrip().splitlines()[-1])
+    tap(desc="Hide keyboard")
+
+
+@step("an agent that stops is announced and a tap opens its window")
+def _():
+    shown = lambda: "An agent stopped working" in shell("dumpsys notification --noredact")
+    tmux("new-session", "-d", "-s", "agent")
+    title = lambda t: tmux("select-pane", "-t", "=agent:", "-T", t)
+    title("\u2802 Fix it")
+    shell("input keyevent 4"); time.sleep(1); tap(desc="Settings")
+    tap(text="Tell me when an agent stops"); time.sleep(1); shot("alert-switch")
+    shell("input keyevent 4"); time.sleep(0.8); tap(text="Studio box"); find(tag="terminal"); time.sleep(5)
+    shell("input keyevent 3"); time.sleep(2); title("\u2733 Fix it")
+    until("announced", shown, 60)
+    assert "Fix it" not in shell("dumpsys notification --noredact"), "the notification tells the window's title"
+    shell("cmd statusbar expand-notifications"); time.sleep(1.5); shot("alert")
+    tap(contains="An agent stopped working")
+    until("its window is open", lambda: phone().startswith("agent-phone-"))
+    until("gone when looked at", lambda: not shown())
+    tap(tag="title"); time.sleep(1); tap(tag="session:work")
+    until("back at work", lambda: phone().startswith("work-phone-"))
+    tmux("kill-session", "-t", "=agent"); time.sleep(4)
+
+
 @step("the size follows rotation")
 def _():
     size = lambda: tmux("display-message", "-p", "-t", f"={phone()}:", "#{client_width}x#{client_height}")

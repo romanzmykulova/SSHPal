@@ -78,6 +78,8 @@ class Connections(
     fun get(serverId: Long): ServerConnection = all.value[serverId]
         ?: ServerConnection(serverId, tmux, this, scope).also { all.value += serverId to it }
 
+    fun known(serverId: Long): ServerConnection? = all.value[serverId]
+
     fun open(serverId: Long): ServerConnection = get(serverId).also {
         it.connect()
         ConnectionService.start(context)

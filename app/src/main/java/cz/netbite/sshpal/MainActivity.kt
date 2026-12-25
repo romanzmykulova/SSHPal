@@ -1,7 +1,10 @@
 package cz.netbite.sshpal
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyboardShortcutGroup
+import android.view.Menu
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -12,11 +15,13 @@ import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import cz.netbite.sshpal.term.Alerts
 import cz.netbite.sshpal.ui.AppRoot
 import cz.netbite.sshpal.ui.LockScreen
 import cz.netbite.sshpal.ui.Navigator
 import cz.netbite.sshpal.ui.Route
 import cz.netbite.sshpal.ui.festive.Festive
+import cz.netbite.sshpal.ui.shortcutGroup
 import cz.netbite.sshpal.ui.theme.SshPalTheme
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -39,7 +44,9 @@ class MainActivity : FragmentActivity() {
                 if (it.blockScreenshots) window.addFlags(secure) else window.clearFlags(secure)
             }
         }
-        if (nav.stack.size == 1) app.settings.openServer?.let { id ->
+        val asked = if (savedInstanceState == null) Alerts.target(app, intent) else null
+        if (asked != null) nav.show(Route.Terminal(asked))
+        else if (nav.stack.size == 1) app.settings.openServer?.let { id ->
             lifecycleScope.launch { if (app.repository.byId(id) != null) nav.show(Route.Terminal(id)) }
         }
         setContent {
@@ -52,6 +59,15 @@ class MainActivity : FragmentActivity() {
                 } else AppRoot(app, nav)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        Alerts.target(app, intent)?.let { nav.show(Route.Terminal(it)) }
+    }
+
+    override fun onProvideKeyboardShortcuts(data: MutableList<KeyboardShortcutGroup>, menu: Menu?, deviceId: Int) {
+        data += shortcutGroup(this)
     }
 
     private fun unlock() = app.lock.unlock(this, getString(R.string.unlock_title))

@@ -19,7 +19,16 @@ data class SettingsState(
     val festive: FestiveMode = FestiveMode.Auto,
     /** Other running tmux sessions stand beside the windows of the open one. */
     val sessionTabs: Boolean = true,
-)
+    /** On a tablet, an unfolded phone or a monitor; null until somebody chose one there. */
+    val fontSizeLarge: Float? = null,
+    /** A notification when an agent stops or a window rings. */
+    val alerts: Boolean = false,
+    /** The second row of keys as [cz.netbite.sshpal.ui.RowKeys] writes it; null for the standard one. */
+    val rowKeys: String? = null,
+) {
+    fun textSize(large: Boolean): Float = if (large) fontSizeLarge ?: maxOf(fontSize, 14f) else fontSize
+    fun withTextSize(large: Boolean, size: Float) = if (large) copy(fontSizeLarge = size) else copy(fontSize = size)
+}
 
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -32,6 +41,9 @@ class Settings(context: Context) {
             batteryAsked = prefs.getBoolean("batteryAsked", false),
             festive = FestiveMode.entries.firstOrNull { it.name == prefs.getString("festive", null) } ?: FestiveMode.Auto,
             sessionTabs = prefs.getBoolean("sessionTabs", true),
+            rowKeys = prefs.getString("rowKeys", null),
+            alerts = prefs.getBoolean("alerts", false),
+            fontSizeLarge = prefs.getFloat("fontSizeLarge", 0f).takeIf { it > 0f },
         ),
     )
     val state: StateFlow<SettingsState> = _state.asStateFlow()
@@ -47,6 +59,9 @@ class Settings(context: Context) {
             putBoolean("batteryAsked", new.batteryAsked)
             putString("festive", new.festive.name)
             putBoolean("sessionTabs", new.sessionTabs)
+            putString("rowKeys", new.rowKeys)
+            putBoolean("alerts", new.alerts)
+            putFloat("fontSizeLarge", new.fontSizeLarge ?: 0f)
         }
     }
 
@@ -79,6 +94,11 @@ class Settings(context: Context) {
 
     fun draft(server: Long): String = prefs.getString("draft:$server", "").orEmpty()
     fun saveDraft(server: Long, text: String) = prefs.edit { putString("draft:$server", text) }
+
+    /** Somebody read where swiping and autocorrection work. */
+    var typingTipSeen: Boolean
+        get() = prefs.getBoolean("typingTip", false)
+        set(value) = prefs.edit { putBoolean("typingTip", value) }
 
     var composerOpen: Boolean
         get() = prefs.getBoolean("composer", false)

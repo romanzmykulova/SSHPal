@@ -4,7 +4,10 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -51,6 +55,7 @@ import cz.netbite.sshpal.ui.theme.MonoBody
 import cz.netbite.sshpal.ui.theme.status
 
 val Rounded = RoundedCornerShape(12.dp)
+private val PAGE_WIDTH = 760.dp
 
 @Composable
 fun levelColor(level: Level): Color = when (level) {
@@ -102,7 +107,18 @@ fun Page(
         },
         snackbarHost = { if (snackbar != null) SnackbarHost(snackbar) },
         floatingActionButton = floating,
-        content = content,
+        content = { inside ->
+            // Lines longer than this are hard to follow, for example on a tablet.
+            BoxWithConstraints {
+                val beside = ((maxWidth - PAGE_WIDTH) / 2).coerceAtLeast(0.dp)
+                content(
+                    PaddingValues(
+                        inside.calculateStartPadding(LocalLayoutDirection.current) + beside, inside.calculateTopPadding(),
+                        inside.calculateEndPadding(LocalLayoutDirection.current) + beside, inside.calculateBottomPadding(),
+                    ),
+                )
+            }
+        },
     )
 }
 
