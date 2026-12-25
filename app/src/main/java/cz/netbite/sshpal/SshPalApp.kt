@@ -8,6 +8,7 @@ import androidx.core.view.WindowInsetsCompat
 import cz.netbite.sshpal.data.AppDatabase
 import cz.netbite.sshpal.data.KeyVault
 import cz.netbite.sshpal.data.WorkspaceRepository
+import cz.netbite.sshpal.files.Desks
 import cz.netbite.sshpal.monitor.Monitors
 import cz.netbite.sshpal.ssh.SshConnector
 import cz.netbite.sshpal.term.Connections
@@ -36,6 +37,7 @@ open class SshPalApp : Application() {
     val settings by lazy { Settings(this) }
     val connections by lazy { Connections(this, repository, SshConnector(), settings, scope) }
     val monitors by lazy { Monitors(repository, connections) }
+    val desks by lazy { Desks(this, connections) }
     val lock by lazy { AppLock(settings) }
 
     /** Some screen of the app is in front of the person. */

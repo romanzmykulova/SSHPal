@@ -9,6 +9,9 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.connection.channel.direct.Session
+import net.schmizz.sshj.connection.channel.direct.SessionFactory
+import net.schmizz.sshj.sftp.SFTPClient
+import net.schmizz.sshj.sftp.SFTPEngine
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -67,6 +70,24 @@ class SshLink internal constructor(private val client: SSHClient) {
         val session = client.startSession()
         session.allocatePTY("xterm-256color", columns, rows, 0, 0, emptyMap())
         TerminalChannel(session, session.exec(command))
+    }
+
+    /** Opens file transfer on this connection; a server that answers with something else ends in an [java.io.IOException]. */
+    suspend fun openSftp(timeoutMs: Long = 15_000): SFTPClient = withContext(Dispatchers.IO) {
+        var session: Session? = null
+        // The library waits for the greeting without a limit.
+        val watchdog = launch(start = CoroutineStart.UNDISPATCHED) {
+            delay(timeoutMs)
+            thread(isDaemon = true) { runCatching { session?.close() } }
+        }
+        try {
+            SFTPClient(SFTPEngine(object : SessionFactory by client { override fun startSession() = client.startSession().also { session = it } }).init())
+        } catch (e: Exception) {
+            thread(isDaemon = true) { runCatching { session?.close() } }
+            throw if (e is java.io.IOException || e is kotlinx.coroutines.CancellationException) e else java.io.IOException(e)
+        } finally {
+            watchdog.cancel()
+        }
     }
 
     /** Ends the connection without waiting for a server that may be gone. */
