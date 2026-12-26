@@ -19,16 +19,19 @@
     <string name="answers_away">Hide the buttons</string>
     <string name="answer_sending">Sending “%1$s”…</string>
     <string name="answer_sent">Sent “%1$s”. Waiting for the screen to change…</string>
-    <string name="answer_done">Sent “%1$s”. The question is gone from the screen.</string>
+    <string name="answer_done">Sent “%1$s”. The screen has changed.</string>
     <string name="answer_marked">“%1$s” is only marked. Press Enter in the terminal to confirm it.</string>
     <string name="answer_unchanged">Sent “%1$s”, but the same question still stands there. Look at the terminal.</string>
     <string name="answer_other">Nothing was sent: the screen changed before your tap arrived.</string>
     <string name="answer_scrolled">Nothing was sent: the window is scrolled back.</string>
     <string name="answer_synchronized">Nothing was sent: these panes share their keys, so all of them would get the answer.</string>
     <string name="answer_late">Nothing was sent: the connection was too slow. Look at the question again.</string>
-    <string name="answer_no_connection">Nothing was sent: the server did not answer.</string>
+    <string name="answer_too_old">Nothing was sent: the tmux on this server is too old to check the question at the moment of typing.</string>
+    <string name="answer_no_connection">Nothing was sent: the server or its tmux did not answer.</string>
     <string name="answer_unknown">The connection broke while sending. Look at the terminal to see whether the answer arrived.</string>
     <string name="clean_text">Easy to read</string>
     <string name="clean_text_raw">As in the terminal</string>
     <string name="clean_text_screen_only">This program keeps only what is on its screen; earlier text is not here.</string>
+    <string name="tabs_first">Tabs that need you come first</string>
+    <string name="tabs_first_about">First what waits for an answer, then what has finished, then what works. Only here; tmux keeps its order.</string>
 </resources>

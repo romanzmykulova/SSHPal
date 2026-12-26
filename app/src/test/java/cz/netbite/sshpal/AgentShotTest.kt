@@ -5,8 +5,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -69,7 +71,7 @@ class AgentShotTest {
             if (condition()) return
             Thread.sleep(30)
         }
-        shot("agents-failed")
+        shot("agents-failed-${what.replace(' ', '-')}")
         throw AssertionError("not in time: $what; keys=${her.got()}\n${her.tmux("capture-pane", "-p", "-t", "=work:")}")
     }
 
@@ -131,7 +133,7 @@ class AgentShotTest {
         until("registers at once") { rule.onAllNodesWithTag("answer-state").fetchSemanticsNodes().any { "Sending" in it.config.toString() || "Sent" in it.config.toString() } }
         shot("61-agent-sending")
         until("arrived") { her.got() == "a0 3" }
-        until("said") { rule.onAllNodesWithTag("answer-state").fetchSemanticsNodes().any { "gone from the screen" in it.config.toString() } }
+        until("said") { rule.onAllNodesWithTag("answer-state").fetchSemanticsNodes().any { "has changed" in it.config.toString() } }
         until("the next question") { c.agents.asking.value.any { "rm -r build" in it.asking.question.toString() } && there("answer:1") }
         rule.onNodeWithTag("answer:1").assertIsNotEnabled()
         rule.onNodeWithTag("answer:1").performClick()
@@ -172,8 +174,8 @@ class AgentShotTest {
         rule.activity.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         settle()
         rule.activity.runOnUiThread { nav.back() }
-        until("the list tells it") { there("agents") }
-        rule.onNodeWithText("2 wait for you").assertExists()
+        until("the list tells it") { rule.onAllNodesWithText("2 wait for you", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        settle(500)
         shot("65-agent-servers")
     }
 
@@ -190,6 +192,27 @@ class AgentShotTest {
         settle()
         shot("67-agent-lying")
     }
+
+    /** Four windows and another session: each state once, first in the order of tmux and then as the person needs them. */
+    private fun tabs(name: String, dark: Boolean) {
+        val still = "exec bash -c 'printf \"\\033]2;%s\\007\"; exec -a claude sleep 90'"
+        val (c) = open(still.format("✳ Read the plan"), dark)
+        her.tmux("new-window", "-d", "-t", "=work:", still.format("⠂ Release notes"))
+        her.tmux("new-window", "-d", "-t", "=work:", "exec bash -c 'printf \"\\033]2;⠂ Fix login\\007\"; sleep 6; printf \"\\033]2;✳ Fix login\\007\"; exec -a claude sleep 90'")
+        her.tmux("new-window", "-d", "-t", "=work:", her.agent(claude.replace("✳ Fix the import", "✳ Import")))
+        until("four windows") { c.windows.value.size == 4 && c.agents.asking.value.size == 1 }
+        until("one finished") { c.finished.value.size == 1 }
+        until("in order") { runCatching { rule.onNodeWithTag("window:3").getUnclippedBoundsInRoot().left < rule.onNodeWithTag("window:2").getUnclippedBoundsInRoot().left }.getOrDefault(false) }
+        assertEquals("tmux keeps its order", listOf(0, 1, 2, 3), c.windows.value.map { it.index })
+        assertEquals("and its open window", 0, c.windows.value.first { it.active }.index)
+        settle()
+        shot(name)
+    }
+
+    @Test fun tabsDark() = tabs("71-tabs-dark", true)
+    @Test @Config(qualifiers = "w384dp-h832dp-notnight-xhdpi") fun tabsLight() = tabs("72-tabs-light", false)
+    @Test @Config(qualifiers = "w384dp-h832dp-night-xhdpi", fontScale = 1.6f) fun tabsLarge() = tabs("73-tabs-large", true)
+    @Test @Config(qualifiers = "w832dp-h384dp-land-night-xhdpi") fun tabsLying() = tabs("74-tabs-lying", true)
 
     @Test fun easyText() {
         open(her.agent("\u001b]2;✳ Fix the import\u0007" + TALK))

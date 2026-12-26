@@ -37,11 +37,18 @@ question counts only in the exact shape these programs print it, with their help
 Anything else gets neither a mark nor buttons.
 
 A button types the number of its choice and never Enter. Just before that the server compares the pane's whole screen
-with the one that holds the question the person saw, in the same script that types; when anything but a running clock
-differs, nothing is sent. What remains are the few milliseconds between that comparison and the key. Panes that
-share their keys (`synchronize-panes`) or are scrolled back get nothing. The bar then says what the screen shows: the
-question is gone, only marked, or still there. Questions with marks to set or a field to fill are answered in the
+with the one that holds the question the person saw; when anything but a running clock differs, nothing is sent. The
+key itself is typed by tmux only if the lines still stand in the same rows, in one step in which it reads nothing from
+the program. What remains is what tmux cannot know: a program that has already moved on and not yet drawn it. An answer
+goes to the tmux and the pane its question was read from, whatever is open by then. Panes that
+share their keys (`synchronize-panes`) or are scrolled back get nothing. The bar then says what the screen shows: it has
+changed, the choice is only marked, or the same question still stands there. Questions with marks to set or a field to fill are answered in the
 terminal.
+
+Tabs stand in the order in which they need the person: waiting, finished and not looked at (the latest first), working,
+the rest in tmux's order. They move only when nobody has touched the row or typed for 3 seconds and no menu is open, and
+for 0.7 seconds after a move the row takes no taps. tmux knows nothing of it, and the shortcuts of a real keyboard
+follow tmux's numbers, which are the ones the person sees at the computer. A switch in the settings turns it off.
 
 ## Signing in, and a second phone
 

@@ -485,6 +485,21 @@ def _():
     tmux("kill-window", "-t", f"={phone()}:asks"); time.sleep(3)
 
 
+@step("the tab that needs the person comes first, and tmux keeps its order")
+def _():
+    numbers = lambda: tmux("list-windows", "-t", f"={phone()}:", "-F", "#{window_index} #{window_name}")
+    tmux("new-window", "-d", "-n", "quiet", "-t", f"={phone()}:", "sleep 600")
+    stand_in_agent("make test")
+    tmux("select-window", "-t", f"={phone()}:quiet"); before = numbers()
+    left = lambda n: int(re.findall(r"\d+", find(tag=n).attrib["bounds"])[0])
+    index = {l.split()[1]: l.split()[0] for l in before.splitlines()}
+    asks, quiet = f"window:{index['asks']}", f"window:{index['quiet']}"
+    until("it came first", lambda: left(asks) < left(quiet)); shot("tabs-first")
+    assert numbers() == before, "tmux was changed"
+    tap(tag=asks); find(tag="answer:1")
+    tmux("kill-window", "-t", f"={phone()}:asks"); tmux("kill-window", "-t", f"={phone()}:quiet"); time.sleep(3)
+
+
 @step("the size follows rotation")
 def _():
     size = lambda: tmux("display-message", "-p", "-t", f"={phone()}:", "#{client_width}x#{client_height}")

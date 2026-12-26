@@ -1,18 +1,21 @@
 package cz.netbite.sshpal.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
@@ -41,13 +44,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -96,7 +97,8 @@ fun WithAgents(app: SshPalApp, serverId: Long, content: @Composable () -> Unit) 
     val asking by connection.agents.asking.collectAsState()
     val seen by connection.sessionsSeen.collectAsState()
     val windows by connection.windows.collectAsState()
-    val waiting = remember(asking, seen, windows) { Agents.waiting(windows + seen?.sessions.orEmpty().flatMap { it.second }, asking) }
+    val place = connection.place
+    val waiting = remember(asking, seen, windows, place) { Agents.waiting(windows + seen?.sessions.orEmpty().flatMap { it.second }, asking.filter { it.place == place }) }
     CompositionLocalProvider(LocalWaiting provides waiting, content = content)
 }
 
@@ -132,7 +134,8 @@ fun AgentLine(app: SshPalApp, serverId: Long) {
     val asking by connection.agents.asking.collectAsState()
     val seen by connection.sessionsSeen.collectAsState()
     val finished by connection.finished.collectAsState()
-    AgentLine(remember(asking, seen, finished) { Agents.count(seen, asking, finished) })
+    val place = connection.place
+    AgentLine(remember(asking, seen, finished, place) { Agents.count(seen, asking.filter { it.place == place }, finished) })
 }
 
 @Composable
@@ -141,7 +144,7 @@ fun AgentLine(count: AgentCount) {
     Row(Modifier.padding(top = 3.dp).testTag("agents"), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
         val style = MaterialTheme.typography.labelMedium
         if (count.waiting > 0) {
-            WaitingMark(null)
+            StateMark(TabState.Waiting, false, MaterialTheme.colorScheme.onSurface, spoken = false)
             Text(pluralStringResource(R.plurals.agents_waiting, count.waiting, count.waiting), style = style, color = MaterialTheme.status.warn, fontWeight = FontWeight.Bold)
         }
         val rest = listOfNotNull(
@@ -151,13 +154,6 @@ fun AgentLine(count: AgentCount) {
         if (rest.isNotEmpty()) Text(rest.joinToString(" · "), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
-
-/** An agent waits for an answer. */
-@Composable
-fun WaitingMark(said: String? = stringResource(R.string.window_waiting)) =
-    Box(Modifier.size(14.dp).background(MaterialTheme.status.warn, CircleShape).semantics { if (said != null) contentDescription = said }, Alignment.Center) {
-        Text("?", fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.surface)
-    }
 
 /** In the list of sessions the marks have words too; where nothing is known, nothing is said. */
 @Composable
@@ -183,10 +179,10 @@ fun AnswerSpace(connection: ServerConnection, terminal: @Composable () -> Unit) 
     var away by remember(connection) { mutableStateOf<Question?>(null) }
 
     val open = windows.firstOrNull { it.active }?.id
-    val here = asking.firstOrNull { it.window == open && it.active }?.takeIf { state == ConnState.Connected && !scrolled }
+    val here = asking.firstOrNull { it.window == open && it.active && it.place == connection.place }?.takeIf { state == ConnState.Connected && !scrolled }
     val question = here?.asking?.question?.takeIf { it != away }
     // The result belongs to the pane it was given in.
-    val result = answering?.takeIf { a -> state == ConnState.Connected && asking.none { it.active && it.window == open && it.pane != a.question.pane } }
+    val result = answering?.takeIf { a -> state == ConnState.Connected && a.question.place == connection.place && asking.none { it.active && it.window == open && it.pane != a.question.pane } }
     LaunchedEffect(result) {
         if (result == null || result.outcome.busy) return@LaunchedEffect
         delay(if (result.outcome == Outcome.Answered) 2_500 else 8_000)
@@ -235,10 +231,16 @@ fun AnswerBar(question: Question?, result: Answering?, onHide: () -> Unit, onAns
             if (question != null) key(question) {
                 var settled by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) { delay(SETTLE); settled = true }
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(end = 12.dp), Arrangement.spacedBy(6.dp)) {
-                    question.choices.forEach { c ->
-                        val pressed = result?.takeIf { it.question == question && it.choice == c }?.outcome?.busy == true
-                        ChoiceButton(c, pressed, settled && result?.outcome?.busy != true) { onAnswer(question, c) }
+                @Composable fun Button(c: Choice, modifier: Modifier) {
+                    val pressed = result?.takeIf { it.question == question && it.choice == c }?.outcome?.busy == true
+                    ChoiceButton(c, pressed, settled && result?.outcome?.busy != true, modifier) { onAnswer(question, c) }
+                }
+                BoxWithConstraints(Modifier.verticalScroll(rememberScrollState()).padding(end = 12.dp)) {
+                    // A phone lying on its side has no height for more than one: "Yes" alone would be no choice.
+                    if (maxWidth / question.choices.size >= 180.dp) Row(Modifier.height(IntrinsicSize.Max), Arrangement.spacedBy(6.dp)) {
+                        question.choices.forEach { Button(it, Modifier.weight(1f).fillMaxHeight()) }
+                    } else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        question.choices.forEach { Button(it, Modifier.fillMaxWidth()) }
                     }
                 }
             }
@@ -246,15 +248,15 @@ fun AnswerBar(question: Question?, result: Answering?, onHide: () -> Unit, onAns
     }
 
 @Composable
-private fun ChoiceButton(choice: Choice, pressed: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun ChoiceButton(choice: Choice, pressed: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
-        onClick, Modifier.fillMaxWidth().testTag("answer:${choice.number}").then(if (pressed) Modifier.border(2.dp, colors.primary, Rounded) else Modifier),
+        onClick, modifier.testTag("answer:${choice.number}").then(if (pressed) Modifier.border(2.dp, colors.primary, Rounded) else Modifier),
         enabled = enabled, shape = Rounded, color = if (pressed) colors.primaryContainer else colors.surfaceContainerHighest,
         contentColor = if (enabled || pressed) colors.onSurface else colors.onSurface.copy(alpha = 0.5f),
     ) {
         Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            Box(Modifier.size(20.dp), Alignment.Center) {
+            Box(Modifier.widthIn(min = 20.dp), Alignment.Center) {
                 if (pressed) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 else Text("${choice.number}", style = MaterialTheme.typography.titleMedium, color = colors.primary)
             }
@@ -280,6 +282,7 @@ private fun said(a: Answering): String {
         Outcome.Scrolled -> stringResource(R.string.answer_scrolled)
         Outcome.Synchronized -> stringResource(R.string.answer_synchronized)
         Outcome.TooLate -> stringResource(R.string.answer_late)
+        Outcome.TooOld -> stringResource(R.string.answer_too_old)
         Outcome.NoConnection -> stringResource(R.string.answer_no_connection)
         Outcome.Unknown -> stringResource(R.string.answer_unknown)
     }
