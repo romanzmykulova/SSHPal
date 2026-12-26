@@ -79,7 +79,11 @@ class GuideShotTest {
     private val out = System.getenv("SSHPAL_SHOTS").orEmpty()
     private val app get() = ApplicationProvider.getApplicationContext<TestApp>()
 
-    @Before fun setUp() = assumeTrue(out.isNotEmpty())
+    @Before fun setUp() {
+        assumeTrue(out.isNotEmpty())
+        // The database outlives a test, and with a server in it nobody is shown the way to a first one.
+        runBlocking { app.repository.observeAll().first().forEach { app.repository.delete(it) } }
+    }
 
     private fun settle(ms: Long = 500) {
         val end = System.currentTimeMillis() + ms
@@ -182,8 +186,6 @@ class GuideShotTest {
 
     /** The key outlives everything until a server took it, and nobody else's key is touched. */
     @Test fun theKeyWaits() {
-        // The database outlives a test, and with a server in it nobody is shown the way to a first one.
-        runBlocking { app.repository.observeAll().first().forEach { app.repository.delete(it) } }
         val nav = Navigator()
         rule.activity.runOnUiThread { rule.activity.setContent { SshPalTheme(Season.None) { AppRoot(app, nav) } } }
         // The list of servers comes from the disk.
