@@ -52,6 +52,20 @@ class TogetherTest {
         assertEquals("what a screen shows is not the number", listOf(ExecResult(0, "x\n\u0001cd:0")), Together.split("x\n\u0001cd:0\n\n\u0001ab:0", "ab"))
     }
 
+    /** Else it holds one of the few places beside the terminal until its time is up, and a tap waits for it. */
+    @Test fun aQuestionNobodyWaitsForIsGivenUp() = runBlocking {
+        val state = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val slow = Together(CoroutineScope(Dispatchers.Default)) { state += "asked"; try { delay(8_000); null } finally { state += "given up" } }
+        val both = List(2) { async { slow.ask("echo") } }
+        while (state.isEmpty()) delay(10)
+        both[0].cancelAndJoin()
+        delay(200)
+        assertEquals("one still waits", listOf("asked"), state.toList())
+        both[1].cancelAndJoin()
+        delay(200)
+        assertEquals(listOf("asked", "given up"), state.toList())
+    }
+
     @Test fun aLostLineAnswersNobody() = runBlocking {
         val lost = Together(CoroutineScope(Dispatchers.Default)) { null }
         val both = List(2) { async { lost.ask("echo") } }

@@ -15,7 +15,9 @@ enum class VisitStep { Reaching, NewPassword, PuttingKey, Checking }
 sealed interface VisitResult {
     /** The key alone opens [server], which now carries the identity the person trusted. */
     data class Done(val server: WorkspaceEntity) : VisitResult
-    data class PasswordWanted(val wrong: Boolean) : VisitResult
+
+    /** @param keyOpened the key is known there, and still the server wants its first password changed */
+    data class PasswordWanted(val wrong: Boolean, val keyOpened: Boolean = false) : VisitResult
 
     /** The server demands a new password before anything else; [refused] holds its words about the last one. */
     data class NewPasswordWanted(val refused: String?) : VisitResult
@@ -95,7 +97,7 @@ class FirstVisit(
         return when {
             said.lines().any { it == READY } -> VisitResult.Done(here(server))
             // The key opened, but the old password is needed to replace it.
-            AuthorizedKeys.expired(said) -> VisitResult.PasswordWanted(wrong = false)
+            AuthorizedKeys.expired(said) -> VisitResult.PasswordWanted(wrong = false, keyOpened = true)
             else -> VisitResult.CannotPut(AuthorizedKeys.words(said))
         }
     }

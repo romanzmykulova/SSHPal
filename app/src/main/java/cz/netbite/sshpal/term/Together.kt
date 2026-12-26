@@ -5,6 +5,8 @@ import cz.netbite.sshpal.ssh.ExecResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.random.Random
@@ -36,15 +38,22 @@ class Together(private val scope: CoroutineScope, private val exec: suspend (Str
     private suspend fun send() {
         val all = synchronized(this) { waiting.also { waiting = mutableListOf() } }.filter { it.answer.isActive }.sortedBy { it.long }
         try {
-            if (all.size < 2) return all.forEach { it.answer.complete(exec(it.script)) }
+            if (all.size < 2) return all.forEach { it.answer.complete(whileAsked(all, it.script)) }
             // What stands on a screen can look like anything, but nobody there knows this number.
             val nonce = Random.nextLong().toULong().toString(16)
-            val said = exec(all.joinToString("\n") { "(\n${it.script}\n)\nprintf '\\n\\001$nonce:%s\\n' $?" }) ?: return
+            val said = whileAsked(all, all.joinToString("\n") { "(\n${it.script}\n)\nprintf '\\n\\001$nonce:%s\\n' $?" }) ?: return
             val pieces = split(said.output, nonce)
             all.forEachIndexed { i, asked -> asked.answer.complete(pieces.getOrNull(i)) }
         } finally {
             all.forEach { it.answer.complete(null) }
         }
+    }
+
+    /** Given up with the last who waits: it would hold one of the few places beside the terminal. */
+    private suspend fun whileAsked(all: List<Asked>, script: String): ExecResult? = coroutineScope {
+        val said = async { exec(script) }
+        val left = launch { all.forEach { it.answer.join() }; said.cancel() }
+        said.await().also { left.cancel() }
     }
 
     companion object {

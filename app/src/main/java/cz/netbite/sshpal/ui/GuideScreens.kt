@@ -241,6 +241,7 @@ private fun Trouble(result: VisitResult) {
         is VisitResult.Done -> return
         is VisitResult.PasswordWanted ->
             if (result.wrong) stringResource(R.string.guide_password_wrong) to stringResource(R.string.guide_password_wrong_about)
+            else if (result.keyOpened) stringResource(R.string.guide_key_opened) to stringResource(R.string.guide_key_opened_about)
             else stringResource(R.string.guide_key_unknown) to stringResource(R.string.guide_key_unknown_about)
         is VisitResult.NewPasswordWanted -> stringResource(R.string.guide_new_password) to listOfNotNull(
             result.refused?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.guide_new_password_refused, it) }, stringResource(R.string.guide_new_password_about),

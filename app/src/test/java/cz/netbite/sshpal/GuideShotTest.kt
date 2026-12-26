@@ -117,6 +117,7 @@ class GuideShotTest {
         address("g03-address", VisitState())
         address("g04-password", at.copy(withPassword = true, step = VisitStep.PuttingKey))
         address("g05-key-unknown", at.copy(result = VisitResult.PasswordWanted(wrong = false)))
+        address("g05b-key-opened", at.copy(result = VisitResult.PasswordWanted(wrong = false, keyOpened = true)))
         address("g06-new-password", at.copy(withPassword = true, result = VisitResult.NewPasswordWanted("BAD PASSWORD: The password is too simple")))
         address("g07-trust", at.copy(step = VisitStep.Reaching, asked = Asked.Trust("SHA256:EXAMPLEexampleEXAMPLEexampleEXAMPLEexample12")))
     }

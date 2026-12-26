@@ -12,6 +12,7 @@ import net.schmizz.concurrent.Event
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.common.Buffer
 import net.schmizz.sshj.connection.ConnectionException
+import net.schmizz.sshj.connection.channel.OpenFailException
 import net.schmizz.sshj.connection.channel.direct.PTYMode
 import net.schmizz.sshj.connection.channel.direct.Session
 import net.schmizz.sshj.connection.channel.direct.SessionChannel
@@ -48,8 +49,12 @@ class SshLink internal constructor(private val client: SSHClient) {
     private fun session(): QuickSession {
         while (true) {
             val next = spare.poll() ?: return open()
-            // One that did not open says little: the server may have room again.
-            try { next.get().let { if (it.isOpen) return it } } catch (_: ExecutionException) {}
+            // A refusal says little: the server may have room again. A line that does not answer has had its time.
+            try {
+                next.get().let { if (it.isOpen) return it }
+            } catch (e: ExecutionException) {
+                if (e.cause !is OpenFailException) throw java.io.IOException(e.cause)
+            }
         }
     }
 

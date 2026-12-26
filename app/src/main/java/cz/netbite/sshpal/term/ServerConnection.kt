@@ -218,6 +218,9 @@ class ServerConnection(
     /** Counts the taps that lead to another window or pane. */
     private val moves = java.util.concurrent.atomic.AtomicInteger()
 
+    /** Counts them again when they have arrived: what was read in between can name either place. */
+    private val places = java.util.concurrent.atomic.AtomicInteger()
+
     fun connect(session: String? = null) {
         if (job?.isActive == true) {
             if (session != null) switchSession(session) else checkNow()
@@ -413,11 +416,12 @@ class ServerConnection(
         val asked = tmux
         val base = _session.value?.takeIf { asked.place == shown } ?: return false
         val turn = turns.get()
+        val before = places.get()
         val script = asked.windowsScript(base, wait)
         val result = (if (aside) together.ask(script) else exec(script, openly = wait)) ?: return false
         val list = if (result.exit == 0) asked.parseWindows(result.output) else emptyList()
         // An answer that comes late is about another session or another tmux.
-        if (list.isEmpty() || base != _session.value || asked !== tmux) return false
+        if (list.isEmpty() || base != _session.value || asked !== tmux || before != places.get()) return false
         _windows.value = list
         _panes.value = if (list.any { it.active && it.panes > 1 && !it.zoomed }) tmux.parsePanes(result.output) else emptyList()
         val active = list.firstOrNull { it.active } ?: return true
@@ -595,7 +599,8 @@ class ServerConnection(
 
     private fun move(open: suspend () -> Boolean) {
         moves.incrementAndGet()
-        commands.trySend(Command.Move { runBlocking { open() } })
+        places.incrementAndGet()
+        commands.trySend(Command.Move { try { runBlocking { open() } } finally { places.incrementAndGet() } })
     }
 
     private suspend fun perform(script: String): Boolean {

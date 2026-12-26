@@ -20,6 +20,7 @@ import org.connectbot.terminal.VTermKey
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -303,6 +304,22 @@ class WeakLineTest {
         trips("open a terminal") { link.openTerminal("sleep 5", 80, 24) }
         trips("sign of life") { link.answers(5_000) }
         link.close()
+    }
+
+    /** What was read before the tap says nothing about the place after it. */
+    @Test fun anOldListDoesNotUndoATap() {
+        val c = work(3)
+        val (from, to) = c.windows.value.let { all -> all.first { it.active } to all.last { !it.active } }
+        door.delayMs = 250
+        for (wait in listOf(300L, 700, 1_000, 1_300)) {
+            c.selectWindow(from)
+            pause(3_000)
+            assertEquals(from.id, c.windows.value.first { it.active }.id)
+            scope.launch { c.refreshWindows(aside = true) }
+            pause(wait)
+            c.selectWindow(to)
+            assertNull("tapped $wait ms after the question", time(3) { c.windows.value.first { it.active }.id != to.id })
+        }
     }
 
     /** Red when a step of the start waits for an answer it could do without: 17 round trips once. */

@@ -31,7 +31,7 @@ import java.io.File
 
 /**
  * The guide on a server that is rented for this and thrown away: SSHPAL_REAL names a folder with `host`, `id_ed25519`,
- * `id_ed25519.pub` and `password`, the first one its maker sent. Skipped without it. It changes that server for good.
+ * `id_ed25519.pub` and, unless it was ordered with that key, `password`, the one its maker sent. On a new one run `a_` or `c_` first. Skipped without it. It changes that server for good.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestApp::class)
@@ -75,7 +75,7 @@ class RealServerTest {
     }
 
     @Test fun a_firstVisitWithThePasswordFromTheMail() = runBlocking {
-        assumeTrue("done before", !File(real, "identity").exists())
+        assumeTrue("done before, or ordered with a key", !File(real, "identity").exists() && File(real, "password").exists())
         val visit = FirstVisit({ s, pem, pass, t, q -> SshConnector().connect(s, pem, null, t, pass, q) }, { said("identity $it"); true }, { q, _ -> said("asked: $q"); null }, { said("step $it") })
         val pem = File(real, "id_ed25519").readText()
         val line = file("id_ed25519.pub")
@@ -100,6 +100,7 @@ class RealServerTest {
         val out = visit.go(entry.copy(knownHostKeyFingerprint = null), File(real, "id_ed25519").readText(), file("id_ed25519.pub"), null)
         said("with the key alone: ${out::class.simpleName}")
         assertTrue(out is VisitResult.Done)
+        File(real, "identity").writeText((out as VisitResult.Done).server.knownHostKeyFingerprint!!)
     }
 
     /** Ordered with somebody else's key, or given to the provider too late. */

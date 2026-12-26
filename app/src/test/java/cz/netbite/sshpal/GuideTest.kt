@@ -241,6 +241,14 @@ class GuideTest {
         assertEquals("a much better one", password)
     }
 
+    /** Ordered with the key, and still the password that came with it has to be changed. */
+    @Test fun saysThatTheKeyOpenedWhenOnlyThePasswordIsMissing() {
+        val server = start()
+        assertTrue(visit(server, password) is VisitResult.Done)
+        expired = true
+        assertEquals(VisitResult.PasswordWanted(wrong = false, keyOpened = true), visit(server, null))
+    }
+
     @Test fun neverClaimsAKeyThatDoesNotOpen() {
         takesKeys = false
         assertEquals(VisitResult.KeyIgnored, visit(start(), password))
