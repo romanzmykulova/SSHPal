@@ -48,7 +48,8 @@ enum class Agent(
     Grok(
         "Grok Build", "xAI", "grok", ".local/bin/grok", "https://x.ai/cli/unified/install.sh", "bash",
         "login --device-auth", "", null, false, false,
-        listOf("auth.x.ai" to "/", "accounts.x.ai" to "/", "x.ai" to "/", "grok.com" to "/"),
+        // Cursor became a part of Grok Build in November 2026, and its accounts sign in on its own pages.
+        listOf("cursor.com" to "/api/auth/login", "accounts.spacexsi.com" to "/", "auth.x.ai" to "/", "accounts.x.ai" to "/", "x.ai" to "/", "grok.com" to "/"),
         ".grok/rules/vpsbuddy.md",
     ),
 }

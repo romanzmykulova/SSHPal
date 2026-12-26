@@ -299,6 +299,13 @@ class SetupTest {
         assertEquals(SignIn(null, null, choose = true), seen(Agent.Grok, ways))
         assertEquals("then its page counts", SignIn("https://accounts.x.ai/device", "ABCD-EFGH"), seen(Agent.Grok, ways + "https://accounts.x.ai/device\nCode: ABCD-EFGH\n"))
         assertFalse(seen(Agent.Claude, "Opening browser to sign in…\n").choose)
+        val chosen = "https://cursor.com/api/auth/login?redirect_uri=%2FloginDeepControl%3Fchallenge%3DEXAMPLE%26mode%3Dlogin%26surface%3Dgrok-build&force_authkit=1"
+        assertEquals(chosen, seen(Agent.Grok, "✓ Sign in with Grok Build\nOpen this URL in a browser to sign in:\n  $chosen\nWaiting for the sign-in to finish...\n", 400).page)
+        for (bad in listOf(
+            "https://cursor.com/api/auth/login?redirect_uri=https%3A%2F%2Fevil.example%2F", "https://cursor.com/api/auth/login?redirect_uri=%2F%2Fevil.example%2FloginDeepControl%3F", "https://cursor.com/api/auth/login",
+            "https://cursor.com/dashboard", "$chosen&redirect_uri=%2Fother", "https://cursor.com.evil.example/api/auth/login?redirect_uri=%2FloginDeepControl%3F",
+        )) assertNull(bad, seen(Agent.Grok, "$bad\n", 400).page)
+        assertNull("only for Grok Build", seen(Agent.Claude, "$chosen\n", 400).page)
     }
 
     @Test fun joinsAnAddressTheProgramBrokeItself() {

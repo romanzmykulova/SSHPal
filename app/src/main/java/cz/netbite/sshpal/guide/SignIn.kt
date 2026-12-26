@@ -51,11 +51,15 @@ data class SignIn(
             val host = uri.host?.lowercase() ?: return false
             if (agent.pages.none { (h, path) -> host == h && uri.rawPath.orEmpty().ifEmpty { "/" }.startsWith(path) }) return false
             // Google signs in to programs of everybody: the answer has to go to the maker's page, not to somebody else's.
-            return host != "accounts.google.com" || (uri.rawPath.startsWith("/o/oauth2/") && returnsTo(uri) == "antigravity.google")
+            if (host == "accounts.google.com") return uri.rawPath.startsWith("/o/oauth2/") && returnsTo(uri) == "antigravity.google"
+            // This one goes on to an address it is given: only to its own page that signs a terminal in.
+            return host != "cursor.com" || given(uri)?.startsWith("/loginDeepControl?") == true
         }
 
-        private fun returnsTo(uri: URI): String? = uri.rawQuery?.split('&')?.filter { it.startsWith("redirect_uri=") }?.singleOrNull()
-            ?.let { runCatching { URI(URLDecoder.decode(it.substringAfter('='), "UTF-8")) }.getOrNull() }?.takeIf { it.scheme == "https" && it.rawUserInfo == null }?.host?.lowercase()
+        private fun given(uri: URI): String? = uri.rawQuery?.split('&')?.filter { it.startsWith("redirect_uri=") }?.singleOrNull()
+            ?.let { runCatching { URLDecoder.decode(it.substringAfter('='), "UTF-8") }.getOrNull() }
+
+        private fun returnsTo(uri: URI): String? = given(uri)?.let { runCatching { URI(it) }.getOrNull() }?.takeIf { it.scheme == "https" && it.rawUserInfo == null }?.host?.lowercase()
 
         /** What the page gave to copy: one word without breaks, and not the page's own address. */
         fun codeFrom(clipboard: String?): String? =

@@ -100,7 +100,7 @@
     <string name="plan_claude">by Anthropic. Pro, Max, Ultra, Team or Enterprise. Not the free plan.</string>
     <string name="plan_codex">by OpenAI. ChatGPT Plus, Pro, Business or Enterprise.</string>
     <string name="plan_antigravity">by Google. Free, Google AI Plus, Pro or Ultra. Not with a company account of Google Workspace.</string>
-    <string name="plan_grok">by xAI. A paid X subscription, or an older SuperGrok.</string>
+    <string name="plan_grok">by xAI. A paid X subscription, an older SuperGrok, or an account you had with Cursor.</string>
     <string name="cannot_alpine">%1$s does not offer it for this system (Alpine and its kind).</string>
     <string name="cannot_processor">Does not run on this server\'s processor (%1$s).</string>
     <string name="choose_here">Already here</string>
