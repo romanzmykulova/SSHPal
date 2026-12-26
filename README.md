@@ -40,9 +40,11 @@ saved to one file for another phone; only the password you choose opens it (AES-
 ## First server, first agent
 
 `guide/Setup.kt` writes two scripts, shown word by word before anything runs. The first prepares the server as its
-administrator: tmux and curl, a user for the agent without `sudo`, this phone's key, `loginctl enable-linger`, and a
-note (`~/AGENTS.md`) unless there is one. It works on when the phone loses the connection. The second runs in tmux as the
-agent's user and is the only one that fetches anything of a maker's: the unchanged installer, over https, never as root.
+administrator: tmux and curl, a user for the agent without `sudo`, this phone's key, and `loginctl enable-linger`. It
+works on when the phone loses the connection. The second runs in tmux as the agent's user and is the only one that
+fetches anything of a maker's: the unchanged installer, over https, never as root. It also leaves a note about
+`~/for-admin` and `~/for-me` where that agent reads rules for every project (`Agent.rules`), unless rules are there already.
+One `~/AGENTS.md` would not do: inside a git repository most agents look no higher than its root.
 Both can run again without harm; a failed step stops the script and says why. Debian and Ubuntu only.
 
 The agent's user is called `buddy`, or `buddy2` and so on when somebody has that name; the app knows its own by the

@@ -19,7 +19,6 @@ done
 [ "$(sudo grep -c . /home/buddy/.ssh/authorized_keys)" = 1 ] || fail "the key is not there exactly once"
 sudo -l -U buddy | grep -q 'not allowed' || fail "buddy may use sudo"
 [ -e /var/lib/systemd/linger/buddy ] || fail "linger is off"
-buddy test -s AGENTS.md || fail "no note"
 buddy true || fail "the key does not open buddy"
 
 for agent in Claude Codex Antigravity Grok; do
@@ -40,5 +39,10 @@ for agent in Claude Codex Antigravity Grok; do
     [ $round = 1 ] || grep -q "It is here already" "$pane" || fail "$agent was installed twice"
   done
 done
+for f in .claude/rules/vpsbuddy.md .codex/AGENTS.md .gemini/AGENTS.md .grok/rules/vpsbuddy.md; do
+  buddy "grep -q for-admin $f" || fail "no note in $f"
+done
+# Of the four only Grok tells without an account which rules it found; asked in a repository below the home folder.
+say notice "Grok's rules in ~/shop: $(buddy 'mkdir -p shop; cd shop; git init -q .; timeout 60 ~/.local/bin/grok inspect 2>&1 | grep -i -A3 rule | head -n 20')"
 buddy "tmux kill-server" 2>/dev/null
 exit $bad

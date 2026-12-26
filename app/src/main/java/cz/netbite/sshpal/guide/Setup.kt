@@ -3,7 +3,7 @@ package cz.netbite.sshpal.guide
 import java.security.MessageDigest
 
 /** One thing setup does, for the list the person says yes to. */
-enum class SetupStep { Tools, User, KeepRunning, Note, Install, SignIn }
+enum class SetupStep { Tools, User, KeepRunning, Install, Note, SignIn }
 
 /** Why a step stopped, as the script reports it. */
 enum class Stop { Packages, User, Key, Download, Installer, Memory, Missing, SignIn, Interrupted, Other }
@@ -45,13 +45,14 @@ data class Setup(val agent: Agent, val steps: List<SetupStep>, val user: String,
             val tools = !look.tmux || !look.curl
             val steps = buildList {
                 if (tools) add(SetupStep.Tools)
-                if (own) { add(SetupStep.User); add(SetupStep.KeepRunning); add(SetupStep.Note) }
+                if (own) { add(SetupStep.User); add(SetupStep.KeepRunning) }
                 add(SetupStep.Install)
+                if (own) add(SetupStep.Note)
                 add(SetupStep.SignIn)
             }
             return Setup(
                 agent, steps, if (own) look.ownUser else look.user, own,
-                if (tools || own) adminScript(tools, look.ownUser.takeIf { own }, publicLine) else null, agentScript(agent),
+                if (tools || own) adminScript(tools, look.ownUser.takeIf { own }, publicLine) else null, agentScript(agent, note = own),
             )
         }
 
@@ -120,17 +121,13 @@ data class Setup(val agent: Agent, val steps: List<SetupStep>, val user: String,
                     "\n" + $$"""
                     at KeepRunning "Letting its work go on after you leave, also after a restart"
                     if command -v loginctl >/dev/null 2>&1; then loginctl enable-linger "$u" || echo "This system does not offer it. Going on."; fi
-
-                    at Note "Leaving the agent a note about what it may do here"
-                    as_user <<'NOTE'
-                    [ -e "$HOME/AGENTS.md" ] || [ -e "$HOME/CLAUDE.md" ] || cat > "$HOME/AGENTS.md" <<'TEXT'
-                    """.trimIndent() + "\n" + NOTE + "\nTEXT\nNOTE\n",
+                    """.trimIndent() + "\n",
                 )
             }
             append("\necho done > \"\$state\"\nprintf '\\nThe server is prepared.\\n'")
         }
 
-        /** Read by all four agents from the folder they are started in. */
+        /** The same words for all four agents, each finds them where it looks in every project: [Agent.rules]. */
         val NOTE = """
             # About this server
             You work as an ordinary user without administrator rights (no sudo). The person you work for may never have
@@ -150,7 +147,7 @@ data class Setup(val agent: Agent, val steps: List<SetupStep>, val user: String,
             you ask for, `~/for-me` is what you deliver.
         """.trimIndent()
 
-        private fun agentScript(a: Agent): String = "#!/bin/sh\n# Installs ${a.label} for the user you see here, and starts signing in. Running it again does no harm.\n" + HEAD + "\n" + $$"""
+        private fun agentScript(a: Agent, note: Boolean): String = "#!/bin/sh\n# Installs ${a.label} for the user you see here, and starts signing in. Running it again does no harm.\n" + HEAD + "\n" + $$"""
             p=$HOME/$${a.path}
 
             at Install "Installing $${a.label} from $${a.maker}"
@@ -163,12 +160,22 @@ data class Setup(val agent: Agent, val steps: List<SetupStep>, val user: String,
               [ -x "$p" ] || stopped Install Missing "The installer finished, but $${a.label} is not where it should be."
             fi
 
+            $${if (note) NOTE_STEP else ""}
             at SignIn "Signing in to $${a.label}, with your own account"
             $${signIn(a)} || stopped SignIn SignIn "Nobody signed in."
 
             echo done > "$state"
             cd && exec "$p"
-        """.trimIndent()
+        """.trimIndent().replace(NOTE_STEP, noteStep(a))
+
+        private const val NOTE_STEP = "#note"
+
+        /** Rules somebody wrote before are never touched. */
+        private fun noteStep(a: Agent) = $$"""
+            at Note "Leaving $${a.label} a note about what it may do here"
+            if [ -e "$HOME/$${a.rules}" ]; then echo "It has rules already; they stay as they are."
+            else mkdir -p "$HOME/$${a.rules.substringBeforeLast('/')}" && cat > "$HOME/$${a.rules}" <<'NOTE' || stopped Note Other "The note could not be written."
+        """.trimIndent() + "\n" + NOTE + "\nNOTE\nfi\n"
 
         private fun signIn(a: Agent): String {
             val check = if (a.signedIn.isNotEmpty()) "\"\$p\" ${a.signedIn} >/dev/null 2>&1" else "[ -s \"\$HOME/.${a.program}/auth.json\" ]"

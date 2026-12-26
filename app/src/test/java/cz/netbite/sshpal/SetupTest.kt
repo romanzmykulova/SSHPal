@@ -89,7 +89,7 @@ class SetupTest {
     // --- the scripts ----------------------------------------------------------------------------------
 
     @Test fun showsEveryStepAndNothingElse() {
-        assertEquals(listOf(SetupStep.User, SetupStep.KeepRunning, SetupStep.Note, SetupStep.Install, SetupStep.SignIn), Setup.plan(fresh, Agent.Claude, true, key).steps)
+        assertEquals(listOf(SetupStep.User, SetupStep.KeepRunning, SetupStep.Install, SetupStep.Note, SetupStep.SignIn), Setup.plan(fresh, Agent.Claude, true, key).steps)
         assertEquals(listOf(SetupStep.Install, SetupStep.SignIn), Setup.plan(fresh, Agent.Claude, false, key).steps)
         assertNull(Setup.plan(fresh, Agent.Claude, false, key).admin)
         val bare = Setup.plan(fresh.copy(tmux = false), Agent.Claude, false, key)
@@ -135,14 +135,10 @@ class SetupTest {
         assertTrue("the person sees it", "== Making the user buddy" in out && "The server is prepared." in out)
         val keys = File(box, "agent/.ssh/authorized_keys")
         assertEquals(key + "\n", keys.readText())
-        val note = File(box, "agent/AGENTS.md").readText()
-        assertEquals(Setup.NOTE + "\n", note)
-        File(box, "agent/AGENTS.md").appendText("My own rule.\n")
         sh("sh $file")
         val did = File(box, "did").readLines()
         assertEquals("one user", 1, did.count { it.startsWith("useradd") })
         assertEquals("one key", key + "\n", keys.readText())
-        assertTrue("a changed note stays", File(box, "agent/AGENTS.md").readText().endsWith("My own rule.\n"))
         assertTrue(did.contains("loginctl enable-linger buddy"))
     }
 
@@ -186,9 +182,13 @@ class SetupTest {
             val out = agent(a)
             assertTrue("$a\n$out", "please sign in" in out && "started in ${home.path}" in out && out.endsWith("##done"))
             assertEquals(a.installer, File(box, "fetched").readText().trim())
+            val note = File(home, a.rules)
+            assertEquals("$a finds the note", Setup.NOTE + "\n", note.readText())
+            note.appendText("My own rule.\n")
             if (a.signedIn.isEmpty()) File(home, ".${a.program}").apply { mkdirs() }.resolve("auth.json").writeText("{}")
             val again = agent(a)
             assertTrue(again, "It is here already." in again && "please sign in" !in again && again.endsWith("##done"))
+            assertTrue("a changed note stays", note.readText().endsWith("My own rule.\n"))
             assertEquals("not fetched twice", 1, File(box, "fetched").readLines().size)
         }
     }

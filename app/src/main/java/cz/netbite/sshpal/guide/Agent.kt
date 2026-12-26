@@ -21,25 +21,34 @@ enum class Agent(
     val codeComesBack: Boolean,
     /** Pages of the maker where signing in begins, as host and beginning of the path. Nothing else gets a button. */
     val pages: List<Pair<String, String>>,
+    /**
+     * Where it reads standing instructions in every project, under the home folder. A file in the home folder itself is not
+     * enough: inside a git repository Codex, Antigravity and Grok look no higher than the repository's root.
+     */
+    val rules: String,
 ) {
     Claude(
         "Claude Code", "Anthropic", "claude", ".local/bin/claude", "https://claude.ai/install.sh", "bash",
         "auth login", "auth status", 4, true, true,
         listOf("claude.com" to "/", "claude.ai" to "/", "platform.claude.com" to "/oauth/", "console.anthropic.com" to "/oauth/"),
+        ".claude/rules/vpsbuddy.md",
     ),
     Codex(
         "Codex", "OpenAI", "codex", ".local/bin/codex", "https://chatgpt.com/codex/install.sh", "env CODEX_NON_INTERACTIVE=1 sh",
         "login --device-auth", "login status", 4, false, false,
         listOf("auth.openai.com" to "/", "chatgpt.com" to "/"),
+        ".codex/AGENTS.md",
     ),
     Antigravity(
         "Antigravity", "Google", "agy", ".local/bin/agy", "https://antigravity.google/cli/install.sh", "bash",
         "login --no-browser", "login --status", null, false, true,
         listOf("accounts.google.com" to "/", "antigravity.google" to "/"),
+        ".gemini/AGENTS.md",
     ),
     Grok(
         "Grok Build", "xAI", "grok", ".local/bin/grok", "https://x.ai/cli/unified/install.sh", "bash",
         "login --device-auth", "", null, false, false,
         listOf("auth.x.ai" to "/", "accounts.x.ai" to "/", "x.ai" to "/", "grok.com" to "/"),
+        ".grok/rules/vpsbuddy.md",
     ),
 }

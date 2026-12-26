@@ -158,7 +158,7 @@ fun SetupPanel(
         else -> UnderPanel(
             when (progress?.step) {
                 SetupStep.Tools -> stringResource(R.string.setup_tools)
-                SetupStep.Install -> stringResource(R.string.setup_installing, agent.label)
+                SetupStep.Install, SetupStep.Note -> stringResource(R.string.setup_installing, agent.label)
                 else -> stringResource(R.string.setup_preparing)
             },
             null,
