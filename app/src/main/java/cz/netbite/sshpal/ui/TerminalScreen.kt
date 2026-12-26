@@ -10,12 +10,7 @@ import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.AnimationState
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDecay
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.splineBasedDecay
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -47,9 +42,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -92,7 +85,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -307,8 +299,9 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
             onMenu = { menu = TerminalMenu.Main },
         )
         if (hasTmux && session != null) {
+            val row = rememberTabRow(tabsOf(windows, overview, session.orEmpty(), if (settings.sessionTabs) hidden else null), finished, settings.tabsFirst, { menu != null || shortcuts }) { connection.typed to draft }
             WindowTabs(
-                session.orEmpty(), tabsOf(windows, overview, session.orEmpty(), if (settings.sessionTabs) hidden else null), finished, server?.startCommand.orEmpty(),
+                session.orEmpty(), row.shown, row, finished, server?.startCommand.orEmpty(),
                 onSelect = connection::selectWindow,
                 onMenu = { menu = TerminalMenu.Window(it) },
                 onSession = { connection.switchSession(it.name, place = it.place) },
@@ -319,14 +312,14 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
             )
         }
         Box(Modifier.weight(1f).fillMaxWidth().background(ServerConnection.TERMINAL_BACKGROUND)) {
-            TerminalPane(
+            AnswerSpace(connection) { TerminalPane(
                 connection, fontSize, scrollable = hasTmux && session != null,
                 keyboardEnabled = !composer, keyboard = keyboard && !composer, hardware = hardware, typist = typist, marks = marks, panes = panes, borders = remember(panes) { bordersOf(panes) },
                 onKey = { shortcut(it) },
                 onKeyboard = { keyboard = it && !hardware },
                 onFontSize = { size(it) },
                 onPaste = ::paste,
-            )
+            ) }
             Column(Modifier.align(Alignment.TopCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 StateStrip(state, onRetry = connection::checkNow)
             }
@@ -498,13 +491,16 @@ fun TerminalTopBar(
     }
 }
 
+/** Ids repeat from one tmux to the next, and two equal keys would end the app. */
+private fun keyOf(place: TmuxPlace?, id: String) = if (place == null) id else "${place.socket}:$id"
+
 sealed interface Tab {
     val key: String
 
-    data class Window(val window: TmuxWindow, override val key: String = window.id) : Tab
+    data class Window(val window: TmuxWindow, override val key: String = keyOf(window.place, window.id)) : Tab
 
     /** Another running session, folded into one tab. */
-    data class Session(val session: TmuxSession, val windows: List<TmuxWindow>, override val key: String = session.id) : Tab {
+    data class Session(val session: TmuxSession, val windows: List<TmuxWindow>, override val key: String = keyOf(session.place, session.id)) : Tab {
         /** Sessions tmux named itself are called 0, 1, 2: then the work in them says more. */
         val label: String
             get() = (windows.singleOrNull() ?: windows.firstOrNull { it.active }.takeIf { session.name.all(Char::isDigit) })?.label ?: session.name
@@ -531,6 +527,7 @@ fun tabsOf(windows: List<TmuxWindow>, overview: Overview?, current: String, hidd
 fun WindowTabs(
     session: String,
     tabs: List<Tab>,
+    row: TabRow,
     finished: Set<String>,
     startCommand: String,
     onSelect: (TmuxWindow) -> Unit,
@@ -541,22 +538,20 @@ fun WindowTabs(
     onNew: () -> Unit,
     onAll: () -> Unit,
 ) {
-    val list = rememberLazyListState()
-    val active = tabs.indexOfFirst { it is Tab.Window && it.window.active }
-    LaunchedEffect(active, tabs.size) { if (active >= 0) list.animateScrollToItem(active, -60) }
+    ShowOpenTab(tabs, row)
     val program = startCommand.trim().substringBefore(' ').substringAfterLast('/')
     Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.Bottom) {
-        SessionChip(session, alone = tabs.size == 1, finished.isNotEmpty(), onAll)
-        BoxWithConstraints(Modifier.weight(1f)) {
+        SessionChip(session, alone = tabs.size == 1, finished.isNotEmpty() || LocalWaiting.current.isNotEmpty(), onAll)
+        BoxWithConstraints(Modifier.weight(1f).guard(row)) {
             // A few tabs share the room; more of them keep a readable width and scroll.
             val room = maxWidth - 6.dp
             val fair = room / tabs.size.coerceAtLeast(1)
             val open = fair.coerceIn(150.dp.coerceAtMost(room), 210.dp.coerceAtLeast(150.dp.coerceAtMost(room)))
             val each = ((room - open) / (tabs.size - 1).coerceAtLeast(1)).coerceIn(104.dp, 210.dp)
-            LazyRow(state = list, contentPadding = PaddingValues(start = 6.dp)) {
+            LazyRow(state = row.list, contentPadding = PaddingValues(start = 6.dp)) {
                 itemsIndexed(tabs, key = { _, t -> t.key }) { i, tab ->
                     val before = tabs.getOrNull(i - 1)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(if (row.sorts) Modifier.animateItem() else Modifier, verticalAlignment = Alignment.CenterVertically) {
                         // A line where one session ends and another begins.
                         if (before != null && (before is Tab.Session || tab is Tab.Session)) {
                             Box(Modifier.padding(end = 1.dp).size(1.dp, 18.dp).background(MaterialTheme.colorScheme.outlineVariant))
@@ -617,7 +612,7 @@ private fun WindowTab(w: TmuxWindow, finished: Boolean, modifier: Modifier, onSe
         WindowMark(w, finished, color)
         Text(
             w.label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = color,
-            fontWeight = if (finished) FontWeight.Bold else null, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            fontWeight = if (stateOf(w, finished).needsYou) FontWeight.Bold else null, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         if (w.active) Icon(Icons.Default.MoreVert, null, Modifier.size(16.dp), tint = color.copy(alpha = 0.7f))
     }
@@ -628,7 +623,7 @@ private fun WindowTab(w: TmuxWindow, finished: Boolean, modifier: Modifier, onSe
 @Composable
 private fun SessionTab(tab: Tab.Session, finished: Set<String>, modifier: Modifier, onOpen: (TmuxSession) -> Unit, onMenu: (TmuxSession) -> Unit) {
     val color = MaterialTheme.colorScheme.onSurfaceVariant
-    val ready = tab.windows.any { it.id in finished || it.bell }
+    val urgent = tab.urgent(finished, LocalWaiting.current)
     Row(
         modifier.padding(end = 2.dp).height(36.dp).clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
             .combinedClickable(
@@ -638,42 +633,17 @@ private fun SessionTab(tab: Tab.Session, finished: Set<String>, modifier: Modifi
             .testTag("tab:${tab.session.name}").padding(start = 9.dp, end = 7.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        (tab.windows.firstOrNull { it.id in finished || it.bell } ?: tab.windows.firstOrNull { it.working } ?: tab.windows.firstOrNull { it.active } ?: tab.windows.firstOrNull())
-            ?.let { WindowMark(it, it.id in finished, color) }
+        urgent?.let { WindowMark(it, it.id in finished, color) }
         Text(
             tab.label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = color,
-            fontWeight = if (ready) FontWeight.Bold else null, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            fontWeight = if (urgent != null && stateOf(urgent, urgent.id in finished).needsYou) FontWeight.Bold else null, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         if (tab.windows.size > 1) Text("${tab.windows.size}", style = MonoSmall, color = color.copy(alpha = 0.7f))
     }
 }
 
-/** Pulsing: works. Solid: finished or rang while nobody looked. A faint ring: a program at rest. A prompt: a shell. */
 @Composable
-fun WindowMark(w: TmuxWindow, finished: Boolean, color: Color) {
-    val said = when {
-        w.working -> stringResource(R.string.window_working)
-        finished || w.bell -> stringResource(R.string.window_finished)
-        else -> ""
-    }
-    Box(Modifier.width(14.dp).semantics { if (said.isNotEmpty()) contentDescription = said }, contentAlignment = Alignment.Center) {
-        when {
-            w.working -> Working(MaterialTheme.status.fine)
-            finished || w.bell -> Dot(MaterialTheme.status.warn, 9.dp)
-            w.isShell && !w.isClaude -> Text(">_", style = MonoSmall, color = color.copy(alpha = 0.6f), softWrap = false, maxLines = 1, fontSize = 10.sp)
-            else -> Box(Modifier.size(8.dp).border(1.5.dp, color.copy(alpha = 0.6f), CircleShape))
-        }
-    }
-}
-
-/** The program says it is busy; still when it waits for the person. */
-@Composable
-private fun Working(color: Color) {
-    val alpha by rememberInfiniteTransition(label = "working").animateFloat(
-        0.25f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "working",
-    )
-    Box(Modifier.graphicsLayer { this.alpha = alpha }) { Dot(color, 7.dp) }
-}
+fun WindowMark(w: TmuxWindow, finished: Boolean, color: Color) = StateMark(stateOf(w, finished), w.isShell && !w.isClaude, color)
 
 @Composable
 fun TerminalPane(

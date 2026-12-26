@@ -117,6 +117,9 @@ class Tmux(private val phoneTag: String, val place: TmuxPlace? = null) {
 
     fun at(place: TmuxPlace?) = if (place == this.place) this else Tmux(phoneTag, place)
 
+    /** Any commands, in which `tmux` means the one of this place. */
+    fun script(commands: String) = "$env\n$commands"
+
     fun parseLook(output: String): Look? = Elsewhere.parse(output) { where, lines, now -> at(where).run { ownSessions(TmuxState(99.0, lines.mapNotNull(::parseSession), now)) } }
 
     private fun phoneName(base: String) = "$base-phone-$phoneTag"
@@ -341,6 +344,10 @@ class Tmux(private val phoneTag: String, val place: TmuxPlace? = null) {
     /** The window's text with wrapped lines joined, for reading and copying. */
     fun history(base: String, lines: Int = 3000) =
         "$env; tmux -u capture-pane -p -J -S -$lines -t ${shellQuote("=${phoneName(base)}:")}"
+
+    /** The same with the pane's width before it, and whether its program keeps no history. */
+    fun paneText(base: String, lines: Int = 1500) =
+        "$env; tmux display-message -p -t ${shellQuote("=${phoneName(base)}:")} '#{pane_width} #{alternate_on}' || exit 1; tmux -u capture-pane -p -J -S -$lines -t ${shellQuote("=${phoneName(base)}:")}"
 
     companion object {
         private const val WINDOWS_FOLLOW = "## windows"

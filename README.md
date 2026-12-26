@@ -14,6 +14,8 @@ An Android app for looking after a Linux server from a phone:
   agent stops or a window rings, over the connection that is open anyway.
   Where a folder is asked for, a part of its name is enough: `shop` finds `/srv/web/shop`. A path is completed folder by
   folder, and an icon opens the server's folders to walk through or search.
+  When Claude Code or Codex asks, its choices stand as buttons under the terminal. Tabs, the list of sessions and the
+  list of servers show who waits, works or has stopped. The text of an agent opens as flowing text to read and copy.
 - **Monitor.** What is wrong comes first: load, memory, disks, failed units, services you chose, and checks of your own.
   A tap on processor, memory, swap or a disk opens the chart of its past; a finger on the chart shows what was
   busiest at that moment. The past is what was read while the monitor was open, kept until the app is closed.
@@ -29,6 +31,27 @@ An Android app for looking after a Linux server from a phone:
 
 Nothing is installed on the server. The monitor reads with ordinary commands over the same SSH connection, only while
 its screen is open (opening the terminal takes one reading for the badge).
+
+## Agents
+
+Nothing is installed or configured for this: the app reads the visible lines of the panes in which `claude`, `codex` or
+`node` runs, every 2 seconds in the terminal and every 5 on the list of servers, only while that screen is open. A
+question counts only in the exact shape these programs print it, with their help line as the last thing on the screen.
+Anything else gets neither a mark nor buttons.
+
+A button types the number of its choice and never Enter. Just before that the server compares the pane's whole screen
+with the one that holds the question the person saw; when anything but a running clock differs, nothing is sent. The
+key itself is typed by tmux only if the lines still stand in the same rows, in one step in which it reads nothing from
+the program. What remains is what tmux cannot know: a program that has already moved on and not yet drawn it. An answer
+goes to the tmux and the pane its question was read from, whatever is open by then. Panes that
+share their keys (`synchronize-panes`) or are scrolled back get nothing. The bar then says what the screen shows: it has
+changed, the choice is only marked, or the same question still stands there. Questions with marks to set or a field to fill are answered in the
+terminal.
+
+Tabs stand in the order in which they need the person: waiting, finished and not looked at (the latest first), working,
+the rest in tmux's order. They move only when nobody has touched the row or typed for 3 seconds and no menu is open, and
+for 0.7 seconds after a move the row takes no taps. tmux knows nothing of it, and the shortcuts of a real keyboard
+follow tmux's numbers, which are the ones the person sees at the computer. A switch in the settings turns it off.
 
 ## Signing in, and a second phone
 

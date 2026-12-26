@@ -272,6 +272,7 @@ class ServerConnection(
     }
 
     fun send(bytes: ByteArray) {
+        typed++
         if (_scrolled.value) backToLive()
         commands.trySend(Command.Input(bytes))
         val now = SystemClock.elapsedRealtime()
@@ -355,6 +356,13 @@ class ServerConnection(
             doubt.cancel()
         }
     }
+
+    /** Who waits for an answer in this tmux; asked only while a screen shows it. */
+    val agents = Agents({ place, script -> exec(tmux.at(place).script(script))?.takeIf { it.exit == 0 && !it.timedOut }?.output }, { place })
+
+    /** Grows with everything typed. */
+    @Volatile var typed = 0
+        private set
 
     /** File transfer beside the terminal; null without a connection. */
     suspend fun openSftp(): SFTPClient? = link?.openSftp()
@@ -530,6 +538,13 @@ class ServerConnection(
         val here = tmux
         val base = _session.value?.takeIf { here.place == shown } ?: return null
         return exec(here.history(base))?.takeIf { it.exit == 0 }?.output
+    }
+
+    suspend fun paneText(): PaneText? {
+        val base = _session.value ?: return null
+        val said = exec(tmux.paneText(base))?.takeIf { it.exit == 0 }?.output ?: return null
+        val (width, alternate) = Regex("""(\d+) (\d)""").matchEntire(said.substringBefore('\n'))?.destructured ?: return null
+        return PaneText(said.substringAfter('\n', ""), width.toInt(), alternate == "1")
     }
 
     /** Where the window lives, whatever is open by now: a question on the screen may be older than the tmux behind it. */

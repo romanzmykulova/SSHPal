@@ -387,7 +387,7 @@ fun TerminalMenus(
             }
         }
 
-        TerminalMenu.ReadText -> ReadText(connection, close)
+        TerminalMenu.ReadText -> AgentText(connection, close) { ReadText(connection, close) }
         TerminalMenu.Attach -> AttachSheet(connection.place?.user?.let { server?.username.orEmpty() to it }, close, onAttach)
     }
 }
@@ -448,7 +448,8 @@ fun SessionList(
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             WindowMark(w, w.id in finished, MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(w.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(w.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            AgentWord(w, w.id in finished)
                         }
                     }
                 }

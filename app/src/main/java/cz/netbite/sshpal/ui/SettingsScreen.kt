@@ -120,6 +120,7 @@ fun SettingsView(
                 R.string.alerts, if (silenced) R.string.alerts_silenced else if (state.stayAwake) R.string.alerts_about else R.string.alerts_about_asleep,
                 state.alerts && !silenced, onChange = onAlerts,
             )
+            Toggle(R.string.tabs_first, R.string.tabs_first_about, state.tabsFirst) { on -> onChange { it.copy(tabsFirst = on) } }
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(stringResource(R.string.battery), style = MaterialTheme.typography.bodyLarge)
                 Text(
