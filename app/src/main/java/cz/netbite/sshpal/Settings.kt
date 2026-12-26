@@ -26,6 +26,8 @@ data class SettingsState(
     val alerts: Boolean = false,
     /** The second row of keys as [cz.netbite.sshpal.ui.RowKeys] writes it; null for the standard one. */
     val rowKeys: String? = null,
+    /** Tabs whose agent waits or has finished stand before the others. */
+    val tabsFirst: Boolean = true,
 ) {
     fun textSize(large: Boolean): Float = if (large) fontSizeLarge ?: maxOf(fontSize, 14f) else fontSize
     fun withTextSize(large: Boolean, size: Float) = if (large) copy(fontSizeLarge = size) else copy(fontSize = size)
@@ -43,6 +45,7 @@ class Settings(context: Context) {
             festive = FestiveMode.entries.firstOrNull { it.name == prefs.getString("festive", null) } ?: FestiveMode.Auto,
             sessionTabs = prefs.getBoolean("sessionTabs", true),
             rowKeys = prefs.getString("rowKeys", null),
+            tabsFirst = prefs.getBoolean("tabsFirst", true),
             alerts = prefs.getBoolean("alerts", false),
             fontSizeLarge = prefs.getFloat("fontSizeLarge", 0f).takeIf { it > 0f },
         ),
@@ -61,6 +64,7 @@ class Settings(context: Context) {
             putString("festive", new.festive.name)
             putBoolean("sessionTabs", new.sessionTabs)
             putString("rowKeys", new.rowKeys)
+            putBoolean("tabsFirst", new.tabsFirst)
             putBoolean("alerts", new.alerts)
             putFloat("fontSizeLarge", new.fontSizeLarge ?: 0f)
         }
