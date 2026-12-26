@@ -180,12 +180,40 @@ class LabTest {
             until("the usual one") { c.state.value == ConnState.Connected && c.session.value == "home" && c.place == null && host.place == null }
             c.switchSession("work", place = found.place)
             until("there again") { c.state.value == ConnState.Connected && c.session.value == "work" }
+            until("its window") { c.windows.value.size == 1 && c.windows.value[0].place == found.place }
+            val (window, session) = c.windows.value[0] to runBlocking { c.sessions() }.first.single()
             tmux("-S", socket, "kill-server")
-            until("home when that one ends") { c.state.value == ConnState.Connected && c.session.value == "home" && c.place == null }
+            until("asks when that one ends") { c.state.value == ConnState.NoSession("work", restarted = false, choose = true) }
+            assertEquals("nobody is put into another session", listOf("home"), sessions())
+            type(c, "echo lost")
+            c.emulator.dispatchKey(0, VTermKey.ENTER)
+            until("offers the usual one") { c.look.value?.at(null)?.sessions?.map { it.name } == listOf("home") }
+            // Questions that were on the screen when it ended: the ids mean the first window and session of the usual tmux now.
+            c.closeWindow(window)
+            c.endSession(session, listOf(session))
+            c.renameSession(session, "mine")
             c.switchSession("work", place = found.place)
             Thread.sleep(1500)
-            until("a tap on what is gone makes nothing") { c.state.value == ConnState.Connected && c.session.value == "home" }
-            assertEquals(listOf("home", "home-phone-test"), sessions())
+            c.switchSession("nothing", place = null)
+            until("a tap on what is gone makes nothing") { c.state.value == ConnState.NoSession("nothing", restarted = false, choose = true) }
+            server("cut")
+            Thread.sleep(2500)
+            until("still asks after a drop") { c.state.value == ConnState.NoSession("nothing", restarted = false, choose = true) }
+            assertEquals(listOf("home"), sessions())
+            c.switchSession("home", place = null)
+            until("chosen") { c.state.value == ConnState.Connected && c.session.value == "home" }
+            tmux("-S", socket, "new-session", "-d", "-s", "frozen")
+            val pid = tmux("-S", socket, "display-message", "-p", "#{pid}")
+            sh("kill", "-STOP", pid)
+            try {
+                c.switchSession("frozen", place = found.place)
+                until("a tmux that does not answer holds nobody", 20) { c.state.value == ConnState.NoSession("frozen", restarted = false, choose = true) }
+                c.switchSession("home", place = null)
+                until("and the other one still works") { c.state.value == ConnState.Connected && c.session.value == "home" }
+            } finally {
+                sh("kill", "-CONT", pid)
+            }
+            assertFalse("typed while nothing was open", "lost" in tmux("capture-pane", "-p", "-t", "=home:"))
         } finally {
             tmux("-S", socket, "kill-server")
             box.deleteRecursively()
@@ -459,10 +487,10 @@ class LabTest {
     @Test fun switchesCreatesRenamesAndEndsSessions() {
         tmux("new-session", "-d", "-s", "a")
         val c = connect()
-        c.switchSession("b")
+        c.newSession("b", "")
         until("b made") { c.session.value == "b" && c.state.value == ConnState.Connected }
         until("a is alone") { sessions() == listOf("a", "b", "b-phone-test") }
-        c.renameSession("b", "beta x")
+        c.renameSession(runBlocking { c.sessions() }.first.first { it.name == "b" }, "beta x")
         until("renamed") { c.session.value == "beta x" }
         until("still works") { runBlocking { c.refreshWindows() }; c.windows.value.isNotEmpty() }
         assertEquals(listOf("a", "beta x", "beta x-phone-test"), sessions())
