@@ -128,6 +128,15 @@ def pane():
     return tmux("capture-pane", "-p", "-J", "-t", f"={phone()}:")
 
 
+def recover():
+    """Back to the terminal of the first server, or every step after a failed one fails with it."""
+    for _ in range(4):
+        if there(tag="new-window") or there(tag="no-session"): return
+        if there(text="Studio box") and there(desc="Settings"): tap(text="Studio box"); time.sleep(3); continue
+        shell("input keyevent 4"); time.sleep(1.2)
+    launch(); time.sleep(2)
+
+
 def step(name):
     def wrap(f):
         began = time.time()
@@ -145,6 +154,7 @@ def step(name):
             # A sheet left open would fail every step after this one.
             if "Close sheet" in seen: shell("input keyevent 4"); time.sleep(0.8)
             if there(tag="to-terminal"): tap(tag="to-terminal")
+            recover()
         trail.append(f"{time.time() - BEGAN:6.0f}s  took {time.time() - began:.0f} s")
         with open(f"{OUT}/trail.txt", "w") as t: t.write("\n".join(trail) + "\n")
         print(*results[-1], flush=True)
@@ -307,7 +317,8 @@ def _():
     time.sleep(3)
     for _ in range(2): tmux("kill-window", "-t", "=work:{end}")
     until("cleaned", lambda: count() == before); time.sleep(3.5)
-    tap(tag="window:0")
+    # A tap on the open tab would bring its menu up.
+    if tmux("display-message", "-p", "-t", f"={phone()}:", "#{window_index}") != "0": tap(tag="window:0")
 
 
 @step("tmux typed inside tmux is explained")
@@ -559,8 +570,9 @@ def _():
     tap(text="Studio box"); find(tag="answer:1"); tap(tag="answers-away"); time.sleep(3)
     assert not there(tag="answer:1"), "the buttons came back"
     tmux("send-keys", "-t", f"={phone()}:", "1"); time.sleep(2)
-    tap(desc="More"); tap(tag="read-text"); find(tag="clean-text"); find(contains="All tests pass"); shot("agent-text")
-    tap(tag="text-raw"); time.sleep(1.5); tap(desc="Back")
+    tap(desc="More"); tap(tag="read-text"); find(contains="All tests pass"); find(text="Easy to read"); shot("agent-text")
+    # In a window of its own Android shows no tags, only words.
+    tap(text="As in the terminal"); time.sleep(1.5); tap(desc="Back"); find(tag="new-window")
     tmux("kill-window", "-t", f"={phone()}:asks"); time.sleep(3)
 
 
@@ -596,9 +608,10 @@ def _():
     tap(tag="terminal"); type_text("echo before-drop"); shell("input keyevent 66")
     tap(desc="Hide keyboard")
     lab("down")
-    find(contains="onnect", tag=None); time.sleep(3)
-    shot("reconnecting")
-    lab("start")
+    try:
+        find(contains="onnect", tag=None); time.sleep(3)
+        shot("reconnecting")
+    finally: lab("start")
     until("back by itself", lambda: phone() != "" and tmux("display-message", "-p", "-t", f"={phone()}:", "#{session_attached}") == "1", 70)
     assert "before-drop" in pane()
 
@@ -606,9 +619,10 @@ def _():
 @step("flight mode and back")
 def _():
     shell("cmd connectivity airplane-mode enable")
-    find(30, contains="No network")
-    shot("no-network")
-    shell("cmd connectivity airplane-mode disable")
+    try:
+        find(30, contains="No network")
+        shot("no-network")
+    finally: shell("cmd connectivity airplane-mode disable")
     until("back", lambda: not there(contains="No network"), 60)
     until("works", lambda: tmux("display-message", "-p", "-t", f"={phone()}:", "#{session_attached}") == "1", 40)
 
@@ -730,7 +744,7 @@ def _():
         shell(f"echo -e 'GET /known HTTP/1.0\\r\\n\\r' | nc -w 2 10.0.2.2 {ear.server_address[1]}")
         assert heard == ["/known"], f"the test cannot hear: {heard}"
         shell("input keyevent 4"); time.sleep(0.8)
-        tap(tag="more:plan.md"); tap(tag="thing-comment"); tap(tag="comment"); type_text("shorter please"); time.sleep(0.5)
+        tap(tag="more:plan.md"); tap(tag="thing-comment"); tap(text="What should the agent change?"); type_text("shorter please"); time.sleep(0.5)
         shell("input keyevent 4"); time.sleep(0.6)
         tap(text="Write it"); find(contains="shorter please"); time.sleep(1); shot("drawer-comment")
         assert "shorter" not in pane(), "sent by itself"
