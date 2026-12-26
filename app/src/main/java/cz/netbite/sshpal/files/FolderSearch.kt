@@ -18,12 +18,14 @@ object FolderSearch {
 
     /**
      * Prints the home folder and then folders, shallow ones first, so that a limit cuts off only deep ones. Names with
-     * control characters are left out with everything in them: lines are what separates the names here.
+     * control characters are left out with everything in them: lines are what separates the names here. Each walk stays on
+     * its file system; other disks are walked on their own, all within the same limits.
      */
-    fun script(root: String = "/"): String = "${Tmux.ENV}\nr=${shellQuote(root)}\n" + $$"""
+    fun script(root: String = "/", mounts: String = "/proc/mounts", seconds: Int = SECONDS - 4): String = "${Tmux.ENV}\nseconds=$seconds\nr=${shellQuote(root)}\nmounts=${shellQuote(mounts)}\n" + $$"""
         export LC_ALL=C
-        end=$(( $(date +%s) + $${SECONDS - 4} ))
-        T=; if timeout 4 true 2>/dev/null; then T="timeout 4"; elif timeout -t 4 true 2>/dev/null; then T="timeout -t 4"; fi
+        end=$(( $(date +%s) + seconds ))
+        half=$(( seconds / 2 ))
+        T=; if timeout $half true 2>/dev/null; then T="timeout $half"; elif timeout -t $half true 2>/dev/null; then T="timeout -t $half"; fi
         N=; nice -n 19 true 2>/dev/null && N="nice -n 19"
         walk() {
           [ "$(date +%s)" -lt "$end" ] || return
@@ -31,15 +33,28 @@ object FolderSearch {
             -o -path /proc -o -path /sys -o -path /dev -o -path /run \) -prune \
             -o -type d ! -path "$1" \( -name '.*' -o -path '/usr/share/*' -o -path '/usr/lib/*' -o -path '/usr/include/*' -o -path '/usr/src/*' \
             -o -path '/boot/*' -o -path '/snap/*' -o -path /nix/store -o -path /var/lib/docker -o -path /var/lib/containers \) -print -prune \
-            -o -type d -print 2>/dev/null
+            -o -type d -print 2>/dev/null </dev/null
         }
+        # Disks besides the one of "/". The same disk mounted once more shows the same folders; only btrfs has several trees on one.
+        disks=$(awk '
+          $3 !~ /^(ext[234]|xfs|btrfs|zfs|f2fs|jfs|reiserfs|bcachefs|ntfs3|ufs)$/ { next }
+          { tree = $1; if ($3 == "btrfs" && match($4, /subvol=[^,]*/)) tree = tree " " substr($4, RSTART, RLENGTH) }
+          seen[tree]++ || $2 == "/" { next }
+          $2 ~ /^\/(proc|sys|dev|run|boot|snap)(\/|$)/ || $2 ~ /^\/var\/(snap|lib\/(docker|containers|containerd|kubelet|rancher|lxc|lxd|incus|machines))(\/|$)/ || $2 ~ /\\(011|012)/ { next }
+          { print $2 }' "$mounts" 2>/dev/null | head -n 20 | sed 's/\\\([0-7][0-7][0-7]\)/\\0\1/g')
+        others() { [ -n "$disks" ] && printf '%b\n' "$disks" | while IFS= read -r m; do "$@" "$m"; done; }
+        shallow() { walk "$1" 3; }
+        # What is exactly so deep or deeper: the rest was printed before.
+        deep() { walk "$2" "$1" | awk -F/ -v d="$1" -v r="$2" 'BEGIN { n = r == "/" ? 1 : split(r, x, "/") } NF - n >= d'; }
         list() {
           printf 'home\t%s\n' "$HOME" | head -n 1
-          walk "$r" 3
+          shallow "$r"
           [ "$HOME" = / ] || walk "$HOME" 4
-          for d in 4 5 6; do walk "$r" $d | awk -F/ -v d=$d -v r="$r" 'BEGIN { n = r == "/" ? 1 : split(r, x, "/") } NF - n >= d'; done
+          others shallow
+          for d in 4 5 6; do deep $d "$r"; others deep $d; done
         }
-        if command -v gzip >/dev/null 2>&1 && command -v base64 >/dev/null 2>&1; then echo $$PACKED; list | head -n $$MOST | gzip -c | base64; else list | head -n $$MOST; fi
+        once() { awk '!seen[$0]++' | head -n $$MOST; }
+        if command -v gzip >/dev/null 2>&1 && command -v base64 >/dev/null 2>&1; then echo $$PACKED; list | once | gzip -c | base64; else list | once; fi
         exit 0
     """.trimIndent()
 

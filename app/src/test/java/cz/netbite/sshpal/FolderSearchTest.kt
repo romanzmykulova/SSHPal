@@ -35,7 +35,9 @@ class FolderSearchTest {
         touch projects/file; ln -s projects link; chmod 000 locked
     """)
 
-    private fun found(path: String? = null) = FolderSearch.parse(run(FolderSearch.script(box.path), path))
+    /** Time enough also on a busy machine; how the app limits itself has a test of its own. */
+    private val PLENTY = 60
+    private fun found(path: String? = null, seconds: Int = PLENTY) = FolderSearch.parse(run(FolderSearch.script(box.path, seconds = seconds), path))
 
     private fun check(found: FolderSearch.Found) {
         assertEquals("$box/home/eva", found.home)
@@ -68,7 +70,7 @@ class FolderSearchTest {
         prepare()
         // BusyBox's own shell would run its built-in ones all the same.
         val tools = busybox("sh", "timeout", "nice", "gzip", "base64")
-        assertFalse(run(FolderSearch.script(box.path), tools).startsWith("packed"))
+        assertFalse(run(FolderSearch.script(box.path, seconds = PLENTY), tools).startsWith("packed"))
         check(found(tools))
     }
 
@@ -77,15 +79,40 @@ class FolderSearchTest {
         File(tools).mkdirs()
         File(tools, "find").apply { writeText("#!/bin/sh\necho $box/slow\nexec sleep 100\n"); setExecutable(true) }
         val began = System.nanoTime()
-        assertEquals(listOf("$box/slow"), found("$tools:/usr/bin:/bin").folders)
+        assertEquals(listOf("$box/slow"), found("$tools:/usr/bin:/bin", FolderSearch.SECONDS - 4).folders)
         val seconds = (System.nanoTime() - began) / 1_000_000_000
         assertTrue("$seconds s", seconds < FolderSearch.SECONDS)
+    }
+
+    @Test fun otherDisksAreSearchedButNoNetworkAndNoContainers() {
+        prepare()
+        val data = Files.createTempDirectory("sshpal-disk").toFile().canonicalFile
+        try {
+            run("cd '$data' && mkdir -p 'my disk/web/shop/a/b/c/d' net/share docker/inner again/web zfs/pool sub/vol 'back\\\\slash/x' tmp/t")
+            fun esc(path: String) = path.replace("\\", "\\134").replace(" ", "\\040")
+            val mounts = File(box, "mounts")
+            // As /proc/mounts writes them; only the folders are made up.
+            mounts.writeText(listOf(
+                "/dev/sda1 / ext4 rw,relatime 0 0", "proc /proc proc rw 0 0", "/dev/sdb1 ${esc("$data/my disk")} xfs rw,noatime 0 0", "10.0.0.5:/share $data/net nfs4 rw 0 0", "//nas/share $data/net cifs rw 0 0",
+                "overlay $data/docker overlay rw,lowerdir=/x 0 0", "/dev/sdb1 $data/again xfs rw 0 0", "tank/home $data/zfs zfs rw,xattr 0 0", "/dev/sdc1 $data/sub btrfs rw,subvolid=257,subvol=/@data 0 0",
+                "/dev/sdc1 ${esc("$data/back\\slash")} btrfs rw,subvolid=258,subvol=/@other 0 0", "tmpfs $data/tmp tmpfs rw 0 0", "/dev/sdb1 /var/lib/docker/volumes xfs rw 0 0", "/dev/sda1 /boot ext4 rw 0 0",
+            ).joinToString("\n") + "\n")
+            for (tools in listOf(null, busybox(), busybox("sh"))) {
+                val found = FolderSearch.parse(run(FolderSearch.script(box.path, mounts.path, PLENTY), tools)).folders
+                val there = found.filter { it.startsWith("$data") }.map { it.removePrefix("$data/") }.toSet()
+                assertEquals(setOf("my disk", "my disk/web", "my disk/web/shop", "my disk/web/shop/a", "my disk/web/shop/a/b", "my disk/web/shop/a/b/c", "my disk/web/shop/a/b/c/d", "zfs", "zfs/pool", "sub", "sub/vol", "back\\slash", "back\\slash/x"), there)
+                assertTrue("the first disk as well", "$box/projects/crm" in found)
+                assertTrue("shallow ones of every disk before deep ones of any", found.indexOf("$data/my disk/web/shop") < found.indexOf("$box/a/b/c/d/e"))
+                assertEquals("/$data".drop(1) + "/my disk/web/shop", FolderSearch.find("shop", emptyList(), found.filter { it.startsWith("$data") }, 1).single())
+                File(box, "tools").deleteRecursively()
+            }
+        } finally { data.deleteRecursively() }
     }
 
     @Test fun anAnswerThatBrokeOffIsUsedAsFarAsItCame() {
         prepare()
         run("cd projects && for i in 1 2 3 4 5 6 7 8 9; do for j in 1 2 3 4 5 6 7 8 9; do mkdir ${'$'}i-${'$'}j-${'$'}(date +%N); done; done")
-        val whole = run(FolderSearch.script(box.path))
+        val whole = run(FolderSearch.script(box.path, seconds = PLENTY))
         assertTrue(whole.startsWith("packed"))
         val part = FolderSearch.parse(whole.take(whole.length * 2 / 3)).folders
         assertTrue("${part.size}", part.size > 10)

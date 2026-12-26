@@ -310,19 +310,21 @@ class PathShotTest {
         fun ran() = sites.list()!!.filter { it.startsWith("ran-") }.sorted()
         rule.activity.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         settle()
-        for (shell in listOf("sh", "bash")) {
+        fun fresh(shell: String) {
             run("tmux respawn-window -k -t =work:1 -c '$sites' $shell; tmux select-window -t =work:1")
             settle(1500)
-            names.forEach { c.paste(Paths.copied(it)); settle(400) }
-            assertEquals("$shell: pasted names only lie there", emptyList<String>(), ran())
-            run("tmux respawn-window -k -t =work:1 -c '$sites' $shell")
-            settle(1500)
-            // What the names themselves would have done.
-            names.forEach { c.paste(it); settle(600) }
-            println("PASTED RAW into $shell: ${ran()}")
-            if (shell == "sh") assertTrue("the danger is real, else this test proves nothing: ${ran()}", ran().isNotEmpty())
-            ran().forEach { File(sites, it).delete() }
         }
+        // First everything the app copies, in both shells: a late file can then only come from there.
+        for (shell in listOf("sh", "bash")) {
+            fresh(shell)
+            names.forEach { c.paste(Paths.copied(it)); settle(500) }
+        }
+        settle(2500)
+        assertEquals("pasted names only lie there", emptyList<String>(), ran())
+        // Then what the names themselves would have done; else this test proves nothing.
+        fresh("sh")
+        names.forEach { c.paste(it); settle(500) }
+        until("the danger is real") { ran().isNotEmpty() }
     }
 
     @Test fun namesInGitsListsAreCopiedToo() {
