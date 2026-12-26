@@ -46,7 +46,7 @@ data class ServerLook(
         /** In the description of the user the app makes, so that nobody else's account is ever taken for it. */
         const val MARK = "VPSBuddy agent"
         private val PROCESSORS = setOf("x86_64", "amd64", "aarch64", "arm64")
-        private val NAME = Regex("[a-z_][a-z0-9_-]{0,30}")
+        val NAME = Regex("[a-z_][a-z0-9_-]{0,30}")
 
         /** Reads only. No `sudo -n`: on some servers the attempt alone sends the administrator a mail. */
         fun script(): String = $$"""

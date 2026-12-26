@@ -91,12 +91,13 @@ fun SetupScreens(app: SshPalApp, nav: Navigator, route: SetupRoute) {
         is SetupRoute.Choose -> look?.let { ChoosePage(it, nav::back) { agent -> nav.open(SetupRoute.Plan(id, agent)) } }
         is SetupRoute.Plan -> look?.let { seen ->
             var own by remember { mutableStateOf(seen.admin != Admin.None) }
+            var all by remember { mutableStateOf(false) }
             var line by remember { mutableStateOf<String?>(null) }
             var starting by remember { mutableStateOf(false) }
             var trouble by remember { mutableStateOf<String?>(null) }
             LaunchedEffect(id) { line = runCatching { app.setups.publicLine(id) }.getOrNull() }
-            val setup = remember(own, line) { line?.let { Setup.plan(seen, route.agent, own, it) } }
-            if (setup != null) PlanPage(seen, setup, own, { own = it }, starting, trouble, nav::back) {
+            val setup = remember(own, all, line) { line?.let { Setup.plan(seen, route.agent, own, it, all) } }
+            if (setup != null) PlanPage(seen, setup, own, { own = it }, starting, trouble, nav::back, all = all, onAll = { all = it }) {
                 starting = true
                 scope.launch {
                     if (app.setups.begin(id, setup, seen)) terminal()
@@ -203,13 +204,14 @@ private fun wordsOf(step: SetupStep, setup: Setup, look: ServerLook): String = w
     SetupStep.Tools -> stringResource(R.string.plan_step_tools)
     SetupStep.User -> stringResource(if (look.ownUserThere) R.string.plan_step_user_there else R.string.plan_step_user, setup.user)
     SetupStep.KeepRunning -> stringResource(R.string.plan_step_running)
+    SetupStep.Rights -> stringResource(R.string.plan_step_rights)
     SetupStep.Note -> stringResource(R.string.plan_step_note)
     SetupStep.Install -> stringResource(R.string.plan_step_install, setup.agent.label, setup.agent.maker)
     SetupStep.SignIn -> stringResource(R.string.plan_step_sign_in)
 }
 
 @Composable
-fun PlanPage(look: ServerLook, setup: Setup, own: Boolean, onOwn: (Boolean) -> Unit, starting: Boolean, trouble: String?, onBack: () -> Unit, showCommands: Boolean = false, onYes: () -> Unit) {
+fun PlanPage(look: ServerLook, setup: Setup, own: Boolean, onOwn: (Boolean) -> Unit, starting: Boolean, trouble: String?, onBack: () -> Unit, showCommands: Boolean = false, all: Boolean = false, onAll: (Boolean) -> Unit = {}, onYes: () -> Unit) {
     var commands by remember { mutableStateOf(showCommands) }
     val agent = setup.agent
     val small = look.small(agent)
@@ -231,22 +233,32 @@ fun PlanPage(look: ServerLook, setup: Setup, own: Boolean, onOwn: (Boolean) -> U
             }
         }
         if (look.admin == Admin.None) Quiet(stringResource(R.string.plan_own_none, look.user))
-        else Row(
-            Modifier.fillMaxWidth().toggleable(own, enabled = !starting, role = Role.Switch, onValueChange = onOwn).testTag("plan-own"),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.plan_own), style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    if (own) stringResource(R.string.plan_own_on) else stringResource(R.string.plan_own_off, look.user), style = MaterialTheme.typography.bodyMedium,
-                    color = if (own) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.status.warn,
-                )
-            }
-            Switch(own, null, enabled = !starting)
+        else {
+            Decision(
+                stringResource(R.string.plan_own), if (!own) stringResource(R.string.plan_own_off, look.user) else stringResource(if (all) R.string.plan_own_all else R.string.plan_own_on),
+                own, !starting, careful = !own, tag = "plan-own", onChange = onOwn,
+            )
+            if (own) Decision(
+                stringResource(R.string.rights_title), stringResource(if (all) R.string.rights_on else R.string.rights_off),
+                all, !starting, careful = all, tag = "plan-all", onChange = onAll,
+            )
         }
         TextButton({ commands = !commands }, Modifier.testTag("plan-commands")) { Text(stringResource(if (commands) R.string.plan_commands_hide else R.string.plan_commands)) }
         if (commands) Surface(shape = Rounded, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
             SelectionContainer { Text(setup.shown, Modifier.padding(12.dp), style = MonoSmall) }
         }
     }
+}
+
+/** A switch with what it means now; [careful] when that is something to think about. */
+@Composable
+private fun Decision(title: String, about: String, on: Boolean, enabled: Boolean, careful: Boolean, tag: String, onChange: (Boolean) -> Unit) = Row(
+    Modifier.fillMaxWidth().toggleable(on, enabled = enabled, role = Role.Switch, onValueChange = onChange).testTag(tag),
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+) {
+    Column(Modifier.weight(1f)) {
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        Text(about, style = MaterialTheme.typography.bodyMedium, color = if (careful) MaterialTheme.status.warn else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Switch(on, null, enabled = enabled)
 }

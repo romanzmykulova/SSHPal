@@ -4,10 +4,10 @@ import cz.netbite.sshpal.term.shellQuote
 import java.security.MessageDigest
 
 /** One thing setup does, for the list the person says yes to. */
-enum class SetupStep { Tools, User, KeepRunning, Install, Note, SignIn }
+enum class SetupStep { Tools, User, KeepRunning, Rights, Install, Note, SignIn }
 
 /** Why a step stopped, as the script reports it. */
-enum class Stop { Packages, User, Key, Download, Installer, Memory, Missing, SignIn, Interrupted, Other }
+enum class Stop { Packages, User, Key, Rights, Download, Installer, Memory, Missing, SignIn, Interrupted, Other }
 
 /** How far the script is, by its own word. */
 data class Progress(val step: SetupStep?, val stop: Stop?, val done: Boolean) {
@@ -40,20 +40,24 @@ data class Setup(val agent: Agent, val steps: List<SetupStep>, val user: String,
         /** Holds the scripts and how far they are; in the home folder of whoever runs them. */
         const val FOLDER = ".vpsbuddy"
 
-        /** @param publicLine opens the agent's own user for this phone */
-        fun plan(look: ServerLook, agent: Agent, ownUser: Boolean, publicLine: String?): Setup {
+        /**
+         * @param publicLine opens the agent's own user for this phone
+         * @param all that user may do everything, like the administrator
+         */
+        fun plan(look: ServerLook, agent: Agent, ownUser: Boolean, publicLine: String?, all: Boolean = false): Setup {
             val own = ownUser && look.admin != Admin.None && publicLine != null
             val tools = !look.tmux || !look.curl
             val steps = buildList {
                 if (tools) add(SetupStep.Tools)
                 if (own) { add(SetupStep.User); add(SetupStep.KeepRunning) }
+                if (own && all) add(SetupStep.Rights)
                 add(SetupStep.Install)
                 if (own) add(SetupStep.Note)
                 add(SetupStep.SignIn)
             }
             return Setup(
                 agent, steps, if (own) look.ownUser else look.user, own,
-                if (tools || own) adminScript(tools, look.ownUser.takeIf { own }, publicLine) else null, agentScript(agent, note = own),
+                if (tools || own) adminScript(tools, look.ownUser.takeIf { own }, publicLine, all) else null, agentScript(agent, note = own),
             )
         }
 
@@ -79,7 +83,7 @@ data class Setup(val agent: Agent, val steps: List<SetupStep>, val user: String,
             stopped() { echo "stopped $1 $2" > "$state"; printf '\n!! %s\nThe app says what you can do.\n' "$3"; exit 1; }
         """.trimIndent()
 
-        private fun adminScript(tools: Boolean, user: String?, publicLine: String?): String = buildString {
+        private fun adminScript(tools: Boolean, user: String?, publicLine: String?, all: Boolean): String = buildString {
             append("#!/bin/sh\n# Prepares this server as its administrator. Running it again does no harm.\n\n")
             append(
                 $$"""
@@ -124,6 +128,7 @@ data class Setup(val agent: Agent, val steps: List<SetupStep>, val user: String,
                     if command -v loginctl >/dev/null 2>&1; then loginctl enable-linger "$u" || echo "This system does not offer it. Going on."; fi
                     """.trimIndent() + "\n",
                 )
+                if (all) append("\nat Rights \"Letting it do everything on this server, like the administrator\"\nno() { stopped Rights Rights \"\$1\"; }\n" + Rights.GIVE + "\n")
             }
             append("\necho done > \"\$state\"\nprintf '\\nThe server is prepared.\\n'")
         }
@@ -131,17 +136,22 @@ data class Setup(val agent: Agent, val steps: List<SetupStep>, val user: String,
         /** The same words for all four agents, each finds them where it looks in every project: [Agent.rules]. */
         val NOTE = """
             # About this server
-            You work as an ordinary user without administrator rights (no sudo). The person you work for may never have
-            used a terminal: explain in plain words, and ask before anything that costs money or cannot be undone.
+            You work as a user of your own. The person you work for may never have used a terminal: explain in plain words,
+            and ask before anything that costs money or cannot be undone.
 
             Programs, files and services of your own go into this home folder; ports from 1024 up are open to you, and
             `systemctl --user` keeps a service running.
 
-            When something needs the administrator (installing packages, ports 80 and 443, the firewall), do not try to
-            get around it. Write one shell script to `~/for-admin/<short-name>.sh`: the first line a comment that says in
-            one plain sentence what it does and why, then only the commands needed, safe to run twice. Tell the person that
-            it waits there. The app shows it to them word by word; when they agree it runs as root, and what it printed is
-            written to `~/for-admin/<short-name>.result`. Never put passwords or keys into it.
+            Some things need the administrator: installing packages, ports 80 and 443, the firewall. Whether you may do them
+            yourself is the person's choice, and it can change at any time. Look whether the file `~/.vpsbuddy/all-rights`
+            exists:
+
+            - It exists: you may do everything. Use `sudo`, it asks for no password. Say what you are going to do first.
+            - It does not exist: you have no such rights; do not try to get around it. Write one shell script to
+              `~/for-admin/<short-name>.sh`: the first line a comment that says in one plain sentence what it does and why,
+              then only the commands needed, safe to run twice. Tell the person that it waits there. The app shows it to them
+              word by word; when they agree it runs as root, and what it printed is written to
+              `~/for-admin/<short-name>.result`. Never put passwords or keys into it.
 
             Files made for the person to look at or keep (pictures, pages, documents, tables) go into `~/for-me`: the app
             shows them on the phone. Make either folder when it is missing, and do not mix them up: `~/for-admin` is what

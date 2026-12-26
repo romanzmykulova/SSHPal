@@ -47,6 +47,9 @@ import cz.netbite.sshpal.ui.Navigator
 import cz.netbite.sshpal.ui.PlanPage
 import cz.netbite.sshpal.ui.Provider
 import cz.netbite.sshpal.ui.RequestPage
+import cz.netbite.sshpal.data.WorkspaceEntity
+import cz.netbite.sshpal.ui.EditServerForm
+import cz.netbite.sshpal.ui.RightsPage
 import cz.netbite.sshpal.ui.SetupPanel
 import cz.netbite.sshpal.ui.WaitingPanel
 import cz.netbite.sshpal.ui.festive.Season
@@ -131,6 +134,12 @@ class GuideShotTest {
         val small = look.copy(memoryKb = 1_980_000)
         draw("g16-plan-small-root-$theme") { PlanPage(small, plan(small, Agent.Codex, false), false, {}, false, null, {}) {} }
         draw("g17-plan-commands-$theme") { PlanPage(look, plan(look, Agent.Claude), true, {}, false, null, {}, showCommands = true) {} }
+
+        draw("g18-plan-all-$theme") { PlanPage(look, Setup.plan(look, Agent.Claude, true, key, all = true), true, {}, false, null, {}, all = true) {} }
+        draw("g36-rights-give-$theme") { RightsPage(false, "buddy", "Studio box", null, false, {}) {} }
+        draw("g37-rights-take-$theme") { RightsPage(true, "buddy", "Studio box", null, false, {}) {} }
+        draw("g38-rights-unknown-$theme") { RightsPage(null, "buddy", "Studio box", R.string.rights_unknown, false, {}) {} }
+        draw("g39-server-agent-$theme") { EditServerForm(WorkspaceEntity(id = 1, name = "Studio box", host = "203.0.113.7", username = "buddy", defaultCwd = ""), true, null, onRights = {}) { _, _, _, _ -> } }
 
         val run = Run(Agent.Claude, Run.Phase.Agent, null, "x", "buddy", true, false)
         fun under(name: String, content: @Composable () -> Unit) = draw("$name-$theme") {

@@ -76,7 +76,10 @@ data class Request(val name: String, val text: String, /** Bytes of a script too
 }
 
 /** One request on its way: agreed to by the person, running in the administrator's terminal. */
-data class Errand(val agentsServer: Long, val request: Request, val exit: Int? = null)
+data class Errand(val agentsServer: Long, val request: Request, val exit: Int? = null) {
+    /** The agent asked for it and waits for the result; otherwise the person changed what the agent may do. */
+    val asked: Boolean get() = request.name.isNotEmpty()
+}
 
 /** Carries what the agent asks for to the administrator's terminal, after the person's yes, and the result back. */
 class Requests(context: Context, private val connections: Connections, private val setups: Setups) {
@@ -102,8 +105,23 @@ class Requests(context: Context, private val connections: Connections, private v
 
     /** After the person's yes. Returns the administrator's server when it runs there; null when that one cannot be reached. */
     suspend fun agree(serverId: Long, request: Request): Long? {
-        val admin = setups.administratorOf(serverId) ?: return null
         if (request.hides || request.text.isBlank()) return null
+        return carry(serverId, request)
+    }
+
+    /** Whether the agent there may do everything; null when nobody answers. */
+    suspend fun mayAll(serverId: Long): Boolean? {
+        connections.open(serverId)
+        val connection = connections.get(serverId)
+        withTimeoutOrNull(45_000) { connection.state.first { it.hasLink || it is ConnState.Failed || it is ConnState.AskSecret } }
+        return when (connection.exec(Rights.ASK)?.output?.trim()) { "all" -> true; "asks" -> false; else -> null }
+    }
+
+    /** The person's own change of what the agent may do. It goes the same way, and nobody waits for a result. */
+    suspend fun change(serverId: Long, script: String): Long? = carry(serverId, Request("", script))
+
+    private suspend fun carry(serverId: Long, request: Request): Long? {
+        val admin = setups.administratorOf(serverId) ?: return null
         connections.open(admin)
         val state = withTimeoutOrNull(45_000) { connections.get(admin).state.first { it.hasLink || it is ConnState.Failed || it is ConnState.AskSecret } }
         if (state?.hasLink != true) return null
@@ -127,10 +145,12 @@ class Requests(context: Context, private val connections: Connections, private v
     suspend fun check(adminId: Long) {
         val errand = errandAt(adminId).value?.takeIf { it.exit == null } ?: return
         val (exit, printed) = Request.result(connections.get(adminId).exec(Request.ask(errand.request.text))?.output ?: return) ?: return
-        connections.open(errand.agentsServer)
-        val agents = connections.get(errand.agentsServer)
-        withTimeoutOrNull(20_000) { agents.state.first { it.hasLink || it is ConnState.Failed } }
-        agents.exec(Request.answer(errand.request, "It ran as administrator and ended with exit code $exit.\n\n$printed"))
+        if (errand.asked) {
+            connections.open(errand.agentsServer)
+            val agents = connections.get(errand.agentsServer)
+            withTimeoutOrNull(20_000) { agents.state.first { it.hasLink || it is ConnState.Failed } }
+            agents.exec(Request.answer(errand.request, "It ran as administrator and ended with exit code $exit.\n\n$printed"))
+        }
         prefs.edit { remove("errand:$adminId") }
         errandAt(adminId).value = errand.copy(exit = exit)
     }

@@ -21,6 +21,14 @@ sudo -l -U buddy | grep -q 'not allowed' || fail "buddy may use sudo"
 [ -e /var/lib/systemd/linger/buddy ] || fail "linger is off"
 buddy true || fail "the key does not open buddy"
 
+# All rights and back again; the agents below are installed by the ordinary user.
+for round in 1 2; do sudo sh "$scripts/rights-give.sh" > "$out/give-$round.txt" 2>&1 || fail "rights given, round $round: $(cat "$out/give-$round.txt")"; done
+[ "$(buddy 'sudo -n id -u')" = 0 ] || fail "buddy may not do everything"
+buddy 'test -e .vpsbuddy/all-rights' || fail "nobody told the agent"
+sudo sh "$scripts/rights-take.sh" > "$out/take.txt" 2>&1 || fail "rights taken back: $(cat "$out/take.txt")"
+buddy 'sudo -n true' 2>/dev/null && fail "buddy may still do everything"
+buddy 'test ! -e .vpsbuddy/all-rights' || fail "the agent still thinks it may"
+
 for agent in Claude Codex Antigravity Grok; do
   for round in 1 2; do
     file=.vpsbuddy/$agent.sh; pane=$out/$agent-$round.txt

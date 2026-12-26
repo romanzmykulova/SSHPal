@@ -5,6 +5,7 @@ import cz.netbite.sshpal.guide.Admin
 import cz.netbite.sshpal.guide.Agent
 import cz.netbite.sshpal.guide.AuthorizedKeys
 import cz.netbite.sshpal.guide.Progress
+import cz.netbite.sshpal.guide.Rights
 import cz.netbite.sshpal.guide.Run
 import cz.netbite.sshpal.guide.ServerLook
 import cz.netbite.sshpal.guide.Setup
@@ -142,6 +143,55 @@ class SetupTest {
         assertTrue(did.contains("loginctl enable-linger buddy"))
     }
 
+    /** The scripts as they are, but writing into the box instead of /etc. */
+    private fun rights(all: Boolean) = sh(Rights.script("buddy", all).also { File(box, "r.sh").writeText(it) }.replace("/etc/sudoers.d", "$box/sudoers.d") + "\n").trim()
+
+    private fun mayAll() = File(box, "sudoers.d/vpsbuddy-buddy").exists() to sh("HOME=$box/agent; " + Rights.ASK).trim()
+
+    @Test fun givesAllRightsAndTakesThemBack() {
+        standIns("buddy:x:1001:1001:${ServerLook.MARK}:$box/agent:/bin/bash\n")
+        File(box, "sudoers.d").mkdirs(); File(box, "agent").mkdirs()
+        stand("runuser", "shift 3; exec \"\$@\"")
+        // env -i hides the stand-ins, so this one is told where they are.
+        stand("env", "[ \"\$1\" = -i ] && shift; for v; do case \$v in PATH=*) shift;; *=*) export \"\$v\"; shift;; *) break;; esac; done; exec \"\$@\"")
+        stand("visudo", "for f; do :; done; grep -qx 'buddy ALL=(ALL:ALL) NOPASSWD: ALL' \"\$f\"")
+        stand("install", "[ \"\$1 \$2\" = '-m 440' ] && rm -f \"\$4\" && cp \"\$3\" \"\$4\" && chmod 440 \"\$4\"")
+        stand("sudo", "[ -e $box/sudoers.d/vpsbuddy-buddy ]")
+        stand("id", "echo buddy")
+        assertEquals("From now on buddy may do everything on this server.", rights(true))
+        assertEquals(true to "all", mayAll())
+        assertTrue("again without harm", rights(true).startsWith("From now on"))
+        assertTrue(rights(false).startsWith("buddy is an ordinary user again."))
+        assertEquals(false to "asks", mayAll())
+        File(box, "agent/${Setup.FOLDER}/all-rights").writeText("")
+        assertEquals("the mark alone is no right", false to "asks", mayAll())
+
+        stand("id", "echo buddy docker")
+        assertEquals("buddy can still become administrator, as a member of: docker", rights(false))
+        stand("visudo", "exit 1")
+        assertEquals("The right could not be written down.", rights(true))
+        assertEquals(false to "asks", mayAll())
+        stand("visudo", "exit 0"); stand("sudo", "exit 1")
+        assertEquals("what does not work is not left lying there", "This server does not let buddy become administrator.", rights(true))
+        assertEquals(false to "asks", mayAll())
+        for (script in listOf(true, false)) { rights(script); assertEquals("no shell complains", "", sh("sh -n $box/r.sh; bash -n $box/r.sh")) }
+    }
+
+    @Test fun givesNobodyElseAllRights() {
+        standIns("buddy:x:1000:1000:Buddy Holly,,,:$box/holly:/bin/bash\n")
+        File(box, "sudoers.d").mkdirs()
+        for (all in listOf(true, false)) assertEquals("The user buddy is not the agent's.", rights(all))
+        assertEquals(emptyList<String>(), File(box, "sudoers.d").list()!!.toList())
+        assertTrue(runCatching { Rights.script("x; reboot", true) }.isFailure)
+        assertEquals("asked for with the setup", listOf(SetupStep.User, SetupStep.KeepRunning, SetupStep.Rights, SetupStep.Install), Setup.plan(fresh, Agent.Claude, true, key, all = true).steps.take(4))
+        assertFalse("off at the start", "sudoers" in Setup.plan(fresh, Agent.Claude, true, key).shown)
+        assertFalse("and never for a user somebody signs in as", "sudoers" in Setup.plan(fresh.copy(tmux = false), Agent.Claude, false, key, all = true).shown)
+        val setup = Setup.plan(fresh, Agent.Claude, true, key, all = true).admin!!
+        File(box, "s.sh").writeText(setup)
+        assertEquals("", sh("sh -n $box/s.sh; bash -n $box/s.sh"))
+        assertTrue("at Rights " in setup)
+    }
+
     @Test fun neverTakesSomebodyElsesUser() {
         standIns("buddy:x:1000:1000:Buddy Holly,,,:$box/holly:/bin/bash\n")
         val (file, script) = admin()
@@ -272,6 +322,7 @@ class SetupTest {
         val look = fresh.copy(user = "runner", admin = Admin.Sudo, tmux = false)
         for (a in Agent.entries) File(out, "$a.sh").writeText(Setup.plan(look, a, true, key).asAgent + "\n")
         File(out, "admin.sh").writeText(Setup.plan(look, Agent.Claude, true, key).admin + "\n")
+        for (all in listOf(true, false)) File(out, if (all) "rights-give.sh" else "rights-take.sh").writeText(Rights.script("buddy", all) + "\n")
         AuthorizedKeys.script(key)
     }
 

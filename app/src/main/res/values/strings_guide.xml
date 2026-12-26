@@ -112,7 +112,7 @@
     <string name="plan_step_user">Make the user “%1$s” for the agent, with your phone\'s key</string>
     <string name="plan_step_user_there">Use the agent\'s user “%1$s”, made here before</string>
     <string name="plan_step_running">Let its work go on after you leave, also after a restart</string>
-    <string name="plan_step_note">Leave the agent a note: what it may do here, and to ask you for the rest</string>
+    <string name="plan_step_note">Leave the agent a note: what it may do here, and when to ask you</string>
     <string name="plan_step_install">Install %1$s from %2$s</string>
     <string name="plan_step_sign_in">Start it, and you sign in</string>
     <string name="plan_own">A user of its own for the agent</string>
@@ -194,4 +194,28 @@
     <string name="errand_failed">It did not work</string>
     <string name="errand_done_about">What it printed is ready for the agent. Tell the agent to go on.</string>
     <string name="errand_back">Back to the agent</string>
+
+    <string name="rights_section">The agent</string>
+    <string name="rights_page">What the agent may do</string>
+    <string name="rights_title">May do everything by itself</string>
+    <string name="rights_line">See what it may do on this server, and change it</string>
+    <string name="rights_off">It asks you before everything that needs the administrator, and you read it first.</string>
+    <string name="rights_on">It is then as powerful as the administrator: it changes and deletes anything on this server without asking you. One mistake can break everything. You can take this back later.</string>
+    <string name="rights_now_all">Now it may do everything on this server, like the administrator, without asking you.</string>
+    <string name="rights_now_asks">Now it asks you before everything that needs the administrator, and you read it first.</string>
+    <string name="rights_give_care">As powerful as the administrator</string>
+    <string name="rights_give_about">It can change and delete anything on this server without asking you. One mistake can break everything, also what other people have there. You can take this back at any time.</string>
+    <string name="rights_take_care">What it did stays</string>
+    <string name="rights_take_about">From then on it asks you again. What it changed while it was allowed to stays as it is. If you do not trust it any more, set the server up anew: whoever could do everything could also have kept a way back.</string>
+    <string name="rights_give">Let it do everything</string>
+    <string name="rights_take">Take it back</string>
+    <string name="rights_commands">Exactly these lines run, in the administrator\'s terminal, where you see what happens.</string>
+    <string name="rights_unknown">Nobody answers</string>
+    <string name="rights_unknown_about">The app cannot see what the agent may do now, because its user cannot sign in. Open this server in the list; there the app says why.</string>
+    <string name="rights_done_about">Tell the agent that this has changed.</string>
+    <string name="rights_failed_about">The lines above say why.</string>
+    <string name="request_rights">What it may do without asking</string>
+    <string name="plan_step_rights">Let it do everything on this server by itself, like the administrator</string>
+    <string name="plan_own_all">Its files and its sign-in stay apart from the administrator\'s.</string>
+    <string name="stop_rights">The agent\'s user could not get all rights. The lines above say why. Without them it asks you instead: choose that and try again.</string>
 </resources>

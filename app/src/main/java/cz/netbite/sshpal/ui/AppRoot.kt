@@ -89,6 +89,7 @@ fun AppRoot(app: SshPalApp, nav: Navigator) {
                 is GuideRoute -> GuideScreens(app, nav, route)
                 is SetupRoute -> SetupScreens(app, nav, route)
                 is RequestRoute -> RequestScreen(app, nav, route)
+                is RightsRoute -> RightsScreen(app, nav, route)
                 Route.Keys -> KeysScreen(app.settings.state.collectAsStateWithLifecycle().value.rowKeys, nav::back) { keys -> app.settings.update { it.copy(rowKeys = keys) } }
                 is Route.Read -> ReadingScreen(route.what, nav::back)
                 is Route.Terminal -> WithAgents(app, route.server) { TerminalScreen(app, nav, route.server) }

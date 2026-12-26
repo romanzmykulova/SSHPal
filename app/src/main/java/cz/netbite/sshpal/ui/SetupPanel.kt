@@ -195,6 +195,7 @@ private fun whyStopped(stop: Stop, agent: Agent) = when (stop) {
     Stop.Packages -> stringResource(R.string.stop_packages)
     Stop.User -> stringResource(R.string.stop_user)
     Stop.Key -> stringResource(R.string.stop_key)
+    Stop.Rights -> stringResource(R.string.stop_rights)
     Stop.Download -> stringResource(R.string.stop_download, agent.maker)
     Stop.Installer -> stringResource(R.string.stop_installer, agent.maker)
     Stop.Memory -> stringResource(R.string.stop_memory)

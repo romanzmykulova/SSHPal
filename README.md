@@ -79,7 +79,9 @@ Both can run again without harm; a failed step stops the script and says why. De
 
 The agent's user is called `buddy`, or `buddy2` and so on when somebody has that name; the app knows its own by the
 description "VPSBuddy agent". Afterwards it has an entry of its own in the list and the administrator's stays beside it.
-For what needs the administrator, the agent writes a script to `~/for-admin/`. The app shows it, and after a yes the text
+The person can let it do everything (`guide/Rights.kt`): a file of its own in `/etc/sudoers.d`, off at the start, given and
+taken back by a script that is shown first. Taking it back cannot undo what the agent did meanwhile, and the app says so.
+Otherwise, for what needs the administrator, the agent writes a script to `~/for-admin/`. The app shows it, and after a yes the text
 that was shown (not the file) runs in the administrator's terminal; its output comes back as `<name>.result`. This
 guards against slips and against commands nobody saw, not against somebody who agrees to everything.
 

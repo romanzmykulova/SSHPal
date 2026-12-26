@@ -86,6 +86,7 @@ fun EditServerScreen(app: SshPalApp, nav: Navigator, id: Long?) {
                 Modifier.padding(padding),
                 remember { app.desks.folders(id) },
                 onGuide = { nav.open(GuideRoute.Start) },
+                onRights = id?.takeIf { app.setups.administratorOf(it) != null }?.let { { nav.open(RightsRoute(it)) } },
                 onCopy = { copyPrivately(context, it) },
                 onShare = { shareText(context, it) },
             ) { server, privateKey, passphrase, newPublic ->
@@ -136,6 +137,8 @@ fun EditServerForm(
     onCopy: (String) -> Unit = {},
     onShare: (String) -> Unit = {},
     onGuide: () -> Unit = {},
+    /** Only where the app made a user for the agent. */
+    onRights: (() -> Unit)? = null,
     onSave: (WorkspaceEntity, privateKey: String?, passphrase: String?, publicKey: String?) -> Unit,
 ) {
     val context = LocalContext.current
@@ -174,6 +177,11 @@ fun EditServerForm(
         PlainField(name, { name = it }, stringResource(R.string.name), placeholder = stringResource(R.string.name_hint))
         PathField(folder, { folder = it }, stringResource(R.string.folder), folders, help = stringResource(R.string.folder_help))
         PlainField(command, { command = it }, stringResource(R.string.start_command), help = stringResource(R.string.start_command_help))
+
+        if (onRights != null) {
+            SectionTitle(stringResource(R.string.rights_section))
+            ChoiceCard(stringResource(R.string.rights_title), stringResource(R.string.rights_line), Modifier.testTag("rights"), onClick = onRights)
+        }
 
         SectionTitle(stringResource(R.string.key))
         val status = when {

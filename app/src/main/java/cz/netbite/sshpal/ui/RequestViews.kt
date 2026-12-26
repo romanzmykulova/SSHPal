@@ -55,11 +55,12 @@ fun RequestScreen(app: SshPalApp, nav: Navigator, route: RequestRoute) {
             }
         },
         onNo = { busy = true; scope.launch { app.requests.refuse(route.server, route.request); nav.back() } },
+        onRights = { nav.open(RightsRoute(route.server)) },
     )
 }
 
 @Composable
-fun RequestPage(request: Request, busy: Boolean, failed: Boolean, onBack: () -> Unit, onYes: () -> Unit, onNo: () -> Unit) {
+fun RequestPage(request: Request, busy: Boolean, failed: Boolean, onBack: () -> Unit, onYes: () -> Unit, onNo: () -> Unit, onRights: () -> Unit = {}) {
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     // Nobody agrees to lines that were never on the screen.
@@ -89,6 +90,7 @@ fun RequestPage(request: Request, busy: Boolean, failed: Boolean, onBack: () -> 
         Surface(shape = Rounded, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
             SelectionContainer { Text(request.shown, Modifier.padding(12.dp).testTag("request-text"), style = MonoSmall) }
         }
+        if (!request.hides) QuietButton(stringResource(R.string.request_rights), Modifier.testTag("request-rights"), onRights)
     }
 }
 
@@ -130,6 +132,6 @@ fun ErrandPanel(errand: Errand, onBack: () -> Unit) = UnderPanel(
     },
     null, if ((errand.exit ?: 0) == 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.status.warn,
 ) {
-    Words(stringResource(if (errand.exit == null) R.string.errand_runs_about else R.string.errand_done_about))
+    Words(stringResource(if (errand.exit == null) R.string.errand_runs_about else if (errand.asked) R.string.errand_done_about else if (errand.exit == 0) R.string.rights_done_about else R.string.rights_failed_about))
     if (errand.exit != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onBack, Modifier.testTag("errand-back")) { Text(stringResource(R.string.errand_back)) } }
 }
