@@ -88,7 +88,7 @@ class FolderSearchTest {
         prepare()
         val data = Files.createTempDirectory("sshpal-disk").toFile().canonicalFile
         try {
-            run("cd '$data' && mkdir -p 'my disk/web/shop/a/b/c/d' net/share docker/inner again/web zfs/pool sub/vol 'back\\\\slash/x' tmp/t")
+            run("cd '$data' && mkdir -p 'my disk/web/shop/a/b/c/d' net/share docker/inner again/web zfs/pool sub/vol 'back\\slash/x' tmp/t")
             fun esc(path: String) = path.replace("\\", "\\134").replace(" ", "\\040")
             val mounts = File(box, "mounts")
             // As /proc/mounts writes them; only the folders are made up.
