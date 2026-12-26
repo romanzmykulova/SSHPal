@@ -32,8 +32,6 @@ import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.HorizontalSplit
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.VerticalSplit
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Subject
@@ -179,8 +177,9 @@ fun TerminalMenus(
     windows: List<TmuxWindow>,
     session: String?,
     fontSize: Float,
-    hidden: Set<String>,
-    hide: (String, Boolean) -> Unit,
+    /** Sessions that have a tab. */
+    opened: Set<String>,
+    putAway: (String) -> Unit,
     show: (TerminalMenu?) -> Unit,
     onFiles: (Place) -> Unit,
     onAttach: (List<Uri>) -> Unit,
@@ -191,7 +190,6 @@ fun TerminalMenus(
     val folder = server?.defaultCwd.orEmpty()
     val startCommand = server?.startCommand.orEmpty()
     // The open window's folder first: that is where the next one is most often wanted.
-    val tabs = app.settings.state.collectAsState().value.sessionTabs
     fun type(c: SavedCommandEntity) {
         close()
         connection.newWindow(folder, c.command)
@@ -254,16 +252,15 @@ fun TerminalMenus(
             val here = s.name == session
             val done = { if (menu.listed) show(TerminalMenu.Sessions()) else close() }
             MenuTitle(s.name)
-            if (!here) MenuRow(stringResource(R.string.open_session), Icons.Outlined.Terminal) { close(); hide(s.name, false); connection.switchSession(s.name, place = s.place) }
+            if (!here) MenuRow(stringResource(R.string.open_session), Icons.Outlined.Terminal) { close(); connection.switchSession(s.name, place = s.place) }
             MenuRow(stringResource(R.string.rename), Icons.Outlined.Edit) { show(TerminalMenu.RenameSession(s)) }
             val pinned = app.settings.pinnedHere(connection) == s.name
             MenuRow(stringResource(if (pinned) R.string.session_unpin else R.string.session_pin), Icons.Outlined.PushPin) {
                 app.settings.pinSession(connection.serverId, s.name.takeIf { !pinned }, s.place)
                 done()
             }
-            if (!here && tabs) {
-                if (s.name in hidden) MenuRow(stringResource(R.string.show_tab), Icons.Outlined.Visibility) { hide(s.name, false); done() }
-                else MenuRow(stringResource(R.string.hide_tab), Icons.Outlined.VisibilityOff, stringResource(R.string.hide_tab_about)) { hide(s.name, true); done() }
+            if (if (here) opened.size > 1 else s.name in opened) {
+                MenuRow(stringResource(R.string.close_tab), Icons.Outlined.Close, stringResource(R.string.close_tab_about), tag = "close-tab") { putAway(s.name); done() }
             }
             MenuLine()
             MenuRow(stringResource(R.string.stop_session), Icons.Outlined.PowerSettingsNew, stringResource(R.string.stop_session_about), danger = true) {
@@ -274,6 +271,21 @@ fun TerminalMenus(
         TerminalMenu.NewWindow -> Sheet(close) {
             val seen by connection.sessionsSeen.collectAsState()
             LaunchedEffect(Unit) { connection.refreshOverview() }
+            val finished by connection.finished.collectAsState()
+            val look by connection.look.collectAsState()
+            LaunchedEffect(Unit) { connection.lookAround() }
+            // Above the rest: a sheet stands on its lower edge, so what is found late moves nothing under the thumb.
+            if (session != null) {
+                val waiting = seen?.sessions.orEmpty().filter { (s, _) -> s.name != session && s.name !in opened }
+                    .sortedByDescending { (_, inside) -> inside.any { it.id in finished || it.bell } }
+                val others = look?.places.orEmpty().filter { it.place != connection.place }
+                if (waiting.isNotEmpty() || others.isNotEmpty()) MenuTitle(stringResource(R.string.running_sessions))
+                waiting.forEach { (s, inside) ->
+                    RunningSession(s, inside, finished, { show(TerminalMenu.Session(s)) }) { close(); connection.switchSession(s.name, place = s.place) }
+                }
+                look?.let { l -> OtherPlaces(l, connection.place, true, Modifier.padding(horizontal = 20.dp).padding(top = 6.dp)) { place, s -> close(); connection.switchSession(s.name, place = place) } }
+                if (waiting.isNotEmpty() || others.isNotEmpty()) MenuLine()
+            }
             MenuTitle(if (session == null) stringResource(R.string.new_window) else stringResource(R.string.new_window_in, session))
             StartForm(folder, folders, startCommand, Modifier.padding(horizontal = 20.dp)) { where, text -> close(); connection.newWindow(where, text, run = true) }
             if (commands.isNotEmpty()) {
@@ -281,13 +293,7 @@ fun TerminalMenus(
                 commands.forEach { c -> MenuRow(c.label, Icons.Outlined.BookmarkBorder, c.command, detailIsCode = true) { type(c) } }
             }
             if (session != null) {
-                val others = seen?.sessions.orEmpty().filter { it.first.name != session }
-                MenuSection(stringResource(R.string.sessions))
-                others.forEach { (s, inside) ->
-                    MenuRow(stringResource(R.string.join_named, s.name), Icons.Outlined.Terminal, inside.joinToString(" · ") { it.label }, tag = "join:${s.name}") {
-                        close(); hide(s.name, false); connection.switchSession(s.name, place = s.place)
-                    }
-                }
+                MenuLine()
                 MenuRow(stringResource(R.string.new_session), Icons.Default.Add, stringResource(R.string.new_session_about)) { show(TerminalMenu.NewSession) }
             }
         }
@@ -351,8 +357,8 @@ fun TerminalMenus(
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
             SessionList(
-                seen, session, app.settings.pinnedHere(connection), hidden.takeIf { tabs }, finished,
-                onOpen = { s, w -> close(); hide(s.name, false); connection.switchSession(s.name, w, s.place) },
+                seen, session, app.settings.pinnedHere(connection), opened, finished,
+                onOpen = { s, w -> close(); connection.switchSession(s.name, w, s.place) },
                 onMenu = { show(TerminalMenu.Session(it, listed = true)) },
             )
             look?.let {
@@ -391,7 +397,7 @@ fun TerminalMenus(
         ) {
             // The open session's place is taken by the most recently used other one that has a tab.
             val others = connection.sessionsSeen.value?.sessions?.map { it.first.name }.orEmpty() - menu.session.name
-            connection.endSession(menu.session, menu.all, others.firstOrNull { it !in hidden } ?: others.firstOrNull())
+            connection.endSession(menu.session, menu.all, others.firstOrNull { it in opened } ?: others.firstOrNull())
         }
 
         is TerminalMenu.Command -> Sheet(close) {
@@ -427,14 +433,37 @@ fun TerminalMenus(
 /** Another tmux may have a session of the same name. */
 private fun Settings.pinnedHere(connection: ServerConnection) = pinnedSession(connection.serverId)?.takeIf { pinnedPlace(connection.serverId) == connection.place }
 
+/** A session without a tab: what runs in it, how it goes, and a tap that opens it. */
+@Composable
+private fun RunningSession(s: TmuxSession, inside: List<TmuxWindow>, finished: Set<String>, onMenu: () -> Unit, onOpen: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(R.string.open_session), onClick = onOpen).testTag("join:${s.name}").heightIn(min = 56.dp).padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
+) {
+    Icon(Icons.Outlined.Terminal, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(s.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        inside.take(MANY).forEach { w ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WindowMark(w, w.id in finished, MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(w.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (inside.size > MANY) Text(stringResource(R.string.and_more, inside.size - MANY), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    IconButton(onMenu, Modifier.testTag("session-menu:${s.name}")) { Icon(Icons.Default.MoreVert, stringResource(R.string.session_actions), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+}
+
+/** More windows than this would push the start of a new one out of sight. */
+private const val MANY = 3
+
 /** What is open anywhere on the server under this user, whoever opened it. */
 @Composable
 fun SessionList(
     overview: Overview?,
     current: String?,
     pinned: String?,
-    /** Sessions without a tab; null when other sessions have none at all. */
-    hidden: Set<String>?,
+    /** Sessions that have a tab. */
+    opened: Set<String>,
     finished: Set<String>,
     onOpen: (TmuxSession, TmuxWindow?) -> Unit,
     onMenu: (TmuxSession) -> Unit,
@@ -454,7 +483,7 @@ fun SessionList(
                             val about = listOfNotNull(
                                 stringResource(R.string.session_here).takeIf { here },
                                 stringResource(R.string.session_on_computer).takeIf { s.attached > 0 },
-                                stringResource(R.string.session_hidden).takeIf { !here && hidden != null && s.name in hidden },
+                                stringResource(R.string.session_open).takeIf { !here && s.name in opened },
                                 stringResource(R.string.session_used, duration(LocalContext.current, overview.now - s.activity)).takeIf { !here && s.activity > 0 },
                             )
                             Text(about.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

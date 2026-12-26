@@ -319,21 +319,22 @@ def _():
     if there(desc="Hide keyboard"): tap(desc="Hide keyboard")
 
 
-@step("another session has a tab, opens by a tap, and stops on the server only when told to")
+@step("another session waits under plus, opens as a tab, closes without ending, and stops only when told to")
 def _():
     names = lambda: tmux("list-sessions", "-F", "#{session_name}").splitlines()
     tmux("new-session", "-d", "-s", "desk")
-    def hold(tag):
-        for _ in range(4):
-            if there(tag=tag): break
-            shell("input swipe 700 305 300 305 300"); time.sleep(0.5)
-        x, y = middle(find(tag=tag)); shell(f"input swipe {x} {y} {x} {y} 900"); time.sleep(0.8)
-    time.sleep(3.5)
-    hold("tab:desk"); shot("session-menu"); tap(text="Hide tab"); time.sleep(0.8)
-    assert not there(tag="tab:desk") and "desk" in names(), "hiding must only hide"
-    tap(tag="title"); time.sleep(1); shot("sessions")
-    tap(tag="session:desk")
-    until("switched", lambda: phone().startswith("desk-phone-"))
+    time.sleep(4)
+    assert not there(tag="tab:desk"), "it became a tab by itself"
+    tap(tag="new-window"); time.sleep(1); shot("plus-running"); tap(tag="join:desk")
+    until("opened", lambda: phone().startswith("desk-phone-"))
+    time.sleep(4); find(tag="tab:work"); shot("two-sessions")
+    tap(tag="title"); time.sleep(1); shot("sessions"); tap(tag="session-menu:desk"); time.sleep(0.8); shot("session-menu"); tap(tag="close-tab")
+    until("back at work", lambda: phone().startswith("work-phone-"))
+    time.sleep(4)
+    if there(contains="Close sheet"): shell("input keyevent 4"); time.sleep(0.8)
+    assert not there(tag="tab:desk") and "desk" in names(), "closing a tab must only close the tab"
+    tap(tag="new-window"); time.sleep(1); tap(tag="join:desk")
+    until("opened again", lambda: phone().startswith("desk-phone-"))
     time.sleep(4)
     tap(tag="window:0")
     tap(text="Stop session desk on the server"); tap(text="Stop")

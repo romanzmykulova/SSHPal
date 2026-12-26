@@ -100,13 +100,7 @@
     <string name="session_pin">Always open first on this phone</string>
     <string name="session_unpin">Stop opening first</string>
     <string name="session_pinned">Opens first on this phone</string>
-    <string name="all_windows">All windows and sessions</string>
     <string name="open_session">Open session</string>
-    <string name="hide_tab">Hide tab</string>
-    <string name="hide_tab_about">Only on this phone. Everything in it keeps running.</string>
-    <string name="show_tab">Show tab</string>
-    <string name="session_hidden">tab hidden</string>
-    <string name="session_tabs">Other sessions as tabs</string>
     <string name="stop">Stop</string>
     <string name="stop_session">Stop session on the server</string>
     <string name="stop_session_named">Stop session %1$s on the server</string>

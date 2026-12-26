@@ -116,7 +116,6 @@ fun SettingsView(
         SectionTitle(stringResource(R.string.terminal))
         Group {
             Line(R.string.keys_title, R.string.keys_line_about, "keys", onKeys)
-            Toggle(R.string.session_tabs, R.string.session_tabs_about, state.sessionTabs, tag = "session-tabs") { on -> onChange { it.copy(sessionTabs = on) } }
             Line(R.string.shortcuts, R.string.shortcuts_line_about, "shortcuts-line") { shortcuts = true }
         }
         SectionTitle(stringResource(R.string.connection))

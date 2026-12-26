@@ -39,16 +39,10 @@ const val RESUME = "claude --resume"
  * earlier Claude conversations, and at the end where was looked.
  */
 @Composable
-fun ElsewhereView(look: Look, here: TmuxPlace?, /** Whether a session of the tmux at [here] is open. */ open: Boolean, modifier: Modifier = Modifier, onJoin: (TmuxPlace?, TmuxSession) -> Unit, onTalk: (String) -> Unit) =
+fun ElsewhereView(look: Look, here: TmuxPlace?, /** Whether a session of the tmux at [here] is open. */ open: Boolean, modifier: Modifier = Modifier, /** False where they are listed already. */ places: Boolean = true, onJoin: (TmuxPlace?, TmuxSession) -> Unit, onTalk: (String) -> Unit) =
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val context = LocalContext.current
-        val others = look.places.filter { !open || it.place != here }
-        if (others.isNotEmpty()) Heading(stringResource(R.string.elsewhere))
-        for (found in others) for (s in found.sessions) {
-            val whose = found.place.let { if (it == null) stringResource(R.string.tmux_usual, look.user) else if (it.user != null) stringResource(R.string.tmux_of, it.user) else stringResource(R.string.tmux_other, it.socket) }
-            val used = if (s.activity > 0) stringResource(R.string.session_used, duration(context, look.now - s.activity)) else null
-            Choice(Paths.shown(s.name), listOfNotNull(whose, pluralStringResource(R.plurals.windows, s.windows, s.windows), used).joinToString(" · "), "elsewhere:${s.name}") { onJoin(found.place, s) }
-        }
+        if (places) OtherPlaces(look, here, open, onJoin = onJoin)
         for (user in look.locked) Note(stringResource(R.string.tmux_locked, user))
         if (look.outside.isNotEmpty()) Note(
             look.outside.joinToString("\n") { context.getString(R.string.outside, it.program, Paths.shown(it.folder)) } + "\n" + stringResource(R.string.outside_why),
@@ -69,6 +63,21 @@ fun ElsewhereView(look: Look, here: TmuxPlace?, /** Whether a session of the tmu
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("looked"),
         )
     }
+
+/** Sessions of other tmux servers and, for root, of other users. */
+@Composable
+fun OtherPlaces(look: Look, here: TmuxPlace?, /** Whether a session of the tmux at [here] is open. */ open: Boolean, modifier: Modifier = Modifier, onJoin: (TmuxPlace?, TmuxSession) -> Unit) {
+    val context = LocalContext.current
+    val others = look.places.filter { !open || it.place != here }
+    if (others.isNotEmpty()) Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Heading(stringResource(R.string.elsewhere))
+        for (found in others) for (s in found.sessions) {
+            val whose = found.place.let { if (it == null) stringResource(R.string.tmux_usual, look.user) else if (it.user != null) stringResource(R.string.tmux_of, it.user) else stringResource(R.string.tmux_other, it.socket) }
+            val used = if (s.activity > 0) stringResource(R.string.session_used, duration(context, look.now - s.activity)) else null
+            Choice(Paths.shown(s.name), listOfNotNull(whose, pluralStringResource(R.plurals.windows, s.windows, s.windows), used).joinToString(" · "), "elsewhere:${s.name}") { onJoin(found.place, s) }
+        }
+    }
+}
 
 @Composable
 private fun Heading(text: String) = Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))

@@ -6,8 +6,9 @@ An Android app for looking after a Linux server from a phone:
   example). The connection reconnects by itself and returns to the same window. A key row adds what phone keyboards
   lack: Esc, Tab, Shift+Tab, sticky Ctrl and Alt, arrows. A message field takes autocorrection, dictation and
   diacritics; text is selected and copied by touch.
-  Every running tmux session has a tab: open it, hide it on the phone, or stop it on the server. One of them can be
-  pinned, so the phone keeps its own while the computer uses another. When none runs, the app says so and offers to
+  Every running tmux session waits under +, with what runs in it; a tap opens it as a tab. Closing the tab leaves it
+  running. One of them can be pinned, so the phone keeps its own while the computer uses another. A tap on a link opens
+  it; when the words are not the address, the app shows where it leads first. When none runs, the app says so and offers to
   start one. Lines between split panes are pulled with a finger.
   With a real keyboard nothing covers the terminal; Ctrl+Shift+K lists the shortcuts. A mouse scrolls, marks text and
   pulls lines. The second row of keys can be chosen, with keys of one's own. If switched on, a notification says when an

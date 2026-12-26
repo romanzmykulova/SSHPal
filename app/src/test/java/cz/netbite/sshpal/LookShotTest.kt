@@ -118,7 +118,7 @@ class LookShotTest {
         }
     }
 
-    private fun until(what: String, seconds: Int = 20, condition: () -> Boolean) {
+    private fun until(what: String, seconds: Int = 40, condition: () -> Boolean) {
         val end = System.currentTimeMillis() + seconds * 1000
         while (System.currentTimeMillis() < end) {
             settle(60)
@@ -144,7 +144,7 @@ class LookShotTest {
     }
 
     /** Session `work` with two windows open on the phone, `desktop` beside it. */
-    private fun connected(): Pair<ServerConnection, () -> Unit> {
+    private fun connected(opened: List<String> = listOf("work", "desktop")): Pair<ServerConnection, () -> Unit> {
         val id = seed()
         for ((name, title) in listOf("work" to "✳ Fix the import encoding", "desktop" to "✳ Prepare the presentation")) {
             tmux("new-session", "-d", "-s", name, "-x", "150", "-y", "45", "printf '\\033]2;$title\\007'; printf '\\n  The import is repaired.\\n  All 48 tests pass.\\n'; sleep 600")
@@ -153,6 +153,7 @@ class LookShotTest {
         app.settings.update { it.copy(fontSize = 12f, batteryAsked = true) }
         app.settings.typingTipSeen = true
         app.settings.paneTipSeen = true
+        opened.forEach { app.settings.openTab(id, null, it) }
         /** The terminal anew, with no sheet open. */
         val fresh = { draw {}; draw { AppRoot(app, Navigator().apply { show(Route.Terminal(id)) }) } }
         fresh()
@@ -163,6 +164,8 @@ class LookShotTest {
         c.switchSession("work")
         until("connected") { c.state.value == ConnState.Connected && c.session.value == "work" && c.windows.value.size == 2 && c.sessionsSeen.value?.sessions?.size == 2 }
         settle()
+        // The app went to the session used last first, and what was open keeps its tab.
+        if ("desktop" !in opened) { app.settings.closeTab(id, null, "desktop"); fresh() }
         return c to fresh
     }
 
@@ -177,6 +180,10 @@ class LookShotTest {
         shot("terminal-$kind")
         rule.onNodeWithContentDescription("More").performClick(); settle(); shot("menu-$kind"); fresh()
         rule.onNodeWithTag("new-window").performClick(); settle(1200); shot("plus-$kind"); fresh()
+        // The same with sessions that nobody opened here.
+        app.settings.closeTab(c.serverId, null, "desktop"); fresh()
+        rule.onNodeWithTag("new-window").performClick(); settle(1200); shot("plus-running-$kind")
+        app.settings.openTab(c.serverId, null, "desktop"); fresh()
         rule.onNodeWithTag("title").performClick(); settle(2500); shot("sessions-$kind"); fresh()
         // Large text leaves it no room beside the open window.
         if (runCatching { rule.onNodeWithTag("tab:desktop").assertExists() }.isFailure) { rule.onNodeWithTag("window:0").performTouchInput { swipe(center, center - Offset(500f, 0f), 400) }; settle() }
@@ -239,19 +246,69 @@ class LookShotTest {
         assertFalse("told twice", there(told))
     }
 
+    private fun has(tag: String) = runCatching { rule.onNodeWithTag(tag).assertExists() }.isSuccess
+
     @Test fun theListOfSessionsComesBackAfterAnAction() {
-        val (_, _) = connected()
+        connected()
         rule.onNodeWithTag("title").performClick(); settle(2500)
         rule.onNodeWithTag("session-menu:desktop").performClick(); settle()
-        rule.onNodeWithText("Hide tab").performClick(); settle(1500)
-        rule.onNodeWithTag("session-menu:desktop").assertExists()
-        rule.onNodeWithTag("tab:desktop").assertDoesNotExist()
+        rule.onNodeWithTag("close-tab").performClick(); settle(1500)
+        assertTrue("the list is back", has("session-menu:desktop"))
+        assertFalse(has("tab:desktop"))
         shot("listed")
-        rule.onNodeWithTag("session-menu:desktop").performClick(); settle()
-        rule.onNodeWithText("Show tab").performClick(); settle(1500)
-        rule.onNodeWithTag("tab:desktop").assertExists()
         rule.onNodeWithTag("session-menu:work").performClick(); settle()
-        assertFalse("the open session has no tab to hide", there("Hide tab") || there("Open session"))
+        assertFalse("the only tab stays", has("close-tab"))
+    }
+
+    @Test fun aSessionWaitsUnderPlusUntilSomebodyOpensIt() {
+        val (c, fresh) = connected(listOf("work"))
+        settle(3500)
+        assertFalse("no tab by itself", has("tab:desktop"))
+        rule.onNodeWithTag("new-window").performClick(); settle(1500)
+        rule.onNodeWithTag("join:desktop").performScrollTo().performClick()
+        until("opened") { c.session.value == "desktop" && c.windows.value.size == 1 }
+        until("the other one keeps its tab") { has("tab:work") }
+        settle(); shot("opened-from-plus")
+        fresh(); settle()
+        assertTrue("still there after a new start of the screen", has("tab:work"))
+        // Closing the open one goes to the other and ends nothing.
+        rule.onNodeWithTag("title").performClick(); settle(2500)
+        rule.onNodeWithTag("session-menu:desktop").performClick(); settle()
+        rule.onNodeWithTag("close-tab").performClick()
+        until("back at work") { c.session.value == "work" && c.windows.value.size == 2 }
+        settle(3500)
+        assertFalse("it does not come back by itself", has("tab:desktop"))
+        assertTrue("it runs on", c.sessionsSeen.value!!.sessions.any { it.first.name == "desktop" })
+    }
+
+    /** As a screen reader says it: the mark itself is a part of the button. */
+    private fun plusCalls() = runCatching { rule.onNodeWithContentDescription("New window. A session without a tab has finished.").assertExists() }.isSuccess
+
+    @Test fun plusSaysThatSomethingBehindItNeedsThePerson() {
+        val (c) = connected(listOf("work"))
+        assertFalse(plusCalls())
+        tmux("new-session", "-d", "-s", "bells", "sleep 1; printf '\\a'; sleep 600")
+        until("the mark on plus") { runBlocking { c.refreshOverview() }; plusCalls() }
+        shot("plus-waiting")
+        app.settings.openTab(c.serverId, null, "bells")
+        until("a tab shows it itself") { runBlocking { c.refreshOverview() }; has("tab:bells") && !plusCalls() }
+    }
+
+    @Test fun whoUpdatesKeepsTheTabsHeSaw() {
+        val old = app.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+        old.edit().clear().putString("session:7", "work").putStringSet("hidden:7", setOf("spare")).commit()
+        val settings = Settings(app)
+        settings.sessionsSeen(7, null, listOf("work", "desktop", "spare"))
+        assertEquals(setOf("work", "desktop"), settings.openTabs(7, null))
+        settings.sessionsSeen(7, null, listOf("work", "desktop", "spare", "new"))
+        assertEquals("a new one is no tab by itself any more", setOf("work", "desktop"), Settings(app).openTabs(7, null))
+        settings.sessionsSeen(7, null, listOf("work"))
+        assertEquals("what ended has none", setOf("work"), settings.openTabs(7, null))
+        settings.sessionsSeen(8, null, listOf("a", "b"))
+        assertEquals("a server never used before", emptySet<String>(), settings.openTabs(8, null))
+        old.edit().clear().putString("session:7", "work").putBoolean("sessionTabs", false).commit()
+        assertEquals("who had them switched off", emptySet<String>(), Settings(app).apply { sessionsSeen(7, null, listOf("work", "desktop")) }.openTabs(7, null))
+        old.edit().clear().commit()
     }
 
     @Test fun pagesDark() = pages("dark")

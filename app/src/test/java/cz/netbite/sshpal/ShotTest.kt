@@ -375,6 +375,7 @@ class ShotTest {
         tmux("new-session", "-d", "-s", "desktop", "bash $lab/home/fake.sh '⠂ Prepare the client presentation'")
         tmux("new-window", "-d", "-t", "=desktop:")
         tmux("kill-window", "-t", "=work:4"); tmux("kill-window", "-t", "=work:3"); tmux("kill-window", "-t", "=work:2")
+        app.settings.openTab(id, null, "desktop")
         until("sessions") { runBlocking { c.refreshWindows(); c.refreshOverview() }; c.sessionsSeen.value!!.sessions.size == 2 && c.windows.value.size == 2 }
         settle(400)
         shot("40-tabs-$theme")
