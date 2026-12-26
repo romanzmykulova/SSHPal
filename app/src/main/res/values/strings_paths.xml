@@ -12,4 +12,9 @@
     <string name="copy_name">Copy the name %1$s</string>
     <string name="copied">Copied: %1$s</string>
     <string name="copied_quoted">Copied in quotes: it holds a line break or another control character, which would act as a key where it is pasted.</string>
+
+    <string name="size_over">over %1$d GB</string>
+    <string name="largest_first">Largest first</string>
+    <string name="largest_first_about">Counts every folder in here first</string>
+    <string name="counting">Counting folders: %1$d of %2$d. Then the largest come first.</string>
 </resources>

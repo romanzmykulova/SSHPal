@@ -538,6 +538,20 @@ def _():
     tap(tag="to-terminal"); find(tag="terminal")
 
 
+@step("a tap copies a file's name, and folders say what they hold")
+def _():
+    sites = f"{LAB}/home/sites"
+    os.makedirs(f"{sites}/quietshop", exist_ok=True)
+    with open(f"{sites}/quietshop/film.bin", "wb") as f: f.write(b"x" * 9_000_000)
+    tmux("new-window", "-t", "=work:", "-c", sites)
+    until("there", lambda: sites in tmux("list-windows", "-t", "=work", "-F", "#{window_active} #{pane_current_path}"))
+    time.sleep(1); tap(desc="More"); time.sleep(0.6); tap(tag="files")
+    find(tag="entry:quietshop"); find(contains="8.6 MB"); shot("folder-sizes")
+    tap(tag="copy:quietshop"); find(contains="Copied: quietshop"); shot("name-copied")
+    tap(tag="to-terminal")
+    tmux("kill-window", "-t", "=work:$")
+
+
 @step("changes nobody committed are read without touching the repository")
 def _():
     shop = f"{LAB}/home/shop"

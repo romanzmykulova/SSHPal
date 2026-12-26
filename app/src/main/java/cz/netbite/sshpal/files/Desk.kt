@@ -22,7 +22,10 @@ class Desk(context: Context, val connection: ServerConnection, settings: Setting
     val transfers = Transfers(context, files, scope)
     val folders = Folders(connection.serverId, settings, scope, connection, files)
 
+    val sizes = Sizes(connection)
+
     var showHidden by mutableStateOf(false)
+    var largestFirst by mutableStateOf(false)
     var wrap by mutableStateOf(true)
 }
 

@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Sort
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.Visibility
@@ -65,7 +66,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -102,6 +105,8 @@ import cz.netbite.sshpal.files.Paths
 import cz.netbite.sshpal.files.Place
 import cz.netbite.sshpal.files.Places
 import cz.netbite.sshpal.files.ServerFiles
+import cz.netbite.sshpal.files.FolderSize
+import cz.netbite.sshpal.files.Sizes
 import cz.netbite.sshpal.files.Viewer
 import cz.netbite.sshpal.files.What
 import cz.netbite.sshpal.term.ConnState
@@ -292,6 +297,7 @@ private fun FolderScreen(way: Way, place: Place.Folder, state: ConnState) {
     var refreshing by remember { mutableStateOf(false) }
     val path = place.path
     val chosen = place.selected
+    fun full(name: String) = Paths.join(path.orEmpty(), name)
 
     suspend fun read() {
         readFolder(desk.files, place) { way.say(context.getString(R.string.folder_gone, Paths.shown(it))) }
@@ -299,6 +305,7 @@ private fun FolderScreen(way: Way, place: Place.Folder, state: ConnState) {
     }
     fun refresh() {
         if (place.error != null) { place.error = null; return }
+        path?.let(desk.sizes::forget)
         scope.launch {
             refreshing = true
             try { reading({ place.error = it }) { read() } } finally { refreshing = false }
@@ -308,6 +315,21 @@ private fun FolderScreen(way: Way, place: Place.Folder, state: ConnState) {
     // On its own: the arrival of the list ends the loading above.
     LaunchedEffect(place, path, place.entries) {
         if (path != null && place.entries != null) reading({}) { place.inRepository = desk.files.inRepository(path) }
+    }
+    val visible = remember(place.entries, desk.showHidden) { place.entries.orEmpty().filter { desk.showHidden || !it.hidden } }
+    val toCount = remember(visible, path) { visible.filter { it.kind == Kind.Folder && !it.link && !Paths.unreadable(it.name) && Sizes.countable(full(it.name)) }.toSet() }
+    val left by remember(toCount) { derivedStateOf { toCount.count { desk.sizes[full(it.name)] == null } } }
+    // Sorted when all sizes are there, and not again with each one of them.
+    val sorted = desk.largestFirst && left == 0
+    val shown = remember(visible, sorted) { if (sorted) visible.sortedByDescending { sizeOf(it, desk.sizes[full(it.name)]) } else visible }
+    LaunchedEffect(sorted) { if (sorted) place.list.scrollToItem(0) }
+    // Only what is on the screen, one after another, while it is there; sorting needs all of them.
+    LaunchedEffect(toCount, shown, desk.largestFirst, state.hasLink) {
+        if (!state.hasLink || toCount.isEmpty()) return@LaunchedEffect
+        snapshotFlow {
+            val seen = if (desk.largestFirst) toCount else place.list.layoutInfo.visibleItemsInfo.mapNotNull { shown.getOrNull(it.index) }.filter { it in toCount }
+            seen.firstOrNull { desk.sizes[full(it.name)] == null }
+        }.collect { if (it != null) desk.sizes.count(full(it.name)) }
     }
     // An upload into this folder shows up by itself.
     val moving by desk.transfers.now.collectAsStateWithLifecycle()
@@ -320,7 +342,6 @@ private fun FolderScreen(way: Way, place: Place.Folder, state: ConnState) {
     var toSave by remember { mutableStateOf<List<String>>(emptyList()) }
     val saveOne = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> if (uri != null) toSave.firstOrNull()?.let { desk.transfers.save(it, uri) } }
     val saveMany = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) desk.transfers.saveAll(toSave, uri) }
-    fun full(name: String) = Paths.join(path.orEmpty(), name)
     fun save(names: List<String>) {
         toSave = names.map(::full)
         runCatching { if (names.size == 1) saveOne.launch(Paths.fileName(names.single())) else saveMany.launch(null) }
@@ -366,12 +387,15 @@ private fun FolderScreen(way: Way, place: Place.Folder, state: ConnState) {
             }
             val all = place.entries
             val error = place.error
+            if (desk.largestFirst && left > 0 && error == null) Text(
+                stringResource(R.string.counting, toCount.size - left, toCount.size), Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("counting"),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Box(Modifier.weight(1f)) {
                 when {
                     error != null -> TroubleView(error, ::refresh, (stringResource(R.string.home_folder) to { way.open(Place.Folder(null)) }).takeIf { path != null && (error as? FileException)?.why in HERE_ONLY })
                     all == null -> Waiting()
                     else -> PullToRefreshBox(refreshing, ::refresh, Modifier.fillMaxSize()) {
-                        val shown = remember(all, desk.showHidden) { if (desk.showHidden) all else all.filterNot { it.hidden } }
                         LazyColumn(Modifier.fillMaxSize().testTag("entries"), place.list, contentPadding = PaddingValues(bottom = 88.dp)) {
                             if (shown.isEmpty()) item {
                                 Text(stringResource(if (all.isEmpty()) R.string.folder_empty else R.string.folder_only_hidden), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -382,7 +406,7 @@ private fun FolderScreen(way: Way, place: Place.Folder, state: ConnState) {
                                 val selectable = e.kind == Kind.File && !Paths.unreadable(e.name)
                                 fun toggle() { if (selectable && !chosen.remove(e.name)) chosen.add(e.name) }
                                 EntryRow(
-                                    e, selecting = chosen.isNotEmpty(), selectable = selectable, selected = e.name in chosen,
+                                    e, size = if (e in toCount) folderSize(desk.sizes[full(e.name)], state.hasLink) else null, selecting = chosen.isNotEmpty(), selectable = selectable, selected = e.name in chosen,
                                     onOpen = { if (chosen.isEmpty()) openEntry(e) else toggle() },
                                     onHold = { if (selectable) toggle() else menu = FolderMenu.One(e) },
                                     onMenu = { menu = FolderMenu.One(e) },
@@ -404,6 +428,14 @@ private fun FolderScreen(way: Way, place: Place.Folder, state: ConnState) {
                 Icon(Icons.Outlined.Visibility, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(stringResource(R.string.show_hidden), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 Switch(desk.showHidden, null)
+            }
+            Row(Modifier.fillMaxWidth().clickable { desk.largestFirst = !desk.largestFirst }.padding(horizontal = 20.dp, vertical = 8.dp).testTag("largest"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Icon(Icons.Outlined.Sort, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.largest_first), style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.largest_first_about), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(desk.largestFirst, null)
             }
             MenuRow(stringResource(R.string.refresh), Icons.Outlined.Refresh) { close(); refresh() }
             MenuRow(stringResource(R.string.home_folder), Icons.Outlined.Home) { close(); way.open(Place.Folder(null)) }
@@ -489,6 +521,23 @@ internal fun Crumbs(path: String, onOpen: (String) -> Unit) {
     }
 }
 
+/** A quiet sign until it is known; nothing when it cannot be told. */
+@Composable
+private fun folderSize(size: FolderSize?, connected: Boolean): String? = when (size) {
+    null -> "…".takeIf { connected }
+    is FolderSize.Exact -> bytes(size.bytes)
+    is FolderSize.Over -> stringResource(R.string.size_over, size.bytes shr 30)
+    FolderSize.Unknown -> null
+}
+
+/** Folders nobody could count come last. */
+private fun sizeOf(e: Entry, size: FolderSize?): Long = when {
+    e.kind != Kind.Folder -> e.size
+    size is FolderSize.Exact -> size.bytes
+    size is FolderSize.Over -> size.bytes
+    else -> -1
+}
+
 private val PICTURES = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "avif")
 
 private fun iconOf(e: Entry): ImageVector = when (e.kind) {
@@ -500,7 +549,7 @@ private fun iconOf(e: Entry): ImageVector = when (e.kind) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun EntryRow(e: Entry, selecting: Boolean = false, selectable: Boolean = false, selected: Boolean = false, onOpen: () -> Unit, onHold: (() -> Unit)? = null, onMenu: (() -> Unit)? = null, copy: @Composable () -> Unit = {}) {
+internal fun EntryRow(e: Entry, size: String? = null, selecting: Boolean = false, selectable: Boolean = false, selected: Boolean = false, onOpen: () -> Unit, onHold: (() -> Unit)? = null, onMenu: (() -> Unit)? = null, copy: @Composable () -> Unit = {}) {
     val context = LocalContext.current
     Row(
         Modifier.fillMaxWidth().background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.background)
@@ -520,7 +569,7 @@ internal fun EntryRow(e: Entry, selecting: Boolean = false, selectable: Boolean 
                     Kind.File -> bytes(e.size)
                     Kind.LostLink -> stringResource(R.string.link_lost)
                     Kind.Special -> stringResource(R.string.kind_special)
-                    Kind.Folder -> null
+                    Kind.Folder -> size
                 },
                 age(context, e.changed),
                 stringResource(R.string.kind_link).takeIf { e.link && e.kind != Kind.LostLink },

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -340,5 +341,51 @@ class PathShotTest {
         rule.onNodeWithText("Copy the path").performClick()
         settle(300)
         assertEquals("$sites/quietshop/docs/plan.txt", clipboard())
+    }
+
+    @Test fun sizesDark() = sizes("dark")
+    @Test @Config(qualifiers = "w384dp-h832dp-notnight-xhdpi") fun sizesLight() = sizes("light")
+    @Test @Config(qualifiers = "w360dp-h740dp-night-xhdpi", fontScale = 1.5f) fun sizesBigText() = sizes("bigtext")
+
+    private fun sizes(theme: String) {
+        run("head -c 9000000 /dev/zero > '$sites/quietshop/assets/film.bin'; head -c 70000 /dev/zero > '$sites/quietshop-old/x'; head -c 2000000 /dev/zero > '$sites/backup.tar'")
+        openTerminal()
+        openFiles()
+        until("counted") { said("8.6 MB") && said("72 KB") }
+        settle(300)
+        shot("p50-sizes-$theme")
+        tap("folder-menu")
+        shot("p51-menu-$theme")
+        tap("largest")
+        rule.onNodeWithText("Read again").performClick()
+        until("sorted") { there("entry:quietshop") && top("entry:quietshop") < top("entry:backup.tar") && top("entry:backup.tar") < top("entry:quietshop-old") }
+        settle(300)
+        shot("p52-largest-$theme")
+        assertTrue("the open menu is gone", !there("largest"))
+    }
+
+    /** Two hundred folders over a slow line: the list is there at once, only what is seen is counted, and leaving ends it. */
+    @Test fun onlyWhatIsOnTheScreenIsCountedAndTheListDoesNotWait() {
+        run("cd '$sites' && for i in ${'$'}(seq 100 299); do mkdir f${'$'}i; done")
+        val id = openTerminal(far(60))
+        rule.onNodeWithContentDescription("More").performClick()
+        settle(600)
+        tap("files")
+        until("listed") { there("entry:f100") }
+        val sizes = app.desks.get(id).sizes
+        fun counted() = (100..299).count { sizes["$sites/f$it"] != null }
+        assertTrue("the list did not wait: ${counted()}", counted() < 3)
+        until("some counted") { counted() >= 2 }
+        settle(9000)
+        val seen = counted()
+        assertTrue("a screenful: $seen", seen in 3..25)
+        rule.onNodeWithTag("entries").performScrollToNode(androidx.compose.ui.test.hasTestTag("entry:f290"))
+        until("then what came into view", 10) { sizes["$sites/f290"] != null }
+        assertTrue("and not what was passed", sizes["$sites/f200"] == null)
+        rule.onNodeWithTag("entries").performScrollToNode(androidx.compose.ui.test.hasTestTag("entry:f200"))
+        tap("to-terminal")
+        val left = counted()
+        settle(2500)
+        assertTrue("leaving ends it: $left, ${counted()}", counted() <= left + 1)
     }
 }
