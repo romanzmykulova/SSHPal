@@ -621,9 +621,9 @@ class LabTest {
         val c = connect()
         runBlocking { c.refreshOverview() }
         val seen = c.sessionsSeen.value!!
-        val tabs = cz.netbite.sshpal.ui.tabsOf(listOf(), seen, "rid", emptySet())
+        val tabs = cz.netbite.sshpal.ui.tabsOf(listOf(), seen, "rid", setOf("keep"))
         assertEquals("the other one is a tab", listOf("keep"), tabs.map { (it as cz.netbite.sshpal.ui.Tab.Session).session.name })
-        assertTrue("a hidden one is not", cz.netbite.sshpal.ui.tabsOf(listOf(), seen, "rid", setOf("keep")).isEmpty())
+        assertTrue("one that nobody opened is not", cz.netbite.sshpal.ui.tabsOf(listOf(), seen, "rid", emptySet()).isEmpty())
         c.endSession(seen.sessions.first { it.first.name == "rid" }.first, seen.all, "keep")
         until("moved and gone") { c.session.value == "keep" && sessions() == listOf("keep", "keep-phone-test") }
         assertEquals(ConnState.Connected, c.state.value)

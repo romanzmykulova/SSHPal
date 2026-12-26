@@ -101,7 +101,7 @@ class AgentTabsTest {
             SshPalTheme(darkTheme = true) {
                 CompositionLocalProvider(LocalWaiting provides waiting) {
                     val row = rememberTabRow(tabs, emptySet(), sorts, { menu }) { typed }
-                    WindowTabs("main", row.shown, row, emptySet(), "", { opened += it.id }, { opened += "menu of ${it.id}" }, {}, {}, {}, {}, {})
+                    WindowTabs(row.shown, row, emptySet(), "", null, { opened += it.id }, { opened += "menu of ${it.id}" }, { _, _ -> }, {}, {}, {})
                 }
             }
         }

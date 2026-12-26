@@ -18,8 +18,6 @@ data class SettingsState(
     /** The person has decided about battery limits; do not ask again. */
     val batteryAsked: Boolean = false,
     val festive: FestiveMode = FestiveMode.Auto,
-    /** Other running tmux sessions stand beside the windows of the open one. */
-    val sessionTabs: Boolean = true,
     /** On a tablet, an unfolded phone or a monitor; null until somebody chose one there. */
     val fontSizeLarge: Float? = null,
     /** A notification when an agent stops or a window rings. */
@@ -43,7 +41,6 @@ class Settings(context: Context) {
             fontSize = prefs.getFloat("fontSize", 11f),
             batteryAsked = prefs.getBoolean("batteryAsked", false),
             festive = FestiveMode.entries.firstOrNull { it.name == prefs.getString("festive", null) } ?: FestiveMode.Auto,
-            sessionTabs = prefs.getBoolean("sessionTabs", true),
             rowKeys = prefs.getString("rowKeys", null),
             tabsFirst = prefs.getBoolean("tabsFirst", true),
             alerts = prefs.getBoolean("alerts", false),
@@ -62,7 +59,6 @@ class Settings(context: Context) {
             putFloat("fontSize", new.fontSize)
             putBoolean("batteryAsked", new.batteryAsked)
             putString("festive", new.festive.name)
-            putBoolean("sessionTabs", new.sessionTabs)
             putString("rowKeys", new.rowKeys)
             putBoolean("tabsFirst", new.tabsFirst)
             putBoolean("alerts", new.alerts)
@@ -90,10 +86,31 @@ class Settings(context: Context) {
         putString("pinnedPlace:$server", place?.takeIf { name != null }?.let(::written))
     }
 
-    /** Sessions without a tab on this phone; they run on. */
-    fun hiddenSessions(server: Long): Set<String> = prefs.getStringSet("hidden:$server", null).orEmpty().toSet()
-    fun hideSession(server: Long, name: String, hide: Boolean) = prefs.edit {
-        putStringSet("hidden:$server", if (hide) hiddenSessions(server) + name else hiddenSessions(server) - name)
+    /** Sessions somebody opened as a tab on this phone and has not put away, in the tmux at [place]. */
+    fun openTabs(server: Long, place: TmuxPlace?): Set<String> = prefs.getStringSet(tabs(server, place), null).orEmpty().toSet()
+    fun openTab(server: Long, place: TmuxPlace?, name: String) = saveTabs(server, place, openTabs(server, place) + name)
+    fun closeTab(server: Long, place: TmuxPlace?, name: String) = saveTabs(server, place, openTabs(server, place) - name)
+    private fun saveTabs(server: Long, place: TmuxPlace?, names: Set<String>) = prefs.edit { putStringSet(tabs(server, place), names) }
+    private fun tabs(server: Long, place: TmuxPlace?) = "tabs:$server" + place?.let { "@" + it.socket }.orEmpty()
+
+    /** What runs now, [names]: a session that is gone has no tab, and one of the same name later is another one. */
+    fun sessionsSeen(server: Long, place: TmuxPlace?, names: List<String>) {
+        if (names.isEmpty()) return
+        // Until 1.6.1 every session was a tab by itself. Who used the app then keeps the tabs that stood there.
+        if (place == null && prefs.getBoolean("tabsBefore:$server", false)) {
+            val hidden = prefs.getStringSet("hidden:$server", null).orEmpty()
+            if (prefs.getBoolean("sessionTabs", true)) saveTabs(server, null, openTabs(server, null) + (names - hidden))
+            prefs.edit { remove("tabsBefore:$server"); remove("hidden:$server") }
+        }
+        val open = openTabs(server, place)
+        if (!names.containsAll(open)) saveTabs(server, place, open intersect names.toSet())
+    }
+
+    init {
+        if (!prefs.getBoolean("tabsAreOpened", false)) prefs.edit {
+            prefs.all.keys.filter { it.startsWith("session:") }.forEach { putBoolean("tabsBefore:" + it.substringAfter(':'), true) }
+            putBoolean("tabsAreOpened", true)
+        }
     }
 
     fun rememberSession(server: Long, name: String, at: Long) = prefs.edit {
@@ -120,6 +137,11 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("typingTip", false)
         set(value) = prefs.edit { putBoolean("typingTip", value) }
 
+    /** Somebody was told that the line between panes can be pulled. */
+    var paneTipSeen: Boolean
+        get() = prefs.getBoolean("paneTip", false)
+        set(value) = prefs.edit { putBoolean("paneTip", value) }
+
     var composerOpen: Boolean
         get() = prefs.getBoolean("composer", false)
         set(value) = prefs.edit { putBoolean("composer", value) }
@@ -133,7 +155,7 @@ class Settings(context: Context) {
     fun leaveOut(server: Long, units: Set<String>) = prefs.edit { putStringSet("leftOut:$server", units) }
 
     fun forget(server: Long) = prefs.edit {
-        listOf("leftOut", "folders", "drawer", "place", "pinnedPlace", "session", "sessionAt", "draft", "pinned", "hidden").forEach { remove("$it:$server") }
+        listOf("leftOut", "folders", "drawer", "place", "pinnedPlace", "session", "sessionAt", "draft", "pinned", "hidden", "tabs", "tabsBefore").forEach { remove("$it:$server") }
         if (openServer == server) remove("openServer")
     }
 }

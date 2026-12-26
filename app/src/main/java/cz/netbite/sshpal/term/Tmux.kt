@@ -213,8 +213,9 @@ class Tmux(private val phoneTag: String, val place: TmuxPlace? = null) {
         // Left by a connection the server has not given up yet; the windows stay with their own session.
         mine.filter { it.name != phone }.forEach { prepare.append("tmux kill-session -t ${shellQuote(it.id)} 2>/dev/null\n") }
 
+        // -T: an older tmux stops reading the list at a word it does not know.
         // -N: one that ended a moment ago is not started again, empty, in the place of what the person knows.
-        val features = (if (version >= 3.2) " -T RGB" else "") + if (version >= 3.3 && base != null) " -N" else ""
+        val features = (if (version >= 3.4) " -T RGB,hyperlinks" else if (version >= 3.2) " -T RGB" else "") + if (version >= 3.3 && base != null) " -N" else ""
         val command = if (base != null && mine.any { it.name == phone }) {
             "tmux -u$features attach-session -d -t ${shellQuote("=$phone")}"
         } else {

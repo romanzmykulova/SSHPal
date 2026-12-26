@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
@@ -55,10 +56,13 @@ import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -126,7 +130,6 @@ import cz.netbite.sshpal.term.Failure
 import cz.netbite.sshpal.term.Overview
 import cz.netbite.sshpal.term.PaneBorder
 import cz.netbite.sshpal.term.ServerConnection
-import cz.netbite.sshpal.term.Tmux
 import cz.netbite.sshpal.term.TmuxPane
 import cz.netbite.sshpal.term.TmuxSession
 import cz.netbite.sshpal.term.Look
@@ -141,7 +144,6 @@ import cz.netbite.sshpal.ui.theme.status
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import org.connectbot.terminal.SelectionController
 import org.connectbot.terminal.Terminal
 import org.connectbot.terminal.VTermKey
 import kotlin.math.abs
@@ -157,12 +159,29 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
     val windows by connection.windows.collectAsStateWithLifecycle()
     val finished by connection.finished.collectAsStateWithLifecycle()
     val overview by connection.sessionsSeen.collectAsStateWithLifecycle()
-    var hidden by remember(serverId) { mutableStateOf(app.settings.hiddenSessions(serverId)) }
-    fun hide(name: String, hide: Boolean) {
-        app.settings.hideSession(serverId, name, hide)
-        hidden = app.settings.hiddenSessions(serverId)
-    }
     val session by connection.session.collectAsStateWithLifecycle()
+    /** Sessions that have a tab here: those somebody opened. */
+    var opened by remember(serverId) { mutableStateOf(app.settings.openTabs(serverId, connection.place)) }
+    /** Its tab was closed while it was open; it stays so for the moment until another session is. */
+    var leaving by remember(serverId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(session, overview) {
+        // Just after a change to another tmux the list may still be that of the last one.
+        val names = overview?.sessions.orEmpty().map { it.first }.takeIf { all -> all.all { it.place == connection.place } }.orEmpty().map { it.name }
+        app.settings.sessionsSeen(serverId, connection.place, names)
+        if (session != leaving) leaving = null
+        session?.let { if (it != leaving && (it in names || names.isEmpty())) app.settings.openTab(serverId, connection.place, it) }
+        opened = app.settings.openTabs(serverId, connection.place)
+    }
+    fun putAway(name: String) {
+        // The open one gives way to the tab used last; it can only go when there is one.
+        if (name == session) {
+            val next = nextTab(overview, name, opened) ?: return
+            connection.switchSession(next.name, place = next.place)
+            leaving = name
+        }
+        app.settings.closeTab(serverId, connection.place, name)
+        opened = opened - name
+    }
     val hasTmux by connection.hasTmux.collectAsStateWithLifecycle()
     val scrolled by connection.scrolled.collectAsStateWithLifecycle()
     val panes by connection.panes.collectAsStateWithLifecycle()
@@ -208,6 +227,14 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
     LaunchedEffect(serverId) { connection.messages.collect { snackbar.showSnackbar(it.take(200)) } }
     LaunchedEffect(serverId) { connection.strayed.collect { snackbar.showSnackbar(context.getString(R.string.typed_for_nothing)) } }
     LaunchedEffect(serverId) { connection.nested.collect { menu = TerminalMenu.Sessions(nested = true) } }
+    val borders = remember(panes) { bordersOf(panes) }
+    val divided = borders.isNotEmpty() && menu == null
+    LaunchedEffect(divided) {
+        if (!divided || app.settings.paneTipSeen) return@LaunchedEffect
+        delay(800)
+        snackbar.showSnackbar(context.getString(R.string.pane_tip), withDismissAction = true, duration = SnackbarDuration.Long)
+        app.settings.paneTipSeen = true
+    }
     LaunchedEffect(hasTmux) { if (!hasTmux) snackbar.showSnackbar(context.getString(R.string.no_tmux_installed)) }
     LaunchedEffect(serverId) {
         app.typedNotice.collect { if (it) { app.typedNotice.value = false; snackbar.showSnackbar(context.getString(R.string.typed_not_run)) } }
@@ -260,6 +287,10 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
         if (open) scope.launch { delay(60); runCatching { composerFocus.requestFocus() } }
     }
 
+    val uris = LocalUriHandler.current
+    val links = remember(serverId) { LinkDoor(context, uris) { text -> scope.launch { snackbar.showSnackbar(context.getString(text)) } } }
+    links.asked?.let { link -> LinkSheet(link, links::open, { links.copy(link) }) { links.asked = null } }
+
     var tip by remember { mutableStateOf(!app.settings.typingTipSeen) }
     fun hideTip() {
         tip = false
@@ -300,26 +331,27 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
             drawer = { DrawerButton(app, serverId) { nav.open(Route.Drawer(serverId)) } },
         )
         if (hasTmux && session != null) {
-            val row = rememberTabRow(tabsOf(windows, overview, session.orEmpty(), if (settings.sessionTabs) hidden else null), finished, settings.tabsFirst, { menu != null || shortcuts }) { connection.typed to draft }
+            val row = rememberTabRow(tabsOf(windows, overview, session.orEmpty(), opened), finished, settings.tabsFirst, { menu != null || shortcuts }) { connection.typed to draft }
             WindowTabs(
-                session.orEmpty(), row.shown, row, finished, server?.startCommand.orEmpty(),
+                row.shown, row, finished, server?.startCommand.orEmpty(), connection.place,
                 onSelect = connection::selectWindow,
                 onMenu = { menu = TerminalMenu.Window(it) },
-                onSession = { connection.switchSession(it.name, place = it.place) },
+                onSession = { s, w -> connection.switchSession(s.name, w, s.place) },
                 onSessionMenu = { menu = TerminalMenu.Session(it) },
-                onStart = { connection.newWindow(server?.defaultCwd.orEmpty(), server?.startCommand, run = true, place = connection.place) },
+                onStart = { command -> connection.newWindow(server?.defaultCwd.orEmpty(), command, run = true, place = connection.place) },
                 onNew = { menu = TerminalMenu.NewWindow },
-                onAll = { menu = TerminalMenu.Sessions() },
+                waiting = overview?.sessions.orEmpty().any { (s, inside) -> s.name != session && s.name !in opened && stateOf(inside, finished).needsYou },
             )
         }
         Box(Modifier.weight(1f).fillMaxWidth().background(ServerConnection.TERMINAL_BACKGROUND)) {
             AnswerSpace(connection) { TerminalPane(
                 connection, fontSize, scrollable = hasTmux && session != null,
-                keyboardEnabled = !composer, keyboard = keyboard && !composer, hardware = hardware, typist = typist, marks = marks, panes = panes, borders = remember(panes) { bordersOf(panes) },
+                keyboardEnabled = !composer, keyboard = keyboard && !composer, hardware = hardware, typist = typist, marks = marks, panes = panes, borders = borders,
                 onKey = { shortcut(it) },
                 onKeyboard = { keyboard = it && !hardware },
                 onFontSize = { size(it) },
                 onPaste = ::paste,
+                links = links,
             ) }
             Column(Modifier.align(Alignment.TopCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 StateStrip(state, onRetry = connection::checkNow)
@@ -428,7 +460,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
     }
 
     menu?.let { open ->
-        TerminalMenus(app, open, connection, server, commands, windows, session, fontSize, hidden, ::hide, { menu = it }, onFiles = { nav.open(Route.Files(serverId, it)) }, onAttach = { attachedIn = here(); desk.transfers.upload(it, null) }) {
+        TerminalMenus(app, open, connection, server, commands, windows, session, fontSize, opened, ::putAway, { menu = it }, onFiles = { nav.open(Route.Files(serverId, it)) }, onAttach = { attachedIn = here(); desk.transfers.upload(it, null) }) {
             app.connections.disconnect(serverId)
             nav.back()
         }
@@ -468,7 +500,9 @@ fun TerminalTopBar(
             Column(Modifier.weight(1f)) {
                 Text(name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val word = when (state) {
-                    ConnState.Connected, is ConnState.NoSession -> stringResource(R.string.state_connected)
+                    // The dot says that it is connected; which tmux session is open says nothing else on this screen.
+                    ConnState.Connected -> session?.let { "tmux  $it" } ?: stringResource(R.string.state_connected)
+                    is ConnState.NoSession -> stringResource(R.string.state_connected)
                     is ConnState.Reconnecting -> stringResource(R.string.state_reconnecting)
                     ConnState.Connecting, is ConnState.AskTrust, is ConnState.AskSecret -> stringResource(R.string.state_connecting)
                     else -> stringResource(R.string.state_failed)
@@ -482,13 +516,15 @@ fun TerminalTopBar(
         }
         drawer()
         val spoken = if (problems > 0) pluralStringResource(R.plurals.monitor_problems, problems, problems) else stringResource(R.string.monitor)
-        Row(
-            Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .combinedClickable(onClick = onMonitor).semantics(mergeDescendants = true) { contentDescription = spoken }.padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(stringResource(R.string.monitor), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            if (problems > 0) Badge { Text("$problems") }
+        // The finger has the whole height of the bar.
+        Box(Modifier.fillMaxHeight().combinedClickable(onClick = onMonitor).semantics(mergeDescendants = true) { contentDescription = spoken }, Alignment.Center) {
+            Row(
+                Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(stringResource(R.string.monitor), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                if (problems > 0) Badge { Text("$problems") }
+            }
         }
         IconButton(onMenu) { Icon(Icons.Default.MoreVert, stringResource(R.string.more), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
@@ -500,51 +536,58 @@ private fun keyOf(place: TmuxPlace?, id: String) = if (place == null) id else "$
 sealed interface Tab {
     val key: String
 
-    data class Window(val window: TmuxWindow, override val key: String = keyOf(window.place, window.id)) : Tab
+    /** [session] is told when more than one session has a tab. */
+    data class Window(val window: TmuxWindow, val session: String? = null, override val key: String = keyOf(window.place, window.id)) : Tab
 
     /** Another running session, folded into one tab. */
     data class Session(val session: TmuxSession, val windows: List<TmuxWindow>, override val key: String = keyOf(session.place, session.id)) : Tab {
-        /** Sessions tmux named itself are called 0, 1, 2: then the work in them says more. */
-        val label: String
-            get() = (windows.singleOrNull() ?: windows.firstOrNull { it.active }.takeIf { session.name.all(Char::isDigit) })?.label ?: session.name
+        /** The session's name stands over it. */
+        val label: String get() = (windows.firstOrNull { it.active } ?: windows.firstOrNull())?.label ?: session.name
     }
 }
 
 /**
  * The open session's windows, and the other sessions in the order they were made, so that switching
- * unfolds one and folds another without moving anything. [hidden] is null when only windows are wanted.
+ * unfolds one and folds another without moving anything. A session has a tab when somebody opened it: [opened].
  */
-fun tabsOf(windows: List<TmuxWindow>, overview: Overview?, current: String, hidden: Set<String>?): List<Tab> {
-    val open = windows.map { Tab.Window(it) }
-    if (overview == null || hidden == null) return open
+fun tabsOf(windows: List<TmuxWindow>, overview: Overview?, current: String, opened: Set<String>): List<Tab> {
+    val alone = overview == null || overview.sessions.none { it.first.name != current && it.first.name in opened }
+    val open = windows.map { Tab.Window(it, current.takeIf { !alone }) }
+    if (overview == null) return open
     val sessions = overview.sessions.sortedBy { it.first.id.drop(1).toIntOrNull() ?: 0 }
     if (sessions.none { it.first.name == current }) return open
     return sessions.flatMap { (s, inside) ->
-        if (s.name == current) open else if (s.name in hidden) emptyList() else listOf(Tab.Session(s, inside))
+        if (s.name == current) open else if (s.name in opened) listOf(Tab.Session(s, inside)) else emptyList()
     }
 }
+
+/** What opens when the tab of [name] goes: the session with a tab that was used last. */
+fun nextTab(overview: Overview?, name: String, opened: Set<String>): TmuxSession? =
+    overview?.sessions.orEmpty().map { it.first }.filter { it.name != name && it.name in opened }.maxByOrNull { it.activity }
 
 /** Browser-like tabs: the open one runs into the terminal below it and carries the menu of its window. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun WindowTabs(
-    session: String,
     tabs: List<Tab>,
     row: TabRow,
     finished: Set<String>,
     startCommand: String,
+    place: TmuxPlace?,
     onSelect: (TmuxWindow) -> Unit,
     onMenu: (TmuxWindow) -> Unit,
-    onSession: (TmuxSession) -> Unit,
+    /** The window is the one that needs the person, null when none does. */
+    onSession: (TmuxSession, TmuxWindow?) -> Unit,
     onSessionMenu: (TmuxSession) -> Unit,
-    onStart: () -> Unit,
+    onStart: (String?) -> Unit,
     onNew: () -> Unit,
-    onAll: () -> Unit,
+    /** Something without a tab needs the person. */
+    waiting: Boolean = false,
 ) {
     ShowOpenTab(tabs, row)
-    val program = startCommand.trim().substringBefore(' ').substringAfterLast('/')
+    // What it offers was meant for the tmux that was open then.
+    var offer by remember(place) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.Bottom) {
-        SessionChip(session, alone = tabs.size == 1, finished.isNotEmpty() || LocalWaiting.current.isNotEmpty(), onAll)
         BoxWithConstraints(Modifier.weight(1f).guard(row)) {
             // A few tabs share the room; more of them keep a readable width and scroll.
             val room = maxWidth - 6.dp
@@ -560,7 +603,7 @@ fun WindowTabs(
                             Box(Modifier.padding(end = 1.dp).size(1.dp, 18.dp).background(MaterialTheme.colorScheme.outlineVariant))
                         }
                         when (tab) {
-                            is Tab.Window -> WindowTab(tab.window, tab.window.id in finished, Modifier.width(if (tab.window.active) open else each), onSelect, onMenu)
+                            is Tab.Window -> WindowTab(tab.window, tab.session, tab.window.id in finished, Modifier.width(if (tab.window.active) open else each), onSelect, onMenu)
                             is Tab.Session -> SessionTab(tab, finished, Modifier.width(each), onSession, onSessionMenu)
                         }
                     }
@@ -570,35 +613,40 @@ fun WindowTabs(
         Box(
             Modifier.size(44.dp, 40.dp).combinedClickable(
                 onClickLabel = stringResource(R.string.new_window), onClick = onNew,
-                onLongClickLabel = stringResource(R.string.start_program, program).takeIf { program.isNotEmpty() },
-                onLongClick = onStart.takeIf { program.isNotEmpty() },
+                onLongClickLabel = stringResource(R.string.start_here), onLongClick = { offer = true },
             ).testTag("new-window"),
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Default.Add, stringResource(R.string.new_window), tint = MaterialTheme.colorScheme.primary) }
+        ) {
+            Icon(Icons.Default.Add, stringResource(if (waiting) R.string.plus_waiting else R.string.new_window), tint = MaterialTheme.colorScheme.primary)
+            if (waiting) Dot(MaterialTheme.status.warn, 9.dp, Modifier.align(Alignment.TopEnd).padding(top = 7.dp, end = 7.dp))
+            // Holding only offers: nothing starts on a server because a finger rested.
+            DropdownMenu(offer, { offer = false }) {
+                if (startCommand.isNotBlank()) DropdownMenuItem(
+                    { Text(stringResource(R.string.start_program, startCommand.trim()), maxLines = 1, overflow = TextOverflow.Ellipsis) }, { offer = false; onStart(startCommand) },
+                )
+                DropdownMenuItem({ Text(stringResource(R.string.empty_shell)) }, { offer = false; onStart(null) })
+            }
+        }
     }
 }
 
-/** Says that this is tmux and which session, also over an open keyboard; opens the list of all of them. */
+/** The word in a tab, and over it the session as soon as more than one has a tab. The row keeps its height, so both grow only as far as they fit. */
 @Composable
-private fun SessionChip(session: String, alone: Boolean, news: Boolean, onClick: () -> Unit) = Box(
-    Modifier.height(40.dp).combinedClickable(onClickLabel = stringResource(R.string.all_windows), onClick = onClick).padding(start = 6.dp, end = 2.dp).testTag("session-chip"),
-    contentAlignment = Alignment.Center,
-) {
-    Row(
-        Modifier.height(28.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(start = 8.dp, end = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        if (news) Dot(MaterialTheme.status.warn, 7.dp)
-        // Beside other tabs the room is theirs.
-        if (alone) Text("tmux", style = MonoSmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f), maxLines = 1, softWrap = false)
-        Text(session, Modifier.widthIn(max = 72.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text("▾", style = MonoSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+private fun TabText(label: String, session: String?, color: Color, bold: Boolean, modifier: Modifier) {
+    val scale = LocalDensity.current.fontScale.let { it.coerceAtMost(1.15f) / it }
+    Column(modifier) {
+        if (session != null) Text(session, style = MonoSmall, fontSize = 9.sp * scale, lineHeight = 11.sp * scale, color = color.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            label, style = MaterialTheme.typography.labelLarge, color = color, fontWeight = if (bold) FontWeight.Bold else null, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            fontSize = if (session != null) 13.sp * scale else MaterialTheme.typography.labelLarge.fontSize,
+            lineHeight = if (session != null) 16.sp * scale else MaterialTheme.typography.labelLarge.lineHeight,
+        )
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun WindowTab(w: TmuxWindow, finished: Boolean, modifier: Modifier, onSelect: (TmuxWindow) -> Unit, onMenu: (TmuxWindow) -> Unit) {
+private fun WindowTab(w: TmuxWindow, session: String?, finished: Boolean, modifier: Modifier, onSelect: (TmuxWindow) -> Unit, onMenu: (TmuxWindow) -> Unit) {
     val shape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
     // The terminal is dark in both themes, so the open tab is too.
     val color = if (w.active) ServerConnection.TERMINAL_FOREGROUND else MaterialTheme.colorScheme.onSurfaceVariant
@@ -613,34 +661,29 @@ private fun WindowTab(w: TmuxWindow, finished: Boolean, modifier: Modifier, onSe
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         WindowMark(w, finished, color)
-        Text(
-            w.label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = color,
-            fontWeight = if (stateOf(w, finished).needsYou) FontWeight.Bold else null, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+        TabText(w.label, session, color, stateOf(w, finished).needsYou, Modifier.weight(1f))
         if (w.active) Icon(Icons.Default.MoreVert, null, Modifier.size(16.dp), tint = color.copy(alpha = 0.7f))
     }
 }
 
-/** Another session: a tap opens it, holding offers to hide the tab or to stop the session. */
+/** Another session: a tap opens it, at the window that needs the person if one does; holding offers to close the tab or to stop the session. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SessionTab(tab: Tab.Session, finished: Set<String>, modifier: Modifier, onOpen: (TmuxSession) -> Unit, onMenu: (TmuxSession) -> Unit) {
+private fun SessionTab(tab: Tab.Session, finished: Set<String>, modifier: Modifier, onOpen: (TmuxSession, TmuxWindow?) -> Unit, onMenu: (TmuxSession) -> Unit) {
     val color = MaterialTheme.colorScheme.onSurfaceVariant
     val urgent = tab.urgent(finished, LocalWaiting.current)
+    val needing = urgent?.takeIf { stateOf(it, it.id in finished).needsYou }
     Row(
         modifier.padding(end = 2.dp).height(36.dp).clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
             .combinedClickable(
                 onLongClickLabel = stringResource(R.string.session_actions), onLongClick = { onMenu(tab.session) },
-                onClickLabel = stringResource(R.string.open_session), onClick = { onOpen(tab.session) },
+                onClickLabel = stringResource(R.string.open_session), onClick = { onOpen(tab.session, needing) },
             )
             .testTag("tab:${tab.session.name}").padding(start = 9.dp, end = 7.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         urgent?.let { WindowMark(it, it.id in finished, color) }
-        Text(
-            tab.label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = color,
-            fontWeight = if (urgent != null && stateOf(urgent, urgent.id in finished).needsYou) FontWeight.Bold else null, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+        TabText(needing?.label ?: tab.label, tab.session.name, color, needing != null, Modifier.weight(1f))
         if (tab.windows.size > 1) Text("${tab.windows.size}", style = MonoSmall, color = color.copy(alpha = 0.7f))
     }
 }
@@ -664,9 +707,9 @@ fun TerminalPane(
     onKeyboard: (Boolean) -> Unit,
     onFontSize: (Float) -> Unit,
     onPaste: () -> Unit,
+    links: LinkDoor,
 ) {
     val context = LocalContext.current
-    val uris = LocalUriHandler.current
     val typeface = remember { runCatching { ResourcesCompat.getFont(context, R.font.jetbrains_mono_nl) }.getOrNull() ?: Typeface.MONOSPACE }
     var selection by marks::touch
     val size by rememberUpdatedState(fontSize)
@@ -682,9 +725,13 @@ fun TerminalPane(
     var touch by remember { mutableStateOf(Offset.Zero) }
     val scope = rememberCoroutineScope()
     val emulator = connection.emulator
+    /** What the finger came down on, drawn until shortly after it is lifted. */
+    var hit by remember { mutableStateOf<Under?>(null) }
+    /** Under the text that is being marked; the bar offers both. */
+    var linked by remember { mutableStateOf<Link?>(null) }
     val split by rememberUpdatedState(panes)
     val mouse = remember(connection) {
-        MouseHost(marks.mouse, connection, { grid }, { lines }, { split }, { canScroll }, { by -> changeSize(size + by) })
+        MouseHost(marks.mouse, connection, { grid }, { lines }, { split }, { canScroll }, { by -> changeSize(size + by) }, links)
     }
     val real = LocalViewConfiguration.current
     val quiet = remember(real, mouse) { QuietForMouse(real) { mouse.here && canScroll } }
@@ -712,6 +759,10 @@ fun TerminalPane(
                 if (down.type == PointerType.Mouse && canScroll) return@awaitEachGesture
                 touching = true
                 touch = down.position
+                // Without tmux the library may stand somewhere in its own past, and only it knows where.
+                val under = if (canScroll && selection?.isSelectionActive != true) underTap(emulator, Cell((touch.x / grid.width).toInt(), (touch.y / grid.height).toInt())) else null
+                hit = under
+                linked = null
                 val pinchFrom = size
                 var zoom = 1f
                 var mode = Gesture.Undecided
@@ -781,8 +832,16 @@ fun TerminalPane(
                         val wanted = (Math.round(pinchFrom * zoom * 2) / 2f).coerceIn(MIN_FONT, MAX_FONT)
                         if (wanted != size) changeSize(wanted)
                     }
+                    if (mode != Gesture.Undecided || moved.getDistance() >= slop) hit = null
                     if (mode != Gesture.Undecided) event.changes.forEach { it.consume() }
-                    if (fingers == 0) break
+                    if (fingers == 0) {
+                        // Taken from the library, so that no keyboard comes up behind the browser.
+                        if (mode == Gesture.Undecided && hit != null) {
+                            event.changes.forEach { it.consume() }
+                            under?.let(links::tap)
+                        }
+                        break
+                    }
                 } } finally {
                     if (mode == Gesture.Resize) {
                         connection.dragBorder(ServerConnection.Drag.Release, pulled.first, pulled.second)
@@ -790,6 +849,11 @@ fun TerminalPane(
                     }
                 }
                 lifted()
+                if (selection?.isSelectionActive == true) linked = under as? Link
+                if (hit != null) {
+                    scope.launch { delay(200); if (hit === under) hit = null }
+                    return@awaitEachGesture
+                }
                 if (mode == Gesture.Undecided && moved.getDistance() < slop && selection?.isSelectionActive != true) connection.click(column, row)
                 if (mode == Gesture.Scroll) {
                     val speed = velocity.calculateVelocity().y
@@ -818,13 +882,15 @@ fun TerminalPane(
         },
         onImeVisibilityChanged = { if (!it && keyboardEnabled) onKeyboard(false) },
         onSelectionControllerAvailable = { selection = it },
-        onHyperlinkClick = { runCatching { uris.openUri(it) } },
+        // Only from a screen reader, or without tmux.
+        onHyperlinkClick = { links.heard(emulator, it) },
         onPasteRequest = onPaste,
     ) } }
     if (borders.isNotEmpty()) PaneGrips(borders, mouse.held ?: held, cell, Modifier.fillMaxSize().padding(horizontal = 2.dp))
+    hit?.let { HitMark(it.spans, cell, Modifier.fillMaxSize().padding(horizontal = 2.dp)) }
     MarkedText(marks.mouse, cell, Modifier.fillMaxSize().padding(horizontal = 2.dp))
     MouseMenu(mouse, marks.any, { marks.copy(context) }, onPaste, { marks.mouse.all(panes) })
-    selection?.let { if (it.isSelectionActive && !touching) SelectionBar(it, touch, onPaste) }
+    selection?.let { if (it.isSelectionActive && !touching) SelectionBar(it, touch, onPaste, linked, links) }
     }
 }
 
@@ -848,8 +914,13 @@ fun NoSessionPanel(
                 },
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // To choose means what runs, and that is known by then; otherwise a start comes first and what is found late, below it.
+            if (state.choose) {
+                look?.let { OtherPlaces(it, null, false, onJoin = onJoin) }
+                Text(stringResource(R.string.new_session), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             StartForm(server?.defaultCwd.orEmpty(), emptyList(), server?.startCommand.orEmpty(), known = folders, onStart = onStart)
-            look?.let { ElsewhereView(it, null, false, onJoin = onJoin) { folder -> onStart(folder, RESUME) } }
+            look?.let { ElsewhereView(it, null, false, places = !state.choose, onJoin = onJoin) { folder -> onStart(folder, RESUME) } }
         }
     }
 }

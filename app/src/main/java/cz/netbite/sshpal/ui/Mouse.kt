@@ -7,11 +7,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -115,7 +117,10 @@ class MouseHost(
     /** Without tmux the lines scroll in the library, which knows only the finger. */
     val active: () -> Boolean,
     val onTextSize: (Float) -> Unit,
+    val links: LinkDoor,
 ) {
+    fun under(at: Offset): Under? = cell().let { underTap(connection.emulator, Cell((at.x / it.width).toInt(), (at.y / it.height).toInt())) }
+
     var held by mutableStateOf<PaneBorder?>(null)
     var menuAt by mutableStateOf<Offset?>(null)
 
@@ -222,7 +227,13 @@ fun Modifier.mouse(host: MouseHost): Modifier = pointerInput(host) {
                 PointerEventType.Release -> {
                     pulled?.let { (_, last) -> host.connection.dragBorder(ServerConnection.Drag.Release, last.column + 1, last.row + 1) }
                     if (pulled != null || marking || clicks > 1 || pressed == null && host.active()) consume()
-                    else if (pressed != null) clicked.let { host.connection.click(it.column + 1, it.row + 1) }
+                    else if (pressed != null) {
+                        val under = host.under(at)
+                        if (under != null) {
+                            consume()
+                            host.links.tap(under)
+                        } else clicked.let { host.connection.click(it.column + 1, it.row + 1) }
+                    }
                     pulled = null
                     host.held = null
                     pressed = null
@@ -260,6 +271,12 @@ fun MouseMenu(host: MouseHost, canCopy: Boolean, onCopy: () -> Unit, onPaste: ()
     val at = host.menuAt ?: return
     Box(Modifier.offset { IntOffset(at.x.toInt(), at.y.toInt()) }) {
         DropdownMenu(true, { host.menuAt = null }, Modifier.testTag("mouse-menu")) {
+            (remember(at) { host.under(at) } as? Link)?.let { link ->
+                for ((text, act) in listOf(R.string.link_open to host.links::tap, R.string.link_copy to host.links::copy, R.string.link_share to host.links::share)) {
+                    DropdownMenuItem({ Text(stringResource(text)) }, { host.menuAt = null; act(link) })
+                }
+                HorizontalDivider()
+            }
             @Composable fun item(text: Int, enabled: Boolean, action: () -> Unit) = DropdownMenuItem({ Text(stringResource(text)) }, { host.menuAt = null; action() }, enabled = enabled)
             item(R.string.mouse_copy, canCopy, onCopy)
             item(R.string.paste, true, onPaste)

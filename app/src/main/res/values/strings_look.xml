@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="attach_short">Send file</string>
+    <string name="read_text_short">Read text</string>
+    <string name="commands_none">Save what you type often</string>
+    <string name="edit_named">Edit %1$s</string>
+    <string name="start_here">Ways to start</string>
+    <string name="pane_tip">Pull the line between two panes to resize them.</string>
+    <string name="show_all">Show all %1$d</string>
+    <string name="now">Now</string>
+
+    <string name="link_open">Open in browser</string>
+    <string name="link_copy">Copy address</string>
+    <string name="link_share">Share address</string>
+    <string name="link_copied">Address copied</string>
+    <string name="link_longer">It may go on in the next line:</string>
+    <string name="link_open_longer">Open the longer one</string>
+    <string name="link_says">“%1$s” leads to</string>
+    <string name="link_server">This address means the server itself. On the phone nothing answers there.</string>
+    <string name="link_never">This is not a web address, so it does not open from here.</string>
+    <string name="link_no_browser">No app on this phone opens web addresses.</string>
+
+    <string name="running_sessions">Running on the server</string>
+    <string name="session_open">open as a tab</string>
+    <string name="close_tab">Close tab</string>
+    <string name="close_tab_about">Only on this phone. It runs on and waits under +.</string>
+    <string name="plus_waiting">New window. A session without a tab needs you.</string>
+    <string name="and_more">and %1$d more</string>
+</resources>

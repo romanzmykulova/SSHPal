@@ -208,7 +208,7 @@ fun DrawerScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
         }
         is DrawerMenu.Comment -> CommentDialog(now, windows.firstOrNull { it.active }?.label.orEmpty(), { menu = it }, close) { close(); send(it) }
         is DrawerMenu.Mark -> MarkSpot(desk.files, now.comment.thing.target, { menu = now.comment }) { menu = now.comment.copy(marked = it) }
-        is DrawerMenu.Address -> LinkDialog(now.address, close)
+        is DrawerMenu.Address -> LinkQuestion(now.address, close)
         is DrawerMenu.Refused -> AlertDialog(
             onDismissRequest = close,
             title = { Text(stringResource(R.string.drawer_refused)) },

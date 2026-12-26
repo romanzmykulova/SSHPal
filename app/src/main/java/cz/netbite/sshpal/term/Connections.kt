@@ -122,9 +122,9 @@ class Connections(
     override fun lastSession(id: Long) = settings.pinnedSession(id)?.let { it to Long.MAX_VALUE } ?: settings.lastSession(id)
     override fun sessionRenamed(id: Long, from: String, to: String) {
         if (settings.pinnedSession(id) == from) settings.pinSession(id, to, settings.pinnedPlace(id))
-        if (from in settings.hiddenSessions(id)) {
-            settings.hideSession(id, from, false)
-            settings.hideSession(id, to, true)
+        for (place in listOf(null, settings.lastPlace(id)).distinct()) if (from in settings.openTabs(id, place)) {
+            settings.closeTab(id, place, from)
+            settings.openTab(id, place, to)
         }
     }
     override fun rememberSession(id: Long, name: String, at: Long) = settings.rememberSession(id, name, at)

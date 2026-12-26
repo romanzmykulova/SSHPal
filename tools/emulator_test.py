@@ -261,7 +261,7 @@ def _():
     panes = lambda: tmux("display-message", "-p", "-t", f"={phone()}:", "#{window_panes}")
     tap(tag="window:0"); tap(text="Split side by side")
     until("two panes", lambda: panes() == "2")
-    time.sleep(3.5); shot("split")
+    find(text="Pull the line between two panes to resize them."); shot("split")
     width = lambda: int(tmux("list-panes", "-t", f"={phone()}:", "-F", "#{pane_width}").splitlines()[0])
     before, total = width(), int(tmux("display-message", "-p", "-t", f"={phone()}:", "#{window_width}"))
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", find(tag="terminal").attrib["bounds"]))
@@ -287,6 +287,29 @@ def _():
     until("back", lambda: tmux("display-message", "-p", "-t", f"={phone()}:", "#{window_index}") == "0")
 
 
+@step("holding plus only offers, and a saved command waits under plus")
+def _():
+    count = lambda: int(tmux("display-message", "-p", "-t", "=work:", "#{session_windows}"))
+    before = count()
+    x, y = middle(find(tag="new-window")); shell(f"input swipe {x} {y} {x} {y} 1200")
+    find(text="Start claude"); shot("held-plus"); time.sleep(3)
+    assert count() == before, "holding started something"
+    tap(text="Empty shell")
+    until("the offered shell", lambda: count() == before + 1)
+    time.sleep(3.5)
+    tap(desc="More"); time.sleep(0.6); shot("menu"); tap(tag="commands"); tap(tag="add-command")
+    tap(text="Name"); type_text("Say hi"); tap(text="Command"); type_text("echo hi-$((40+2))")
+    shell("input keyevent 4"); time.sleep(0.8); tap(text="Save"); find(text="Say hi"); shot("commands")
+    shell("input keyevent 4"); time.sleep(0.8)
+    tap(tag="new-window"); tap(text="Say hi")
+    until("typed in a new window", lambda: count() == before + 2 and "echo hi-" in pane()); time.sleep(1)
+    assert "hi-42" not in pane(), "it ran by itself"
+    time.sleep(3)
+    for _ in range(2): tmux("kill-window", "-t", "=work:{end}")
+    until("cleaned", lambda: count() == before); time.sleep(3.5)
+    tap(tag="window:0")
+
+
 @step("tmux typed inside tmux is explained")
 def _():
     tap(tag="terminal"); type_text("tmux attach"); shell("input keyevent 66")
@@ -296,21 +319,22 @@ def _():
     if there(desc="Hide keyboard"): tap(desc="Hide keyboard")
 
 
-@step("another session has a tab, opens by a tap, and stops on the server only when told to")
+@step("another session waits under plus, opens as a tab, closes without ending, and stops only when told to")
 def _():
     names = lambda: tmux("list-sessions", "-F", "#{session_name}").splitlines()
     tmux("new-session", "-d", "-s", "desk")
-    def hold(tag):
-        for _ in range(4):
-            if there(tag=tag): break
-            shell("input swipe 700 305 300 305 300"); time.sleep(0.5)
-        x, y = middle(find(tag=tag)); shell(f"input swipe {x} {y} {x} {y} 900"); time.sleep(0.8)
-    time.sleep(3.5)
-    hold("tab:desk"); shot("session-menu"); tap(text="Hide tab"); time.sleep(0.8)
-    assert not there(tag="tab:desk") and "desk" in names(), "hiding must only hide"
-    tap(tag="title"); time.sleep(1); shot("sessions")
-    tap(tag="session:desk")
-    until("switched", lambda: phone().startswith("desk-phone-"))
+    time.sleep(4)
+    assert not there(tag="tab:desk"), "it became a tab by itself"
+    tap(tag="new-window"); time.sleep(1); shot("plus-running"); tap(tag="join:desk")
+    until("opened", lambda: phone().startswith("desk-phone-"))
+    time.sleep(4); find(tag="tab:work"); shot("two-sessions")
+    tap(tag="title"); time.sleep(1); shot("sessions"); tap(tag="session-menu:desk"); time.sleep(0.8); shot("session-menu"); tap(tag="close-tab")
+    until("back at work", lambda: phone().startswith("work-phone-"))
+    time.sleep(4)
+    if there(contains="Close sheet"): shell("input keyevent 4"); time.sleep(0.8)
+    assert not there(tag="tab:desk") and "desk" in names(), "closing a tab must only close the tab"
+    tap(tag="new-window"); time.sleep(1); tap(tag="join:desk")
+    until("opened again", lambda: phone().startswith("desk-phone-"))
     time.sleep(4)
     tap(tag="window:0")
     tap(text="Stop session desk on the server"); tap(text="Stop")
@@ -366,6 +390,36 @@ def _():
     until("pasted", lambda: len(pane().strip()) > len(before))
     shell("input keyevent 66")
     tap(desc="Control C"); tap(desc="Hide keyboard")
+
+
+@step("a tap opens a link of an agent, and asks first when the words hide the address")
+def _():
+    # Marked the way Claude Code marks them (OSC 8), one of them longer than the screen is wide, and one plain.
+    long = "https://git.example.com/shop/pull/12/files?w=1&expand=everything&and=more"
+    mark = lambda url, text: f"\\033]8;;{url}\\007{text}\\033]8;;\\007"
+    with open(f"{LAB}/home/links.sh", "w") as f:
+        f.write(f"clear; printf '{mark('https://docs.example.com/x', 'Documentation')}\\n{mark(long, long)}\\nhttps://plain.example.com/a.\\nhttp://localhost:5173/\\n'\n")
+    tap(tag="terminal"); type_text("bash ~/links.sh"); shell("input keyevent 66"); tap(desc="Hide keyboard")
+    until("written", lambda: "localhost:5173" in pane()); time.sleep(1.5); shot("links")
+    def touch(word):
+        """Rows as tmux has them on the phone, so a wrapped address counts as two."""
+        rows = tmux("capture-pane", "-p", "-t", f"={phone()}:").splitlines()
+        row = next(i for i, r in enumerate(rows) if word in r)
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", find(tag="terminal").attrib["bounds"]))
+        wide, high = map(int, tmux("display-message", "-p", "-t", f"={phone()}:", "#{window_width} #{window_height}").split())
+        x, y = x1 + int((x2 - x1) * (rows[row].index(word) + len(word) / 2) / wide), y1 + int((y2 - y1) * (row + 0.5) / high)
+        shell("logcat -c"); shell(f"input tap {x} {y}"); time.sleep(1.5)
+    asked = lambda host: re.search(r"START .*android.intent.action.VIEW.*" + re.escape(host), shell("logcat -d -s ActivityTaskManager:I")) is not None
+    def back():
+        launch(); find(tag="terminal")
+    touch("plain.example"); assert asked("plain.example.com"), "a plain address did not open"; back()
+    touch("git.example"); assert asked("git.example.com"), "a marked address did not open"; back()
+    touch("Documentation"); assert not asked("docs.example.com"), "it opened unasked"
+    find(tag="link-host"); shot("link-sheet"); shell("logcat -c"); tap(tag="link-open"); time.sleep(1)
+    assert asked("docs.example.com"), "the sheet did not open it"; back()
+    touch("localhost"); find(contains="means the server itself"); assert not there(tag="link-open"); shot("link-server")
+    shell("input keyevent 4"); time.sleep(0.8)
+    assert "mInputShown=true" not in shell("dumpsys input_method"), "a tap on a link brought the keyboard up"
 
 
 @step("shortcuts of a real keyboard: next window, larger text")
@@ -431,7 +485,7 @@ def _():
     title = lambda t: tmux("select-pane", "-t", "=agent:", "-T", t)
     title("\u2802 Fix it")
     shell("input keyevent 4"); time.sleep(1); tap(desc="Settings")
-    tap(text="Tell me when an agent stops"); time.sleep(1); shot("alert-switch")
+    reveal("alerts"); tap(tag="alerts"); time.sleep(1); shot("alert-switch")
     shell("input keyevent 4"); time.sleep(0.8); tap(text="Studio box"); find(tag="terminal"); time.sleep(5)
     shell("input keyevent 3"); time.sleep(2); title("\u2733 Fix it")
     until("announced", shown, 60)
@@ -505,7 +559,7 @@ def _():
     tap(text="Studio box"); find(tag="answer:1"); tap(tag="answers-away"); time.sleep(3)
     assert not there(tag="answer:1"), "the buttons came back"
     tmux("send-keys", "-t", f"={phone()}:", "1"); time.sleep(2)
-    tap(desc="More"); tap(text="Read and copy text"); find(tag="clean-text"); find(contains="All tests pass"); shot("agent-text")
+    tap(desc="More"); tap(tag="read-text"); find(tag="clean-text"); find(contains="All tests pass"); shot("agent-text")
     tap(tag="text-raw"); time.sleep(1.5); tap(desc="Back")
     tmux("kill-window", "-t", f"={phone()}:asks"); time.sleep(3)
 
@@ -876,7 +930,7 @@ def _():
     assert phone() == "", "a session was made unasked"
     tap(tag="empty-shell")
     until("started", lambda: phone().startswith("main-phone-"))
-    find(tag="session-chip"); shot("started")
+    find(contains="tmux  "); shot("started")
 
 
 @step("an update to the private signing key keeps the data and shuts out the public key")

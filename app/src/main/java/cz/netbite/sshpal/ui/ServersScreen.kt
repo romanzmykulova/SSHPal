@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Edit
@@ -118,20 +120,7 @@ fun ServersView(
     ) { padding ->
         when {
             servers == null -> Unit
-            servers.isEmpty() -> Column(
-                Modifier.fillMaxSize().padding(padding).padding(32.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(stringResource(R.string.no_servers), style = MaterialTheme.typography.titleLarge)
-                Text(
-                    stringResource(R.string.no_servers_text),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.widthIn(max = 340.dp),
-                )
-                Button({ onEdit(null) }, Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.add_server)) }
-                TextButton(onBring) { Text(stringResource(R.string.transfer_bring)) }
-            }
+            servers.isEmpty() -> NoServers(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()), onEdit, onBring)
             else -> LazyColumn(
                 Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
@@ -142,6 +131,16 @@ fun ServersView(
             }
         }
     }
+}
+
+@Composable
+private fun NoServers(modifier: Modifier, onEdit: (WorkspaceEntity?) -> Unit, onBring: () -> Unit) = Column(
+    modifier.padding(32.dp), Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
+) {
+    Text(stringResource(R.string.no_servers), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
+    Text(stringResource(R.string.no_servers_text), Modifier.widthIn(max = 340.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Button({ onEdit(null) }, Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.add_server)) }
+    TextButton(onBring) { Text(stringResource(R.string.transfer_bring)) }
 }
 
 @Composable
@@ -207,14 +206,7 @@ private fun FestiveServers(
             }
         }
         if (askBattery && servers.isNotEmpty()) item { Box(Modifier.padding(horizontal = 16.dp)) { BatteryHint(onBattery) } }
-        if (servers.isEmpty()) item {
-            Column(Modifier.fillMaxWidth().padding(32.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stringResource(R.string.no_servers), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
-                Text(stringResource(R.string.no_servers_text), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 340.dp))
-                Button({ onEdit(null) }) { Text(stringResource(R.string.add_server)) }
-                TextButton(onBring) { Text(stringResource(R.string.transfer_bring)) }
-            }
-        }
+        if (servers.isEmpty()) item { NoServers(Modifier.fillMaxWidth(), onEdit, onBring) }
         items(servers, key = { it.id }) {
             Box(Modifier.padding(horizontal = 16.dp).snowCap(true, it.id.toInt())) { ServerCard(it, states[it.id] ?: ConnState.Idle, onOpen, onMonitor, onEdit, about) }
         }
@@ -247,7 +239,7 @@ private fun ServerCard(
                 Text(server.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     server.address, style = MonoSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 if (label != null) {
                     Row(

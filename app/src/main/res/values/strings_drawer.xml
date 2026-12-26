@@ -71,9 +71,5 @@
     <string name="readable_page">Shown safely: no scripts, nothing from the internet or from other files. It may look plainer than in a browser.</string>
     <string name="readable_as_text">As text</string>
     <string name="readable_too_much">This page is too much for the phone to show. It can still be saved or shared.</string>
-    <string name="link_open_title">Open this address?</string>
-    <string name="link_not_web">This is not a web address</string>
-    <string name="link_open">Open</string>
-    <string name="link_copy">Copy the address</string>
     <string name="link_not_encrypted">The connection to it is not encrypted (http).</string>
 </resources>

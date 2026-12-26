@@ -1,10 +1,6 @@
 package cz.netbite.sshpal.ui
 
 import android.annotation.SuppressLint
-import android.content.ActivityNotFoundException
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.util.Base64
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
@@ -18,7 +14,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -33,8 +28,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -48,7 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -66,12 +58,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import cz.netbite.sshpal.R
 import cz.netbite.sshpal.drawer.Bit
-import cz.netbite.sshpal.drawer.Links
 import cz.netbite.sshpal.drawer.Markdown
 import cz.netbite.sshpal.drawer.Part
 import cz.netbite.sshpal.drawer.Sort
 import cz.netbite.sshpal.files.Content
-import cz.netbite.sshpal.term.copyPrivately
 import cz.netbite.sshpal.ui.theme.Mono
 import cz.netbite.sshpal.ui.theme.MonoSmall
 import kotlinx.coroutines.Dispatchers
@@ -103,7 +93,7 @@ fun ReadableContent(path: String, content: Content.Text, onText: () -> Unit) {
             if (sort == Sort.Text) MarkdownView(content.lines) { link = it } else PageView(content.lines.joinToString("\n"), sort == Sort.Drawing) { link = it }
         }
     }
-    link?.let { LinkDialog(it) { link = null } }
+    link?.let { LinkQuestion(it) { link = null } }
 }
 
 @Composable
@@ -239,34 +229,4 @@ private fun PageView(source: String, drawing: Boolean, onLink: (String) -> Unit)
         Modifier.fillMaxSize().testTag("page"),
         onRelease = { it.destroy() },
     )
-}
-
-/** Where a link leads, letter by letter, before anything opens. */
-@Composable
-fun LinkDialog(address: String, onClose: () -> Unit) {
-    val context = LocalContext.current
-    val real = remember(address) { Links.real(address) }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text(stringResource(if (real == null) R.string.link_not_web else R.string.link_open_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (real != null) Text(Links.host(real), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                SelectionContainer { Text(cz.netbite.sshpal.files.Paths.shown((real ?: address).take(2000)), Modifier.testTag("link-address"), style = MonoSmall) }
-                if (real?.startsWith("http://") == true) Text(stringResource(R.string.link_not_encrypted), style = MaterialTheme.typography.bodyMedium)
-            }
-        },
-        confirmButton = { if (real != null) Button({ onClose(); openWeb(context, real) }, Modifier.testTag("link-open")) { Text(stringResource(R.string.link_open)) } },
-        dismissButton = {
-            FlowRow(horizontalArrangement = Arrangement.End) {
-                TextButton({ onClose(); copyPrivately(context, real ?: address) }) { Text(stringResource(R.string.link_copy)) }
-                TextButton(onClose) { Text(stringResource(R.string.cancel)) }
-            }
-        },
-    )
-}
-
-private fun openWeb(context: Context, address: String) {
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE)
-    try { context.startActivity(intent) } catch (_: ActivityNotFoundException) { copyPrivately(context, address) }
 }

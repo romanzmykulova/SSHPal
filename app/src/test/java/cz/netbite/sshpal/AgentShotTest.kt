@@ -111,7 +111,7 @@ class AgentShotTest {
             app.repository.save(WorkspaceEntity(name = "Studio box", host = "127.0.0.1", port = port, username = System.getProperty("user.name")!!, defaultCwd = ""))
                 .also { app.repository.keys.savePrivateKey(it, File(lab, "client").readText(), null) }
         }
-        app.settings.update { it.copy(fontSize = 12f, sessionTabs = true) }
+        app.settings.update { it.copy(fontSize = 12f) }
         val nav = Navigator().apply { show(Route.Terminal(id)) }
         rule.activity.runOnUiThread { rule.activity.setContent { SshPalTheme(season, dark) { AppRoot(app, nav) } } }
         val c = app.connections.get(id)
@@ -244,7 +244,7 @@ class AgentShotTest {
         shot("68-text-terminal")
         rule.onNodeWithContentDescription("More").performClick()
         settle(500)
-        rule.onNodeWithText("Read and copy text").performClick()
+        rule.onNodeWithTag("read-text").performClick()
         until("text") { there("clean-text") }
         settle()
         shot("69-text-easy")
