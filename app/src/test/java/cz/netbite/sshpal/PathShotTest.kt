@@ -200,7 +200,9 @@ class PathShotTest {
         shot("p7-inside-$theme")
         tap("pick-this")
         until("back in the form") { !there("pick-this") && said("$sites/Eva's photos") }
-        tap("empty-shell")
+        settle(500)
+        // With large text it stands in a second row, perhaps below the edge.
+        rule.onNodeWithTag("empty-shell").performScrollTo().performClick()
         until("a window there") { app.connections.get(id).windows.value.any { it.path == "$sites/Eva's photos" } }
         until("remembered") { app.settings.usedFolders(id) == listOf("$sites/Eva's photos") }
         newWindow()
