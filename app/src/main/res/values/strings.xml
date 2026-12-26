@@ -136,6 +136,9 @@
     <string name="talks_about">A tap starts “%1$s” in a new session in that folder. There you choose the conversation. If it is still open somewhere else, close it there first.</string>
     <string name="looked">tmux of %1$s, running for %3$s:\n%2$s</string>
     <string name="looked_nothing">No tmux of %1$s runs at\n%2$s</string>
+    <string name="choose_session_title">Choose a session</string>
+    <string name="choose_session">What was open here has ended or does not answer. Nothing else was opened in its place.</string>
+    <string name="choose_session_named">Session “%1$s” has ended or does not answer. Nothing else was opened in its place.</string>
     <string name="no_session_title">tmux is not running</string>
     <string name="no_session_text">Connected, but %1$s has no tmux session here. Start session “main”. It keeps running when the phone leaves.</string>
     <string name="no_session_lost">Session “%1$s”, open here last time, has ended and no other one runs. Start session “main”:</string>
