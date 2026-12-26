@@ -295,7 +295,7 @@ class ServerConnection(
         commands.trySend { runBlocking { exec(tmux.backToLive(base), PROBE_TIMEOUT) } }
     }
 
-    fun paste(text: String) = emulator.pasteText(text)
+    fun paste(text: String) = emulator.pasteText(harmless(text))
 
     /**
      * Types a message and presses Enter. False when another window or terminal was opened in between: there Enter

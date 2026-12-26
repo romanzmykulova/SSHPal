@@ -141,6 +141,11 @@ class TypingTest {
         assertEquals("rm one rm two", pasted.replace("\u001b[200~", "").replace("\u001b[201~", "").replace(Regex("[\r\n]+"), " "))
     }
 
+    @Test fun controlCharactersInTextNeverArrive() {
+        assertEquals("ab\tc", keyboard { commitText("a\u001b\u0003b\tc\u009b", 1) })
+        assertEquals("a[201~b\tc", keyboard { typist.insert("a\u001b[201~b\tc\u0000\u007f\u009b") })
+    }
+
     /** Whatever a keyboard does, the program's line is what the keyboard believes. */
     @Test fun anyEditingLeavesBothWithTheSameText() {
         val words = listOf("a", "ls", "Příliš", "kůň", "e\u0301", "😀", " ", "git", "st")

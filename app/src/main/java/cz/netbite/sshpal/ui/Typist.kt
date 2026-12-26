@@ -5,6 +5,7 @@ import android.view.KeyEvent
 import cz.netbite.sshpal.ui.StickyModifiers.Companion.ALT
 import cz.netbite.sshpal.ui.StickyModifiers.Companion.CTRL
 import cz.netbite.sshpal.ui.StickyModifiers.Companion.SHIFT
+import cz.netbite.sshpal.term.harmless
 import org.connectbot.terminal.TerminalEmulator
 import org.connectbot.terminal.VTermKey
 import java.util.concurrent.Executors
@@ -20,6 +21,9 @@ class Typist(private val emulator: TerminalEmulator, val modifiers: StickyModifi
 
     /** Shift+Enter depends on the program in the window. */
     var onNewline: () -> Unit = { character('\n'.code) }
+
+    /** Several lines that a soft keyboard brings at once, from its own clipboard for example. */
+    var onLines: (String) -> Unit = { paste(it) }
 
     private var accent = 0
 
@@ -57,12 +61,13 @@ class Typist(private val emulator: TerminalEmulator, val modifiers: StickyModifi
     fun move(by: Int) = repeat(kotlin.math.abs(by)) { later { dispatchKey(0, if (by < 0) VTermKey.LEFT else VTermKey.RIGHT) } }
 
     /** Text from a soft keyboard. True when a held Ctrl or Alt turned its beginning into a command. */
-    fun type(text: String): Boolean {
+    fun type(typed: String): Boolean {
+        val text = harmless(typed)
         if (text.isEmpty()) return false
         val mods = modifiers.take()
         if ('\n' in text.dropLast(1) && mods == 0) {
-            // From the keyboard's own clipboard: as pasted text it waits for the person instead of running line by line.
-            paste(text)
+            // From the keyboard's own clipboard: pasted, so that a program can take it as one piece.
+            onLines(text)
             return false
         }
         var first = true
@@ -73,7 +78,7 @@ class Typist(private val emulator: TerminalEmulator, val modifiers: StickyModifi
         return mods != 0
     }
 
-    private fun paste(text: String) = later { pasteText(text) }
+    private fun paste(text: String) = later { pasteText(harmless(text)) }
 
     /** Text that comes from neither a key nor the soft keyboard, after everything typed before it. */
     fun insert(text: String) {

@@ -372,7 +372,7 @@ class Tmux(private val phoneTag: String, val place: TmuxPlace? = null) {
         }
 
         /** A line break would run the command. */
-        fun singleLine(text: String) = text.replace(Regex("[\\r\\n]+"), " ").trim()
+        fun singleLine(text: String) = harmless(text).replace(Regex("\\n+"), " ").trim()
 
         private fun terminalCommand(script: String) =
             "exec env COLORTERM=truecolor sh -c ${shellQuote(script)}"
