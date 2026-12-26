@@ -63,7 +63,7 @@ object Elsewhere {
         person() { { getent passwd "$1" 2>/dev/null || awk -F: -v u="$1" '$3==u' /etc/passwd; } | head -n 1; }
         as() {
           u_=$1; shift
-          if [ "$u_" = "$(id -u)" ]; then command "$@"; return; fi
+          if [ "$u_" = "$(id -u)" ]; then if [ -n "$T" ]; then $T "$@"; else command "$@"; fi; return; fi
           [ "$(id -u)" = 0 ] || return 1
           e_=$(person "$u_"); n_=${e_%%:*}; g_=$(printf '%s\n' "$e_" | cut -d: -f4); h_=$(printf '%s\n' "$e_" | cut -d: -f6)
           case $n_ in ''|-*) return 1;; esac
@@ -72,25 +72,30 @@ object Elsewhere {
           if setpriv --help 2>&1 | grep -q -e --init-groups; then set -- setpriv --reuid="$u_" --regid="$g_" --init-groups "$@"
           elif command -v runuser >/dev/null 2>&1; then set -- runuser -u "$n_" -- "$@"
           else set -- su -s /bin/sh "$n_" -c 'exec "$@"' sh "$@"; fi
-          env -i HOME="${h_:-/}" PATH="$PATH" TERM="${TERM:-xterm-256color}" COLORTERM=truecolor LANG="${LANG:-C.UTF-8}" "$@"
+          $T env -i HOME="${h_:-/}" PATH="$PATH" TERM="${TERM:-xterm-256color}" COLORTERM=truecolor LANG="${LANG:-C.UTF-8}" "$@"
         }
-        T=; timeout 5 true 2>/dev/null && T="timeout 5"
+        T=; timeout -s KILL 5 true 2>/dev/null && T="timeout -s KILL 5"
     """.trimIndent()
 
     /**
      * Put before every command, it makes `tmux` mean the one at [place]. Checked every time: a folder can be gone by
-     * now. `T` limits the time of every call; whoever opens a terminal has to empty it.
+     * now. `T` limits the time of every call, as the login user's own process: what runs as somebody else can be stopped
+     * by him. Whoever opens a terminal has to empty it. A tmux client hands its output over to the server, and that one
+     * can hold it open for ever; so it only gets a pipe that ends with a `cat` of ours.
      */
     fun prelude(place: TmuxPlace): String {
         val socket = shellQuote(place.socket)
         val who = if (place.user == null) "[ \"\$(id -u)\" = ${place.uid} ]" else "[ \"\$(id -u)\" = 0 ] && [ ${place.uid} != 0 ]"
         return "$HELPERS\n{ $who && safe $socket ${place.uid}; } || { printf '%s\\n' ${shellQuote("${place.socket}: $GONE")}; exit 1; }\n" +
-            "tmux() { as ${place.uid} \$T tmux -S $socket \"\$@\"; }"
+            "tmux() {\n" +
+            "if [ -z \"\$T\" ]; then as ${place.uid} tmux -S $socket \"\$@\"; return; fi\n" +
+            "{ r_=\$( { { as ${place.uid} tmux -S $socket \"\$@\" 3>&- 4>&-; echo \$? >&3; } | \$T cat >&4 3>&-; } 3>&1 ); } 4>&1\n" +
+            "return \"\${r_:-1}\"\n}"
     }
 
     /** Reads only. The part another user could slow down comes last: what was said until then counts. */
     fun script(): String = "${Tmux.ENV}\n$HELPERS\n" + $$"""
-        T=; timeout 3 true 2>/dev/null && T="timeout 3"
+        [ -z "$T" ] || T="timeout -s KILL 3"
         uid=$(id -u); ns=$(readlink /proc/self/ns/mnt 2>/dev/null)
         say() { printf '%s' "$1"; shift; for x_; do printf '\t%s' "$x_"; done; printf '\n'; }
         plain() { case $1 in ''|*[[:cntrl:]]*) return 1;; esac; }
@@ -108,7 +113,7 @@ object Elsewhere {
         show() {
           listens "$1" && safe "$1" "$2" || return 0
           say at "$1" "$2" "$3"
-          (as "$2" $T tmux -S "$1" -u list-sessions -F "$$FORMAT") </dev/null 2>/dev/null | $T head -c 60000 | sed 's/^/=/'
+          as "$2" tmux -S "$1" -u list-sessions -F "$$FORMAT" </dev/null 2>/dev/null | $T head -c 60000 | sed 's/^/=/'
           printf '\n'
         }
         say me "$(id -un)" "$uid"; say now "$(date +%s)"
@@ -116,7 +121,10 @@ object Elsewhere {
         [ -n "$d" ] || d=$($T tmux list-sessions 2>&1 | sed -n 's/^no server running on //p; s/^error connecting to \(.*\) (.*/\1/p' | head -n 1)
         [ -n "$d" ] || d=${TMUX_TMPDIR:-/tmp}/tmux-$uid/default
         plain "$d" && say usual "$d"
-        for p in /proc/[0-9]*; do
+        # All of them in one reading: somebody else may have thousands of processes to be waded through.
+        own=$(grep -s '^Uid:' /proc/[0-9]*/status | awk -v u="$uid" '$2 == u && $3 == u && $4 == u && $5 == u { split($1, a, "/"); print a[3] }')
+        for p in $own; do
+          p=/proc/$p
           { read -r c < "$p/comm"; } 2>/dev/null || continue
           case $c in claude|codex) ;; *) continue;; esac
           mine "${p#/proc/}" || continue
@@ -131,24 +139,26 @@ object Elsewhere {
         {
           printf '%s\n' "$d"
           for f in "${TMUX_TMPDIR:-/tmp}/tmux-$uid"/* "/tmp/tmux-$uid"/*; do [ -S "$f" ] && printf '%s\n' "$f"; done | head -n 20
-          grep -ls 'TMUX=/' /proc/[0-9]*/environ 2>/dev/null | head -n 400 | while read -r f; do
+          for p in $own; do printf '/proc/%s/environ\n' "$p"; done | xargs grep -ls 'TMUX=/' 2>/dev/null | while read -r f; do
             p=${f#/proc/}; p=${p%/environ}; mine "$p" || continue
             v=$(tr '\0' '\n' < "$f" 2>/dev/null | sed -n 's/^TMUX=//p' | head -n 1)
             v=${v%,*}; q=${v##*,}; s=${v%,*}
             case $q in ''|*[!0-9]*) continue;; esac
             plain "$s" && printf '%s %s\n' "$s" "$q"
-          done | sort -u | while read -r s q; do mine "$q" && holds "$q" "$s" && printf '%s\n' "$s"; done | head -n 20
+          done | sort -u | while read -r s q; do
+            case $(readlink "/proc/$q/exe" 2>/dev/null) in */tmux*) ;; *) continue;; esac
+            mine "$q" && holds "$q" "$s" && printf '%s\n' "$s"
+          done | head -n 20
         } 2>/dev/null | grep -E '^/[A-Za-z0-9_./@:+-]+$' | awk '!seen[$0]++' | while read -r s; do show "$s" "$uid" ''; done
         if [ "$uid" = 0 ]; then
-          for f in /tmp/tmux-[1-9]*; do
-            u=${f#/tmp/tmux-}; case $u in *[!0-9]*) continue;; esac
+          # Only folders that belong to the user in their name; anybody can make thousands of others.
+          # Users from the list come first, so that folders of numbers nobody has cannot use up the places.
+          printf '%s\n' /tmp/tmux-[1-9]* | grep -E '^/tmp/tmux-[1-9][0-9]{0,9}$' | xargs stat -c '%u %n' 2>/dev/null |
+            awk '$2 == "/tmp/tmux-" $1 { print $1 }' | { { getent passwd 2>/dev/null || cat /etc/passwd; } | cut -d: -f3 | sed 's/^/known /'; cat; } |
+            awk '$1 == "known" { k[$2] = 1; next } k[$1] { print; next } { rest[++n] = $1 } END { for (i = 1; i <= n && i <= 50; i++) print rest[i] }' | while read -r u; do
             n=$(person "$u" | cut -d: -f1); plain "$n" || continue
-            k=0
-            for s in "$f"/*; do
-              printf '%s\n' "$s" | grep -qE '^/[A-Za-z0-9_./@:+-]+$' && [ -S "$s" ] || continue
-              k=$((k+1)); [ $k -le 5 ] || break
-              show "$s" "$u" "$n"
-            done
+            awk -v d="/tmp/tmux-$u/" '$4 == "00010000" && index($8, d) == 1 { print $8 }' /proc/net/unix 2>/dev/null |
+              grep -E '^/[A-Za-z0-9_./@:+-]+$' | sort -u | while read -r s; do [ -S "$s" ] && printf '%s\n' "$s"; done | head -n 5 | while read -r s; do show "$s" "$u" "$n"; done
           done
         else
           awk '$4 == "00010000" && $8 ~ /^\/tmp\/tmux-[0-9]+\/[^\/]+$/ { split($8, a, "/"); print substr(a[3], 6) }' /proc/net/unix 2>/dev/null | sort -u | head -n 20 | while read -r u; do

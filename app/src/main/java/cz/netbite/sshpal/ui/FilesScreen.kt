@@ -155,7 +155,7 @@ fun FilesScreen(app: SshPalApp, nav: Navigator, serverId: Long, places: Places) 
             nav.back()
         },
         window = { folder ->
-            if (hasTmux) desk.connection.newWindow(folder)
+            if (hasTmux) desk.connection.newWindow(folder, place = desk.connection.place)
             else {
                 desk.connection.paste("cd " + Paths.typed(folder))
                 app.typedNotice.value = true

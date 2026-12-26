@@ -24,6 +24,13 @@ class SshLink internal constructor(private val client: SSHClient) {
     // sshd allows ten channels per connection by default.
     private val permits = Semaphore(4)
 
+    /** The library answers with an [IllegalStateException] when the line went down a moment ago; that is a lost line like any other. */
+    private fun session(): Session = try {
+        client.startSession()
+    } catch (e: IllegalStateException) {
+        throw java.io.IOException(e)
+    }
+
     val isOpen: Boolean get() = client.isConnected && client.isAuthenticated
 
     /**
@@ -32,9 +39,10 @@ class SshLink internal constructor(private val client: SSHClient) {
      */
     suspend fun exec(script: String, timeoutMs: Long = 15_000): ExecResult = permits.withPermit {
         withContext(Dispatchers.IO) {
-            val session = client.startSession()
+            val session = session()
             var finished = false
             var timedOut = false
+            val out = ByteArrayOutputStream()
             val watchdog = launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
                     delay(timeoutMs)
@@ -46,7 +54,6 @@ class SshLink internal constructor(private val client: SSHClient) {
             try {
                 val command = session.exec("sh -s")
                 command.outputStream.use { it.write("{\n$script\n} </dev/null 2>&1\n".toByteArray()) }
-                val out = ByteArrayOutputStream()
                 val buffer = ByteArray(16 * 1024)
                 while (true) {
                     val n = command.inputStream.read(buffer)
@@ -56,7 +63,7 @@ class SshLink internal constructor(private val client: SSHClient) {
                 if (!timedOut) runCatching { command.join(2, TimeUnit.SECONDS) }
                 ExecResult(command.exitStatus, out.toString("UTF-8").trimEnd('\n', '\r'), timedOut)
             } catch (e: java.io.IOException) {
-                if (timedOut) ExecResult(null, "", true) else throw e
+                if (timedOut) ExecResult(null, out.toString("UTF-8").trimEnd('\n', '\r'), true) else throw e
             } finally {
                 finished = true
                 watchdog.cancel()
@@ -67,7 +74,7 @@ class SshLink internal constructor(private val client: SSHClient) {
 
     /** Starts [command] on a terminal of the given size. */
     suspend fun openTerminal(command: String, columns: Int, rows: Int): TerminalChannel = withContext(Dispatchers.IO) {
-        val session = client.startSession()
+        val session = session()
         session.allocatePTY("xterm-256color", columns, rows, 0, 0, emptyMap())
         TerminalChannel(session, session.exec(command))
     }

@@ -95,7 +95,7 @@ import kotlinx.coroutines.launch
 /** What the monitor's rows can ask for. Commands are only typed into the terminal, never run from here. */
 interface MonitorActions {
     fun type(command: String)
-    fun openTerminal(session: String?)
+    fun openTerminal(session: TmuxSession?)
     fun checkNow()
     fun addCheck()
     fun editCheck(id: Long)
@@ -138,12 +138,12 @@ fun MonitorScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
             val needsRoot = command.startsWith("systemctl restart") || command.startsWith("journalctl")
             // A saved command that restarts the same service is the person's own, better way.
             val own = command.takeIf { it.startsWith("systemctl restart ") }?.let { c -> commands.firstOrNull { c.removeSuffix(".service") in it.command }?.command }
-            connection.newWindow(server?.defaultCwd.orEmpty(), own ?: if (needsRoot && !root) "sudo $command" else command)
+            connection.newWindow(server?.defaultCwd.orEmpty(), own ?: if (needsRoot && !root) "sudo $command" else command, place = connection.place)
             app.typedNotice.value = true
             nav.show(Route.Terminal(serverId))
         }
-        override fun openTerminal(session: String?) {
-            if (session != null) connection.switchSession(session)
+        override fun openTerminal(session: TmuxSession?) {
+            if (session != null) connection.switchSession(session.name, place = session.place)
             nav.show(Route.Terminal(serverId))
         }
         override fun checkNow() = refresh()
@@ -549,7 +549,7 @@ private fun WorkPanel(sessions: List<TmuxSession>, machine: Machine?, actions: M
     sessions.forEachIndexed { i, s ->
         if (i > 0) Divider()
         Row(
-            Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(R.string.open_terminal)) { actions.openTerminal(s.name) }.padding(horizontal = 14.dp, vertical = 11.dp),
+            Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(R.string.open_terminal)) { actions.openTerminal(s) }.padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Icon(Icons.Outlined.Terminal, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)

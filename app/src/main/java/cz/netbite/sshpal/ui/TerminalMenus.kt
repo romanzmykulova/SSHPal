@@ -165,6 +165,8 @@ fun TerminalMenus(
 ) {
     val scope = rememberCoroutineScope()
     val close = { show(null) }
+    // The question on the screen is about this one, whatever is open when it is answered.
+    val place = remember(menu) { connection.place }
     val folder = server?.defaultCwd.orEmpty()
     val startCommand = server?.startCommand.orEmpty()
     // The open window's folder first: that is where the next one is most often wanted.
@@ -195,7 +197,7 @@ fun TerminalMenus(
                     trailing = { IconButton({ show(TerminalMenu.Command(c)) }) { Icon(Icons.Outlined.Edit, stringResource(R.string.edit)) } },
                 ) {
                     close()
-                    connection.newWindow(folder, c.command)
+                    connection.newWindow(folder, c.command, place = place)
                     app.typedNotice.value = true
                 }
             }
@@ -228,7 +230,7 @@ fun TerminalMenus(
             val seen by connection.sessionsSeen.collectAsState()
             LaunchedEffect(Unit) { connection.refreshOverview() }
             MenuTitle(if (session == null) stringResource(R.string.new_window) else stringResource(R.string.new_window_in, session))
-            StartForm(folder, folders, startCommand, Modifier.padding(horizontal = 20.dp)) { where, text -> close(); connection.newWindow(where, text, run = true) }
+            StartForm(folder, folders, startCommand, Modifier.padding(horizontal = 20.dp)) { where, text -> close(); connection.newWindow(where, text, run = true, place = place) }
             if (session != null) {
                 val others = seen?.sessions.orEmpty().filter { it.first.name != session }
                 if (others.isNotEmpty()) MenuTitle(stringResource(R.string.join_session), Modifier.padding(top = 14.dp))
@@ -314,10 +316,10 @@ fun TerminalMenus(
             look?.let {
                 ElsewhereView(
                     it, connection.place, true, Modifier.padding(horizontal = 20.dp).padding(top = 10.dp),
-                    onJoin = { place, s -> close(); connection.switchSession(s.name, place = place) },
+                    onJoin = { there, s -> close(); connection.switchSession(s.name, place = there) },
                 ) { where ->
                     close()
-                    connection.newSession(Tmux.freeName(where, seen?.sessions.orEmpty().map { (s, _) -> s.name }), where, RESUME, run = true)
+                    connection.newSession(Tmux.freeName(where, seen?.sessions.orEmpty().map { (s, _) -> s.name }), where, RESUME, run = true, place = place)
                 }
             }
             Row(
@@ -341,7 +343,7 @@ fun TerminalMenus(
                 )
                 StartForm(folder, folders, startCommand, enabled = !exists) { where, text ->
                     close()
-                    connection.newSession(Tmux.sessionName(name).ifEmpty { Tmux.freeName(where, taken) }, where, text, run = true)
+                    connection.newSession(Tmux.sessionName(name).ifEmpty { Tmux.freeName(where, taken) }, where, text, run = true, place = place)
                 }
             }
         }

@@ -235,8 +235,8 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
 
     val desk = remember(connection) { app.desks.get(serverId) }
     /** Where the person was when the upload began; a path must not land in another program. */
-    var attachedIn by remember { mutableStateOf<String?>(null) }
-    fun here() = windows.firstOrNull { it.active }?.id
+    var attachedIn by remember { mutableStateOf<Pair<String, TmuxPlace?>?>(null) }
+    fun here() = windows.firstOrNull { it.active }?.let { it.id to it.place }
     fun give(path: String) = if (composer) draft = withPath(draft, path) else typist.insert("$path ")
 
     fun paste() {
@@ -282,7 +282,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
             Shortcut.NextWindow -> window(1)
             Shortcut.PreviousWindow -> window(-1)
             Shortcut.Window -> windows.getOrNull(e.keyCode - KeyEvent.KEYCODE_1)?.let(connection::selectWindow)
-            Shortcut.NewWindow -> if (state.hasLink) connection.newWindow(windows.firstOrNull { it.active }?.path ?: server?.defaultCwd.orEmpty())
+            Shortcut.NewWindow -> if (state.hasLink) connection.newWindow(windows.firstOrNull { it.active }?.path ?: server?.defaultCwd.orEmpty(), place = connection.place)
             Shortcut.Larger -> size(fontSize + 1)
             Shortcut.Smaller -> size(fontSize - 1)
             Shortcut.Message -> compose(!composer)
@@ -310,7 +310,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
                 onMenu = { menu = TerminalMenu.Window(it) },
                 onSession = { connection.switchSession(it.name, place = it.place) },
                 onSessionMenu = { menu = TerminalMenu.Session(it) },
-                onStart = { connection.newWindow(server?.defaultCwd.orEmpty(), server?.startCommand, run = true) },
+                onStart = { connection.newWindow(server?.defaultCwd.orEmpty(), server?.startCommand, run = true, place = connection.place) },
                 onNew = { menu = TerminalMenu.NewWindow },
                 onAll = { menu = TerminalMenu.Sessions() },
             )
@@ -343,7 +343,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
             (state as? ConnState.NoSession)?.let { none ->
                 val look by connection.look.collectAsStateWithLifecycle()
                 NoSessionPanel(none, server, look, onJoin = { place, s -> connection.switchSession(s.name, place = place) }) { folder, text ->
-                    connection.newSession(connection.freeName(if (text == RESUME) folder else ""), folder, text, run = true)
+                    connection.newSession(connection.freeName(if (text == RESUME) folder else ""), folder, text, run = true, place = null)
                 }
             }
             ConnectionProblem(

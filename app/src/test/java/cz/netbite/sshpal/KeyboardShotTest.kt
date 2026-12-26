@@ -326,7 +326,7 @@ class KeyboardShotTest {
         val c = open()
         repeat(6) { round ->
             c.selectWindow(c.windows.value.first())
-            c.newWindow("")
+            c.newWindow("", place = null)
             until("round $round: ${c.windows.value.map { it.index to it.active }}") { c.windows.value.size == 4 + round }
             settle(400)
             runBlocking(kotlinx.coroutines.Dispatchers.IO) { c.refreshWindows() }

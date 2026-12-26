@@ -128,7 +128,7 @@ class LabTest {
         if (c.state.value is ConnState.AskTrust) c.answerTrust(trust)
         until("decided") { c.state.value.let { it.hasLink || it is ConnState.Failed } }
         if (start && c.state.value is ConnState.NoSession) {
-            c.newSession("main", "")
+            c.newSession("main", "", place = null)
             until("started") { c.state.value == ConnState.Connected }
         }
         return c
@@ -192,6 +192,15 @@ class LabTest {
             c.closeWindow(window)
             c.endSession(session, listOf(session))
             c.renameSession(session, "mine")
+            // A form that was open for the other tmux: its command was meant for that user, in that folder.
+            c.newWindow("/tmp", "touch ${box.path}/ran-window", run = true, place = found.place)
+            Thread.sleep(2500)
+            assertEquals("nothing was made of the window", listOf("home"), sessions())
+            c.newSession("late", "/tmp", "touch ${box.path}/ran-session", run = true, place = found.place)
+            Thread.sleep(2500)
+            assertEquals("nothing was made of it", listOf("home"), sessions())
+            assertEquals("and nothing ran", listOf<String>(), box.list()!!.filter { it.startsWith("ran") })
+            assertEquals("nor will it be joined by itself", null, host.place)
             c.switchSession("work", place = found.place)
             Thread.sleep(1500)
             c.switchSession("nothing", place = null)
@@ -208,8 +217,17 @@ class LabTest {
             try {
                 c.switchSession("frozen", place = found.place)
                 until("a tmux that does not answer holds nobody", 20) { c.state.value == ConnState.NoSession("frozen", restarted = false, choose = true) }
+                // The other way round: a tap on a tmux that keeps quiet, and then a start of one's own.
+                c.switchSession("frozen", place = found.place)
+                Thread.sleep(700)
+                assertEquals("the screen still shows the usual one", null, c.place)
+                c.newWindow("/tmp", "touch ${box.path}/ran-meanwhile", run = true, place = c.place)
+                c.newSession("home", "/tmp", "echo own-\$((40+2))", run = true, place = null)
+                until("made here, beside the old one", 20) { c.state.value == ConnState.Connected && c.session.value == "home-2" && c.place == null && "own-42" in screen() }
+                assertFalse(File(box, "ran-meanwhile").exists())
                 c.switchSession("home", place = null)
-                until("and the other one still works") { c.state.value == ConnState.Connected && c.session.value == "home" }
+                until("and the old one still works") { c.state.value == ConnState.Connected && c.session.value == "home" }
+                tmux("kill-session", "-t", "=home-2")
             } finally {
                 sh("kill", "-CONT", pid)
             }
@@ -220,13 +238,59 @@ class LabTest {
         }
     }
 
+    /** The line goes down between a question and the terminal: that must reach the app as a lost line, not end it. */
+    @Test fun aLineThatIsGoneIsLostAndNoCrash() = runBlocking<Unit> {
+        val link = (host.connect(host.server, null, { true }, { _, _ -> null }) as ConnectOutcome.Success).link
+        assertEquals("yes", link.exec("echo yes").output)
+        link.close()
+        val end = System.currentTimeMillis() + 5_000
+        while (link.isOpen && System.currentTimeMillis() < end) Thread.sleep(50)
+        for (use in listOf<suspend () -> Any?>({ link.exec("echo no") }, { link.openTerminal("true", 80, 24) }, { link.openSftp() })) {
+            val thrown = runCatching { use() }.exceptionOrNull()
+            assertTrue("$thrown", thrown is java.io.IOException)
+        }
+    }
+
+    /** The line drops when the session is made and its command perhaps started already. */
+    @Test fun whatWasStartedOnceIsNotStartedAgain() {
+        val count = File(java.nio.file.Files.createTempDirectory("sshpal-once").toFile(), "count")
+        val c = connect(start = false)
+        c.newSession("once", "/tmp", "echo x >> ${count.path}", run = true, place = null)
+        until("made") { "once" in sessions() }
+        server("cut")
+        until("joined", 30) { c.state.value == ConnState.Connected && c.session.value == "once" || (c.state.value as? ConnState.NoSession)?.choose == true }
+        Thread.sleep(1500)
+        assertEquals(listOf("once"), sessions().filter { "phone" !in it })
+        assertTrue("${count.takeIf { it.exists() }?.readText()}", !count.exists() || count.readLines().size == 1)
+        count.parentFile!!.deleteRecursively()
+    }
+
+    /** While the line was down somebody ended the open session; another one runs. */
+    @Test fun aDropDoesNotLeadIntoAnotherSession() {
+        tmux("new-session", "-d", "-s", "other")
+        Thread.sleep(1100)
+        tmux("new-session", "-d", "-s", "work")
+        val c = connect()
+        assertEquals("work", c.session.value)
+        host.online = false
+        server("down")
+        until("down") { c.state.value is ConnState.Reconnecting }
+        tmux("kill-session", "-t", "=work")
+        tmux("list-sessions", "-F", "#{session_name}").lines().filter { it.startsWith("work") }.forEach { tmux("kill-session", "-t", "=$it") }
+        host.online = true
+        server("start")
+        c.checkNow()
+        until("asks", 30) { c.state.value == ConnState.NoSession("work", restarted = false, choose = true) }
+        assertEquals(listOf("other"), sessions())
+    }
+
     @Test fun asksBeforeItStartsTmuxAndJoinsWhatAComputerStarts() {
         host.last = "work" to 1_000L
         val c = connect(start = false)
         assertEquals("the server started after 1970", ConnState.NoSession("work", restarted = true), c.state.value)
         assertEquals("nothing is made unasked", listOf<String>(), sessions().filter { "phone" in it || it == "main" })
         assertEquals("commands work without a session", 0, runBlocking { c.exec("true") }!!.exit)
-        c.newSession("shop", "/tmp", "echo in-\$PWD-\$((40+2))", run = true)
+        c.newSession("shop", "/tmp", "echo in-\$PWD-\$((40+2))", run = true, place = null)
         until("started there") { c.state.value == ConnState.Connected && screen().contains("in-/tmp-42") }
         assertEquals(listOf("shop", "shop-phone-test"), sessions())
         type(c, "exit")
@@ -487,7 +551,7 @@ class LabTest {
     @Test fun switchesCreatesRenamesAndEndsSessions() {
         tmux("new-session", "-d", "-s", "a")
         val c = connect()
-        c.newSession("b", "")
+        c.newSession("b", "", place = null)
         until("b made") { c.session.value == "b" && c.state.value == ConnState.Connected }
         until("a is alone") { sessions() == listOf("a", "b", "b-phone-test") }
         c.renameSession(runBlocking { c.sessions() }.first.first { it.name == "b" }, "beta x")
@@ -589,13 +653,13 @@ class LabTest {
     @Test fun typesACommandWithoutRunningIt() {
         tmux("new-session", "-d", "-s", "work")
         val c = connect()
-        c.newWindow("/tmp", "echo it's \$HOME\nrm x")
+        c.newWindow("/tmp", "echo it's \$HOME\nrm x", place = null)
         until("typed") { screen().contains("echo it's \$HOME rm x") }
         Thread.sleep(500)
         assertFalse(screen().contains("it's $lab"))
         assertTrue(screen().contains("/tmp"))
         assertEquals("the computer stays", "0", tmux("display-message", "-p", "-t", "=work:", "#{window_index}"))
-        c.newWindow("~", "echo started-\$((40+2))", run = true)
+        c.newWindow("~", "echo started-\$((40+2))", run = true, place = null)
         until("ran") { screen().contains("started-42") }
     }
 

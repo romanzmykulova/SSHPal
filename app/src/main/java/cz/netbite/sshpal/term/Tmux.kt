@@ -231,7 +231,8 @@ class Tmux(private val phoneTag: String, val place: TmuxPlace? = null) {
             }
         }
         // The shell outlives the terminal for a moment, also when the connection is cut, and tidies up after it.
-        val run = if (place == null) command else "tmux has-session -t ${shellQuote(base?.id ?: "=$baseName")} || exit 1; K=\$T; T=; $command; T=\$K"
+        // A session that ended a moment ago would come back empty; a terminal has no time limit.
+        val run = "tmux has-session -t ${shellQuote(base?.id ?: "=$baseName")} 2>/dev/null || exit 1; " + if (place == null) command else "K=\$T; T=; $command; T=\$K"
         return AttachPlan.Tmux(baseName, prepare.toString(), terminalCommand("$env; trap : HUP; $run; ${endScrolled(baseName)}"))
     }
 
@@ -360,8 +361,10 @@ class Tmux(private val phoneTag: String, val place: TmuxPlace? = null) {
         /** A name for a session nobody named: its folder, or "main", with a number when taken. */
         fun freeName(folder: String, taken: Collection<String>): String {
             val base = sessionName(folder.trim().trimEnd('/').substringAfterLast('/')).takeUnless { it.isEmpty() || it == "~" } ?: "main"
-            return generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base-$it" }.first { it !in taken }
+            return unused(base, taken)
         }
+
+        fun unused(name: String, taken: Collection<String>) = generateSequence(1) { it + 1 }.map { if (it == 1) name else "$name-$it" }.first { it !in taken }
 
         /** A command shell without a profile misses the usual places on some systems, and a language: without one, shells mangle diacritics. */
         const val ENV = "PATH=\"\$PATH:/usr/local/bin:/opt/homebrew/bin:\$HOME/.local/bin\"; export PATH; unset TMUX; " +

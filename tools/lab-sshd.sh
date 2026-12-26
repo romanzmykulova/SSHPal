@@ -12,7 +12,9 @@ stop() {
   return 0
 }
 start() {
-  mkdir -p "$dir/home" "$tmux_dir"; chmod 700 "$tmux_dir"
+  mkdir -p "$dir/home" "$tmux_dir"
+  # The app trusts no socket below a folder that others can write to, and a umask of 002 would make this one such.
+  chmod 700 "$dir" "$tmux_dir"
   for t in ed25519 rsa; do [ -f "$dir/host_$t" ] || ssh-keygen -q -t $t -N '' -C lab -f "$dir/host_$t"; done
   [ -f "$dir/client" ] || ssh-keygen -q -t ed25519 -N '' -C lab-client -f "$dir/client"
   chmod 600 "$dir"/host_* "$dir/client"

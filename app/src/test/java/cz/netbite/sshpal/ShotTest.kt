@@ -456,7 +456,7 @@ class ShotTest {
 
     private val none = object : MonitorActions {
         override fun type(command: String) = Unit
-        override fun openTerminal(session: String?) = Unit
+        override fun openTerminal(session: cz.netbite.sshpal.term.TmuxSession?) = Unit
         override fun checkNow() = Unit
         override fun addCheck() = Unit
         override fun editCheck(id: Long) = Unit

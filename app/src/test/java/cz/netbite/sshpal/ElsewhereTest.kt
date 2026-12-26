@@ -186,6 +186,38 @@ class ElsewhereTest {
         }
     }
 
+    /** The answer passes through a pipe of ours; its end and its exit code still count. */
+    @Test fun commandsAtAPlaceAnswerAsUsual() {
+        run("tmux -L second new-session -d -s work")
+        val env = "${Tmux.ENV}\n${Elsewhere.prelude(TmuxPlace("$box/tmux-$uid/second", uid, null))}\n"
+        assertEquals(0 to "work", run(env + "tmux list-sessions -F '#{session_name}'"))
+        assertEquals(0 to "yes no", run(env + "tmux has-session -t =work && printf 'yes '; tmux has-session -t =none 2>/dev/null || printf no"))
+        assertEquals(0 to "WORK", run(env + "tmux list-sessions -F '#{session_name}' | tr a-z A-Z"))
+        assertEquals(0 to "[work]", run(env + "x=\$(tmux list-sessions -F '#{session_name}'); echo \"[\$x]\""))
+        assertEquals("one that has no time limit", 0 to "work", run(env + "T=; tmux list-sessions -F '#{session_name}'"))
+    }
+
+    /** Ended, while others run: the server lives, so only the question before the join helps. */
+    @Test fun joiningNeverMakesASession() {
+        run("tmux new-session -d -s home; tmux new-session -d -s work")
+        val plan = tmux.plan(tmux.parseProbe(run(tmux.probeScript()).second), "work", null, null, "") as AttachPlan.Tmux
+        run("tmux kill-session -t =work")
+        terminal(plan.command)
+        Thread.sleep(1500)
+        assertEquals("home", run("tmux list-sessions -F '#{session_name}'").second)
+    }
+
+    /** Whoever floods the machine must not be able to hide a tmux. */
+    @Test fun manyLiarsHideNothing() {
+        run("tmux -S '$box/true.sock' new-session -d -s true; sleep 0.5")
+        val crowd = (1..450).map { ProcessBuilder("sleep", "60").apply { environment()["TMUX"] = "/x$it,1,0" }.start() }
+        try {
+            assertEquals(listOf("$box/true.sock"), mine(look()).mapNotNull { it.place?.socket })
+        } finally {
+            crowd.forEach { it.destroy() }
+        }
+    }
+
     @Test fun aHangingTmuxHoldsNothingUp() {
         run("tmux -L second new-session -d -s work; tmux -L stuck new-session -d -s never")
         val pid = run("tmux -L stuck display-message -p '#{pid}'").second

@@ -93,7 +93,10 @@ class ServerConnection(
 ) {
     /** Changes only between two terminals, in the loop. */
     @Volatile private var tmux: Tmux = tmux
-    val place: TmuxPlace? get() = tmux.place
+
+    /** The tmux of what is on the screen; [tmux] may be on its way to another one already. */
+    @Volatile private var shown: TmuxPlace? = null
+    val place: TmuxPlace? get() = shown
 
     private val looking = Mutex()
     private val _look = MutableStateFlow<Look?>(null)
@@ -196,6 +199,7 @@ class ServerConnection(
             if (session != null) switchSession(session) else checkNow()
             return
         }
+        shown = null
         want = Want(host.lastPlace(serverId), session)
         choosing = false
         windowId = null
@@ -300,7 +304,7 @@ class ServerConnection(
     /** True when the server listed them. */
     suspend fun refreshWindows(): Boolean {
         val asked = tmux
-        val base = _session.value ?: return false
+        val base = _session.value?.takeIf { asked.place == shown } ?: return false
         val result = exec(asked.windowsScript(base)) ?: return false
         val list = if (result.exit == 0) asked.parseWindows(result.output) else emptyList()
         // An answer that comes late is about another session or another tmux.
@@ -352,10 +356,15 @@ class ServerConnection(
         commands.trySend { runBlocking { exec(here.selectWindow(base, window.id, leaving = _scrolled.value), PROBE_TIMEOUT) } }
     }
 
-    fun newWindow(folder: String, text: String? = null, run: Boolean = false, name: String? = null) {
+    /** @param place the tmux the person was looking at when he was asked; another one may be open by now */
+    fun newWindow(folder: String, text: String? = null, run: Boolean = false, name: String? = null, place: TmuxPlace?) {
+        if (place != shown || tmux.place != shown) {
+            _messages.tryEmit(MOVED)
+            return
+        }
         val here = tmux
         val base = _session.value
-        if (_state.value is ConnState.NoSession) return newSession(freeName(""), folder, text, run)
+        if (_state.value is ConnState.NoSession) return newSession(freeName(""), folder, text, run, place = null)
         if (base == null) {
             if (text != null) send((Tmux.singleLine(text) + if (run) "\r" else "").toByteArray())
             return
@@ -406,7 +415,7 @@ class ServerConnection(
 
     /** Joins another session over the same connection, at [window] if given. One that is gone is not made again. */
     fun switchSession(name: String, window: TmuxWindow? = null, place: TmuxPlace? = this.place) {
-        if (name == _session.value && place == this.place && _state.value == ConnState.Connected) {
+        if (name == _session.value && place == this.place && want == null && _state.value == ConnState.Connected) {
             window?.let(::selectWindow)
             return
         }
@@ -423,7 +432,7 @@ class ServerConnection(
     }
 
     /** Makes a session and joins it; [text] is typed there and only [run] presses Enter. */
-    fun newSession(name: String, folder: String, text: String? = null, run: Boolean = false) {
+    fun newSession(name: String, folder: String, text: String? = null, run: Boolean = false, place: TmuxPlace?) {
         go(Want(place, name, start = Start(folder, text, run)))
     }
 
@@ -559,7 +568,7 @@ class ServerConnection(
     private suspend fun serve(current: SshLink, server: WorkspaceEntity, onConnected: () -> Unit): End {
         while (true) {
             switching = false
-            val ask = want
+            var ask = want
             if (ask != null) {
                 change(ask.place)
                 windowId = ask.window
@@ -577,9 +586,13 @@ class ServerConnection(
             if (here.place == null && (probe.timedOut || !state.installed && !state.missing)) return End.Lost
             val own = here.ownSessions(state)
             if (state.now > 0) clockOffset = state.now - System.currentTimeMillis() / 1000
-            val missing = ask?.name != null && ask.start == null && own.none { it.name == ask.name }
+            // Without a tap nobody is led into a session he did not have open: not after a drop, and not into another
+            // user's tmux because it was open here once.
+            val known = if (choosing) null else _session.value ?: host.lastSession(serverId)?.first?.takeIf { here.place?.user != null }
+            val expected = if (ask?.start != null) null else ask?.name ?: known
+            val missing = expected != null && own.isNotEmpty() && own.none { it.name == expected }
             if (if (here.place != null) probe.timedOut || own.isEmpty() || missing else state.installed && missing) {
-                leave(ask, ask?.name ?: _session.value)
+                leave(ask, expected)
                 continue
             }
             if (state.installed && ask?.start == null && (own.isEmpty() || choosing && ask == null)) {
@@ -593,7 +606,8 @@ class ServerConnection(
             }
             val plan = here.plan(
                 state,
-                ask?.name,
+                // A new one never turns out to be an old one: what was to be started there would be lost.
+                if (ask?.start != null) ask.name?.let { Tmux.unused(it, own.map { s -> s.name }) } else ask?.name,
                 // After a drop the same session wins over a more recently used one.
                 _session.value?.let { it to Long.MAX_VALUE } ?: host.lastSession(serverId),
                 windowId,
@@ -601,6 +615,11 @@ class ServerConnection(
                 ask?.start?.text,
                 ask?.start?.run == true,
             )
+            // From here on only a join: when the line drops after the command was started, it must not start again.
+            if (ask?.start != null && plan is AttachPlan.Tmux) Want(here.place, plan.session).let { join ->
+                if (want === ask) want = join
+                ask = join
+            }
             val channel = try {
                 if (plan.prepare.isNotBlank()) {
                     val prepared = current.exec(plan.prepare)
@@ -623,6 +642,7 @@ class ServerConnection(
                 return End.Lost
             }
             _hasTmux.value = plan is AttachPlan.Tmux
+            shown = here.place
             _session.value = (plan as? AttachPlan.Tmux)?.session
             choosing = false
             terminal = channel
@@ -651,13 +671,14 @@ class ServerConnection(
     private fun leave(ask: Want?, name: String?) {
         if (want === ask) want = null
         change(null)
+        host.rememberPlace(serverId, null)
         choosing = true
         gone = name
     }
 
     /** Window numbers mean something else there. */
     private fun change(place: TmuxPlace?) {
-        if (place == this.place) return
+        if (place == tmux.place) return
         tmux = tmux.at(place)
         windowId = null
         wasWorking.clear()
@@ -677,6 +698,7 @@ class ServerConnection(
         val restarted = last != null && last.second != Long.MAX_VALUE && state.upSeconds != null && state.now - state.upSeconds > last.second
         val lost = _session.value ?: last?.first
         _hasTmux.value = true
+        this.shown = null
         _session.value = null
         _windows.value = emptyList()
         _panes.value = emptyList()
@@ -778,6 +800,7 @@ class ServerConnection(
         private const val PROBE_TIMEOUT = 4_000L
         private const val QUIET = 5_000L
         private const val STABLE_AFTER = 10_000L
+        private const val MOVED = "Another tmux is open by now. Nothing was started."
         private const val PROBE_LIMIT = 15_000L
 
         /** Another user can hold his tmux up for as long as he likes. */
