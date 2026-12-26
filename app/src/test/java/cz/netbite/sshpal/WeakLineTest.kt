@@ -267,7 +267,6 @@ class WeakLineTest {
         assertFalse("typed into the window the person had left", "echo tab" in pane(0))
     }
 
-    @org.junit.Ignore("Fails: selectWindow does not look at the answer yet")
     @Test fun whatIsTypedAfterATapOnAVanishedTabReachesNoOtherWindow() {
         val c = work()
         val gone = c.windows.value[1]
@@ -345,11 +344,11 @@ class WeakLineTest {
                 if (c.state.value is ConnState.Reconnecting) c.checkNow()
                 door.opened.get() > before && c.state.value == ConnState.Connected && c.session.value == "work"
             }
-            c.switchSession("other")
+            c.switchSession("other", place = null)
             until("other") { c.state.value == ConnState.Connected && c.session.value == "other" }
             val files = scope.launch { c.refreshOverview(); runCatching { c.openSftp()?.use { it.ls(".") } } }
             until("files") { files.isCompleted }
-            c.switchSession("work")
+            c.switchSession("work", place = null)
             until("work") { c.state.value == ConnState.Connected && c.session.value == "work" }
         }
         fun state(rounds: Int): Triple<Int, Int, Double> {
@@ -475,5 +474,50 @@ class WeakLineTest {
         val line = pane(1).trim()
         measured("a saved command with control characters stands as", line.replace("\n", "|"))
         assertTrue(line, line.endsWith("echo one[201~echo two echo three"))
+    }
+
+    @Test fun whatIsTypedAfterATapOnAVanishedPaneReachesNoOtherPane() {
+        val c = work(1)
+        tmux("split-window", "-h", "-d", "-t", "=work:0")
+        until("panes") { kotlinx.coroutines.runBlocking { c.refreshWindows() }; c.panes.value.size == 2 }
+        val right = c.panes.value.maxBy { it.left }
+        tmux("kill-pane", "-t", right.id)
+        c.click(right.left + 2, 2)
+        enter(c, "echo pane-$((40+2))")
+        pause(3_000)
+        measured("typed after a tap on a vanished pane: runs in the other one", "pane-42" in pane(0))
+        assertFalse("typed into another pane", "echo pane" in pane(0))
+        enter(c, "echo after-$((40+2))")
+        until("typing goes on") { "after-42" in pane(0) }
+    }
+
+    @Test fun whatIsTypedForANewWindowThatDidNotOpenIsNotTypedElsewhere() {
+        val c = work(1)
+        // Its own session under another name: every question about it fails, the terminal goes on.
+        val session = c.session.value!!
+        tmux("rename-session", "-t", "=$session-phone-test", "$session-phone-moved")
+        c.newWindow("")
+        enter(c, "echo new-$((40+2))")
+        pause(3_000)
+        measured("typed for a window that did not open: runs in the old one", "new-42" in pane(0))
+        tmux("rename-session", "-t", "=$session-phone-moved", "$session-phone-test")
+        assertFalse("typed into the old window", "echo new" in pane(0))
+        pause(2_000)
+        enter(c, "echo after-$((40+2))")
+        until("typing goes on") { "after-42" in pane(0) }
+    }
+
+    /** A new window can hold a command that waits for the person's own Enter. */
+    @Test fun theEnterOfAMessageDoesNotRunWhatANewWindowHolds() {
+        val c = work(1)
+        until("prompt") { "$" in pane(0) }
+        val sending = scope.launch { c.submit("echo message") }
+        pause(100)
+        c.newWindow("", "echo held-$((40+2))")
+        pause(4_000)
+        assertTrue(sending.isCompleted)
+        measured("Enter of a message ran the command held in a new window", "\nheld-42" in pane(1))
+        assertTrue("typed there", "echo held" in pane(1))
+        assertFalse("and run", "\nheld-42" in pane(1))
     }
 }

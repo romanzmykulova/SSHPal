@@ -32,10 +32,10 @@ const val RESUME = "claude --resume"
  * earlier Claude conversations, and at the end where was looked.
  */
 @Composable
-fun ElsewhereView(look: Look, here: TmuxPlace?, modifier: Modifier = Modifier, onJoin: (TmuxPlace?, TmuxSession) -> Unit, onTalk: (String) -> Unit) =
+fun ElsewhereView(look: Look, here: TmuxPlace?, /** Whether a session of the tmux at [here] is open. */ open: Boolean, modifier: Modifier = Modifier, onJoin: (TmuxPlace?, TmuxSession) -> Unit, onTalk: (String) -> Unit) =
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val context = LocalContext.current
-        val others = look.places.filter { it.place != here }
+        val others = look.places.filter { !open || it.place != here }
         if (others.isNotEmpty()) Heading(stringResource(R.string.elsewhere))
         for (found in others) for (s in found.sessions) {
             val whose = found.place.let { if (it == null) stringResource(R.string.tmux_usual, look.user) else if (it.user != null) stringResource(R.string.tmux_of, it.user) else stringResource(R.string.tmux_other, it.socket) }

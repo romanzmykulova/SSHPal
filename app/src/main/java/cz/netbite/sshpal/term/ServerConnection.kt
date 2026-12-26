@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import net.schmizz.sshj.sftp.SFTPClient
@@ -48,7 +49,7 @@ sealed interface ConnState {
      * Connected, but tmux has no session to join: the person decides what to start. [lost] was open here last
      * time; [restarted] says that the server went down since.
      */
-    data class NoSession(val lost: String?, val restarted: Boolean) : ConnState
+    data class NoSession(val lost: String?, val restarted: Boolean, /** Others run, but nothing opens until a person chooses. */ val choose: Boolean = false) : ConnState
 
     /** The screen stays; [retryAt] is on the elapsed-realtime clock, null while trying. */
     data class Reconnecting(val retryAt: Long?, val reason: String?, val offline: Boolean) : ConnState
@@ -95,6 +96,7 @@ class ServerConnection(
     @Volatile private var tmux: Tmux = tmux
     val place: TmuxPlace? get() = tmux.place
 
+    private val looking = Mutex()
     private val _look = MutableStateFlow<Look?>(null)
 
     /** What else there is on the server; read when no session runs and when the list of sessions opens. */
@@ -174,15 +176,17 @@ class ServerConnection(
 
     @Volatile private var link: SshLink? = null
     @Volatile private var terminal: TerminalChannel? = null
-    @Volatile private var wanted: String? = null
 
-    /** For the session about to be made. */
+    /** For a session about to be made. */
     private data class Start(val folder: String, val text: String?, val run: Boolean)
-    @Volatile private var start: Start? = null
 
-    /** The tmux to change to before the next terminal. */
-    private class Move(val place: TmuxPlace?)
-    @Volatile private var move: Move? = null
+    /** What a person asked for, in one piece: the loop must never see half of it. A session is only made with a [start]. */
+    private class Want(val place: TmuxPlace?, val name: String?, val window: String? = null, val start: Start? = null)
+    @Volatile private var want: Want? = null
+
+    /** Set when what was open belonged to another tmux or was not there: keys must not land in the next best session. */
+    private var choosing = false
+    private var gone: String? = null
     @Volatile private var windowId: String? = null
     private var switching = false
     private var clockOffset = 0L
@@ -195,10 +199,9 @@ class ServerConnection(
             if (session != null) switchSession(session) else checkNow()
             return
         }
-        wanted = session
-        start = null
+        want = Want(host.lastPlace(serverId), session)
+        choosing = false
         windowId = null
-        move = Move(host.lastPlace(serverId))
         _session.value = null
         _look.value = null
         job = scope.launch { run() }
@@ -337,10 +340,12 @@ class ServerConnection(
 
     /** True when the server listed them. */
     suspend fun refreshWindows(): Boolean {
+        val asked = tmux
         val base = _session.value ?: return false
-        val result = exec(tmux.windowsScript(base)) ?: return false
-        val list = if (result.exit == 0) tmux.parseWindows(result.output) else emptyList()
-        if (list.isEmpty() || base != _session.value) return false
+        val result = exec(asked.windowsScript(base)) ?: return false
+        val list = if (result.exit == 0) asked.parseWindows(result.output) else emptyList()
+        // An answer that comes late is about another session or another tmux.
+        if (list.isEmpty() || base != _session.value || asked !== tmux) return false
         _windows.value = list
         _panes.value = if (list.any { it.active && it.panes > 1 && !it.zoomed }) tmux.parsePanes(result.output) else emptyList()
         val active = list.firstOrNull { it.active } ?: return true
@@ -352,15 +357,22 @@ class ServerConnection(
 
     /** Every session on the server; also notices work that ended in the ones not open. */
     suspend fun refreshOverview() {
+        val asked = tmux
         val seen = overview() ?: return
+        if (asked !== tmux) return
         _sessions.value = seen
         noteWork(seen.sessions.flatMap { it.second }, complete = true)
     }
 
     /** Reads where else tmux runs, what runs outside of it, and where Claude was used before. */
     suspend fun lookAround() {
-        val said = exec(Elsewhere.script(), 25_000) ?: return
-        tmux.parseLook(said.output)?.let { _look.value = it }
+        if (!looking.tryLock()) return
+        try {
+            val said = exec(Elsewhere.script(), 25_000) ?: return
+            tmux.parseLook(said.output)?.let { _look.value = it }
+        } finally {
+            looking.unlock()
+        }
     }
 
     private fun noteWork(list: List<TmuxWindow>, complete: Boolean) {
@@ -371,36 +383,43 @@ class ServerConnection(
     }
 
     fun selectWindow(window: TmuxWindow) {
+        val here = tmux
         val base = _session.value ?: return
+        if (window.place != here.place) return
         windowId = window.id
         _finished.value -= window.id
         _windows.value = _windows.value.map { it.copy(active = it.id == window.id, bell = it.bell && it.id != window.id) }
         // In the input queue: what is typed right after the tap belongs to the new window.
-        commands.trySend { runBlocking { exec(tmux.selectWindow(base, window.id, leaving = _scrolled.value), PROBE_TIMEOUT) } }
+        commands.trySend { runBlocking { exec(here.selectWindow(base, window.id, leaving = _scrolled.value), PROBE_TIMEOUT) } }
     }
 
     fun newWindow(folder: String, text: String? = null, run: Boolean = false, name: String? = null) {
+        val here = tmux
         val base = _session.value
-        if (_state.value is ConnState.NoSession) return newSession(Tmux.freeName("", emptyList()), folder, text, run)
+        if (_state.value is ConnState.NoSession) return newSession(freeName(""), folder, text, run)
         if (base == null) {
             if (text != null) send((Tmux.singleLine(text) + if (run) "\r" else "").toByteArray())
             return
         }
         // In the input queue: a window chosen just before must not come after it, and what is typed next belongs to the new one.
-        commands.trySend { runBlocking { perform(tmux.newWindow(base, folder, text, run, name)) } }
+        commands.trySend { runBlocking { perform(here.newWindow(base, folder, text, run, name)) } }
     }
 
-    fun renameWindow(window: TmuxWindow, name: String) = act(tmux.renameWindow(window.id, name))
-    fun split(window: TmuxWindow, beside: Boolean) = act(tmux.split(window.id, beside))
-    fun closeLastSplit(window: TmuxWindow) = act(tmux.closeLastSplit(window.id))
-    fun toggleZoom(window: TmuxWindow) = act(tmux.toggleZoom(window.id))
-    fun nextPane(window: TmuxWindow) = act(tmux.nextPane(window.id))
+    /** A name for a new session where nothing is open. */
+    fun freeName(folder: String) = Tmux.freeName(folder, _look.value?.at(null)?.sessions.orEmpty().map { it.name })
+
+    fun renameWindow(window: TmuxWindow, name: String) = act(window) { it.renameWindow(window.id, name) }
+    fun split(window: TmuxWindow, beside: Boolean) = act(window) { it.split(window.id, beside) }
+    fun closeLastSplit(window: TmuxWindow) = act(window) { it.closeLastSplit(window.id) }
+    fun toggleZoom(window: TmuxWindow) = act(window) { it.toggleZoom(window.id) }
+    fun nextPane(window: TmuxWindow) = act(window) { it.nextPane(window.id) }
 
     /** A tap in a split window picks the pane under the finger; the program in it hears nothing of it. */
     fun click(column: Int, row: Int) {
         val pane = _panes.value.firstOrNull { column - 1 in it.left until it.left + it.width && row - 1 in it.top until it.top + it.height } ?: return
+        val here = tmux
         // In the input queue: what is typed right after the tap belongs to that pane.
-        commands.trySend { runBlocking { exec(tmux.selectPane(pane.id), PROBE_TIMEOUT) } }
+        commands.trySend { runBlocking { exec(here.selectPane(pane.id), PROBE_TIMEOUT) } }
     }
 
     enum class Drag(val code: Int, val end: Char) { Press(0, 'M'), Move(32, 'M'), Release(0, 'm') }
@@ -415,28 +434,30 @@ class ServerConnection(
         }
     }
 
-    fun closeWindow(window: TmuxWindow) = act(tmux.closeWindow(window.id))
+    fun closeWindow(window: TmuxWindow) = act(window) { it.closeWindow(window.id) }
 
     suspend fun sessions(): Pair<List<TmuxSession>, List<TmuxSession>> {
-        val result = exec(tmux.probeScript()) ?: return emptyList<TmuxSession>() to emptyList()
-        val state = tmux.parseProbe(result.output)
-        return tmux.ownSessions(state) to state.sessions
+        val asked = tmux
+        val result = exec(asked.probeScript()) ?: return emptyList<TmuxSession>() to emptyList()
+        val state = asked.parseProbe(result.output)
+        return asked.ownSessions(state) to state.sessions
     }
 
-    suspend fun overview(): Overview? = exec(tmux.overviewScript())?.takeIf { it.exit == 0 }?.let { tmux.parseOverview(it.output) }
+    suspend fun overview(): Overview? = tmux.let { asked -> exec(asked.overviewScript())?.takeIf { it.exit == 0 }?.let { asked.parseOverview(it.output) } }
 
-    /** Joins another session over the same connection, at [window] if given; a missing one is created. */
+    /** Joins another session over the same connection, at [window] if given. One that is gone is not made again. */
     fun switchSession(name: String, window: TmuxWindow? = null, place: TmuxPlace? = this.place) {
         if (name == _session.value && place == this.place && _state.value == ConnState.Connected) {
             window?.let(::selectWindow)
             return
         }
-        remember()
-        start = null
-        move = if (place != this.place) Move(place) else null
-        wanted = name
-        windowId = window?.id
         window?.let { _finished.value -= it.id }
+        go(Want(place, name, window?.id))
+    }
+
+    private fun go(new: Want) {
+        remember()
+        want = new
         switching = true
         val current = terminal
         if (current != null) scope.launch(Dispatchers.IO) { current.close() } else wake.trySend(Unit)
@@ -444,18 +465,17 @@ class ServerConnection(
 
     /** Makes a session and joins it; [text] is typed there and only [run] presses Enter. */
     fun newSession(name: String, folder: String, text: String? = null, run: Boolean = false) {
-        switchSession(name)
-        start = Start(folder, text, run)
+        go(Want(place, name, start = Start(folder, text, run)))
     }
 
-    fun renameSession(from: String, to: String) {
+    fun renameSession(session: TmuxSession, to: String) {
+        val from = session.name
         scope.launch {
-            val result = exec(tmux.renameSession(from, to))
+            val result = exec(tmux.at(session.place).renameSession(from, to))
             if (result?.exit == 0) {
                 host.sessionRenamed(serverId, from, to)
-                if (_session.value == from) {
+                if (_session.value == from && place == session.place) {
                     _session.value = to
-                    wanted = to
                     remember()
                 }
             } else {
@@ -467,11 +487,11 @@ class ServerConnection(
     /** Stops a session and its programs. Leaves it first when it is the open one and there is a [next] to go to. */
     fun endSession(session: TmuxSession, all: List<TmuxSession>, next: String? = null) {
         scope.launch {
-            if (session.name == _session.value && next != null) {
+            if (session.name == _session.value && session.place == place && next != null) {
                 switchSession(next)
                 withTimeoutOrNull(10_000) { combine(_session, _state) { name, state -> name == next && state == ConnState.Connected }.first { it } } ?: return@launch
             }
-            val result = exec(tmux.endSession(session, all))
+            val result = exec(tmux.at(session.place).endSession(session, all.filter { it.place == session.place }))
             if (result != null && result.exit != 0) result.output.lines().lastOrNull { it.isNotBlank() }?.let(_messages::tryEmit)
             refreshOverview()
         }
@@ -482,8 +502,9 @@ class ServerConnection(
         return exec(tmux.history(base))?.takeIf { it.exit == 0 }?.output
     }
 
-    private fun act(script: String) {
-        scope.launch { perform(script) }
+    /** Where the window lives, whatever is open by now: a question on the screen may be older than the tmux behind it. */
+    private fun act(window: TmuxWindow, script: (Tmux) -> String) {
+        scope.launch { perform(script(tmux.at(window.place))) }
     }
 
     private suspend fun perform(script: String) {
@@ -579,47 +600,56 @@ class ServerConnection(
     private suspend fun serve(current: SshLink, server: WorkspaceEntity, onConnected: () -> Unit): End {
         while (true) {
             switching = false
-            move?.let { change(it.place) }
+            val ask = want
+            if (ask != null) {
+                change(ask.place)
+                windowId = ask.window
+            }
+            val here = tmux
             val probe = try {
-                current.exec(tmux.probeScript())
+                current.exec(here.probeScript(), if (here.place == null) PROBE_LIMIT else PLACE_LIMIT)
             } catch (_: java.io.IOException) {
                 return End.Lost
             }
-            if (probe.timedOut) return End.Lost
-            val state = tmux.parseProbe(probe.output)
+            // Somebody chose something else meanwhile.
+            if (want !== ask) continue
+            val state = here.parseProbe(probe.output)
+            // An answer cut short must not pass for a server without tmux.
+            if (here.place == null && (probe.timedOut || !state.installed && !state.missing)) return End.Lost
+            val own = here.ownSessions(state)
             if (state.now > 0) clockOffset = state.now - System.currentTimeMillis() / 1000
-            if (place != null && tmux.ownSessions(state).isEmpty()) {
-                // Nothing is ever made at a place that ended: back to the usual tmux, and what was wanted there is off.
-                probe.output.lines().lastOrNull { probe.exit != 0 && it.isNotBlank() }?.let(_messages::tryEmit)
-                wanted = null
-                start = null
-                change(null)
+            val missing = ask?.name != null && ask.start == null && own.none { it.name == ask.name }
+            if (if (here.place != null) probe.timedOut || own.isEmpty() || missing else state.installed && missing) {
+                leave(ask, ask?.name ?: _session.value)
                 continue
             }
-            if (state.installed && wanted == null && tmux.ownSessions(state).isEmpty()) {
+            if (state.installed && ask?.start == null && (own.isEmpty() || choosing && ask == null)) {
                 noSession(state)
                 onConnected()
                 scope.launch { lookAround() }
-                // Also joins what somebody starts on a computer meanwhile.
+                // Also joins what somebody starts on a computer meanwhile, unless a choice is awaited.
                 withTimeoutOrNull(NO_SESSION_POLL) { wake.receive() }
                 if (!current.isOpen) return End.Lost
                 continue
             }
-            val fresh = start.takeIf { wanted != null }
-            val plan = tmux.plan(
+            val plan = here.plan(
                 state,
-                wanted,
+                ask?.name,
                 // After a drop the same session wins over a more recently used one.
                 _session.value?.let { it to Long.MAX_VALUE } ?: host.lastSession(serverId),
                 windowId,
-                fresh?.folder ?: server.defaultCwd,
-                fresh?.text,
-                fresh?.run == true,
+                ask?.start?.folder ?: server.defaultCwd,
+                ask?.start?.text,
+                ask?.start?.run == true,
             )
             val channel = try {
                 if (plan.prepare.isNotBlank()) {
                     val prepared = current.exec(plan.prepare)
                     if (prepared.exit == 1) {
+                        if (here.place != null) {
+                            leave(ask, ask?.name ?: _session.value)
+                            continue
+                        }
                         fail(Failure.Attach, prepared.output)
                         return End.AttachFailed
                     }
@@ -635,27 +665,39 @@ class ServerConnection(
             }
             _hasTmux.value = plan is AttachPlan.Tmux
             _session.value = (plan as? AttachPlan.Tmux)?.session
-            wanted = null
-            start = null
+            choosing = false
             terminal = channel
             while (commands.tryReceive().isSuccess) Unit
+            // A choice made while the terminal opened came too early to close it.
+            if (want === ask) want = null
+            if (want != null) withContext(Dispatchers.IO) { channel.close() }
             onConnected()
             _state.value = ConnState.Connected
             remember()
+            host.rememberPlace(serverId, here.place)
             val lost = pump(current, channel)
             terminal = null
-            if (!switching) remember()
-            if (switching) continue
+            if (want != null) continue
+            remember()
             if (lost) return End.Lost
             // The last program ended: with nothing left to join, the next round offers a new start.
-            val left = if (plan is AttachPlan.Tmux) runCatching { current.exec(tmux.probeScript()) }.getOrNull() else null
-            if (left == null || left.timedOut || !tmux.parseProbe(left.output).let { it.installed && tmux.ownSessions(it).isEmpty() }) return End.Finished
+            val left = (if (plan is AttachPlan.Tmux) runCatching { current.exec(here.probeScript(), if (here.place == null) PROBE_LIMIT else PLACE_LIMIT) }.getOrNull() else null) ?: return End.Finished
+            val nothing = here.parseProbe(left.output).let { here.ownSessions(it).isEmpty() && (here.place != null || it.installed) }
+            if (here.place != null && (left.timedOut || nothing)) leave(null, _session.value)
+            else if (left.timedOut || !nothing) return End.Finished
         }
+    }
+
+    /** What was asked for or open is not there. Back to the usual tmux, but into none of its sessions. */
+    private fun leave(ask: Want?, name: String?) {
+        if (want === ask) want = null
+        change(null)
+        choosing = true
+        gone = name
     }
 
     /** Window numbers mean something else there. */
     private fun change(place: TmuxPlace?) {
-        move = null
         if (place == this.place) return
         tmux = tmux.at(place)
         windowId = null
@@ -664,11 +706,14 @@ class ServerConnection(
         _windows.value = emptyList()
         _panes.value = emptyList()
         _sessions.value = null
-        host.rememberPlace(serverId, place)
     }
 
     private fun noSession(state: TmuxState) {
-        if (_state.value is ConnState.NoSession) return
+        val shown = _state.value as? ConnState.NoSession
+        if (shown != null) {
+            if (choosing) _state.value = ConnState.NoSession(gone, restarted = false, choose = true)
+            return
+        }
         val last = host.lastSession(serverId)
         val restarted = last != null && last.second != Long.MAX_VALUE && state.upSeconds != null && state.now - state.upSeconds > last.second
         val lost = _session.value ?: last?.first
@@ -680,7 +725,7 @@ class ServerConnection(
         _scrolled.value = false
         windowId = null
         emulator.clearScreen()
-        _state.value = ConnState.NoSession(lost, restarted)
+        _state.value = if (choosing) ConnState.NoSession(gone, restarted = false, choose = true) else ConnState.NoSession(lost, restarted)
     }
 
     /** Copies both directions until the terminal ends; true when the connection went away under it. */
@@ -777,6 +822,10 @@ class ServerConnection(
         /** How long an answer may take before the line is asked for a sign of life. */
         private const val PATIENCE = 3_000L
         private const val STABLE_AFTER = 10_000L
+        private const val PROBE_LIMIT = 15_000L
+
+        /** Another user can hold his tmux up for as long as he likes. */
+        private const val PLACE_LIMIT = 8_000L
         private const val NO_SESSION_POLL = 15_000L
         private const val NESTED_WITHIN = 3_000L
         private const val NEVER = Long.MIN_VALUE / 2
