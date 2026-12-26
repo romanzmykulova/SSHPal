@@ -45,7 +45,7 @@ object FolderSearch {
         others() { [ -n "$disks" ] && printf '%b\n' "$disks" | while IFS= read -r m; do "$@" "$m"; done; }
         shallow() { walk "$1" 3; }
         # What is exactly so deep or deeper: the rest was printed before.
-        deep() { walk "$2" "$1" | awk -F/ -v d="$1" -v r="$2" 'BEGIN { n = r == "/" ? 1 : split(r, x, "/") } NF - n >= d'; }
+        deep() { walk "$2" "$1" | from=$2 awk -F/ -v d="$1" 'BEGIN { r = ENVIRON["from"]; n = r == "/" ? 1 : split(r, x, "/") } NF - n >= d'; }
         list() {
           printf 'home\t%s\n' "$HOME" | head -n 1
           shallow "$r"
@@ -54,6 +54,8 @@ object FolderSearch {
           for d in 4 5 6; do deep $d "$r"; others deep $d; done
         }
         once() { awk '!seen[$0]++' | head -n $$MOST; }
+        # No word of any tool may get between the packed ones: it would spoil them all.
+        exec 2>/dev/null
         if command -v gzip >/dev/null 2>&1 && command -v base64 >/dev/null 2>&1; then echo $$PACKED; list | once | gzip -c | base64; else list | once; fi
         exit 0
     """.trimIndent()

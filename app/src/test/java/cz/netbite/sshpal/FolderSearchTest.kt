@@ -97,7 +97,8 @@ class FolderSearchTest {
                 "overlay $data/docker overlay rw,lowerdir=/x 0 0", "/dev/sdb1 $data/again xfs rw 0 0", "tank/home $data/zfs zfs rw,xattr 0 0", "/dev/sdc1 $data/sub btrfs rw,subvolid=257,subvol=/@data 0 0",
                 "/dev/sdc1 ${esc("$data/back\\slash")} btrfs rw,subvolid=258,subvol=/@other 0 0", "tmpfs $data/tmp tmpfs rw 0 0", "/dev/sdb1 /var/lib/docker/volumes xfs rw 0 0", "/dev/sda1 /boot ext4 rw 0 0",
             ).joinToString("\n") + "\n")
-            for (tools in listOf(null, busybox(), busybox("sh"))) {
+            for (prepareTools in listOf({ null }, { busybox() }, { busybox("sh") })) {
+                val tools = prepareTools()
                 val found = FolderSearch.parse(run(FolderSearch.script(box.path, mounts.path, PLENTY), tools)).folders
                 val there = found.filter { it.startsWith("$data") }.map { it.removePrefix("$data/") }.toSet()
                 assertEquals(setOf("my disk", "my disk/web", "my disk/web/shop", "my disk/web/shop/a", "my disk/web/shop/a/b", "my disk/web/shop/a/b/c", "my disk/web/shop/a/b/c/d", "zfs", "zfs/pool", "sub", "sub/vol", "back\\slash", "back\\slash/x"), there)
