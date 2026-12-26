@@ -43,7 +43,7 @@ sealed interface ConnectOutcome {
 /** Why a server could not be reached, as far as the phone can tell. */
 enum class Reach { NoSuchName, PortClosed, Silent, NotSsh, Other }
 
-class SshConnector {
+class SshConnector(private val keepAliveSeconds: Int = 60) {
 
     suspend fun connect(
         workspace: WorkspaceEntity,
@@ -89,6 +89,10 @@ class SshConnector {
         }
         fun drop() = runCatching { client.socket?.close(); client.disconnect() }
         try {
+            // Keeps the path through mobile NATs open and notices a dead one after three silent rounds, also while
+            // nobody looks. The library starts it while connecting, or never.
+            (client.connection.keepAlive as? KeepAliveRunner)?.maxAliveCount = 3
+            client.connection.keepAlive.keepAliveInterval = keepAliveSeconds
             client.connect(workspace.host, workspace.port)
             client.socket?.tcpNoDelay = true
             val keys = access.pem?.let { pem ->
@@ -105,9 +109,6 @@ class SshConnector {
                 drop()
                 return@withContext it
             }
-            // Keeps the path through mobile NATs open and notices a dead one after three silent rounds.
-            (client.connection.keepAlive as? KeepAliveRunner)?.maxAliveCount = 3
-            client.connection.keepAlive.keepAliveInterval = 15
             // The socket timeout guarded the handshake; a quiet terminal is not an error.
             client.socket?.soTimeout = 0
             ConnectOutcome.Success(SshLink(client), verifier.accepted)

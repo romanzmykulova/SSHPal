@@ -48,11 +48,12 @@ class WeakLineTest {
         var server = WorkspaceEntity(1, "lab", "127.0.0.1", door.localPort, System.getProperty("user.name")!!, "")
         var key = if (lab.isEmpty()) "" else File(lab, "client").readText()
         var online = true
+        var keepAlive = 60
         var last: Pair<String, Long>? = null
         var copied: String? = null
         override suspend fun server(id: Long) = server
         override suspend fun connect(server: WorkspaceEntity, password: String?, onUnknownHost: suspend (String) -> Boolean, onQuestion: suspend (String, Boolean) -> String?): ConnectOutcome {
-            return SshConnector().connect(server, key.ifEmpty { null }, null, onUnknownHost, password, onQuestion)
+            return SshConnector(keepAlive).connect(server, key.ifEmpty { null }, null, onUnknownHost, password, onQuestion)
         }
         override suspend fun trustHostKey(id: Long, fingerprint: String) { server = server.copy(knownHostKeyFingerprint = fingerprint) }
         override fun isOnline() = online
@@ -205,6 +206,18 @@ class WeakLineTest {
         assertTrue("noticed after $told s", told != null && told < 15)
     }
 
+    /** The app is out of sight, nothing is asked and nothing typed. */
+    @Test fun aSilentLineIsNoticedWhileNobodyLooks() {
+        host.keepAlive = 2
+        work(1)
+        pause(3_000)
+        val before = door.opened.get()
+        door.silence()
+        val told = time(40) { door.opened.get() > before }
+        measured("silent line, nobody looks, a sign of life every 2 s: noticed after seconds", told ?: "over 40")
+        assertTrue("noticed after $told s", told != null && told < 12)
+    }
+
     /** The line speaks again while the app is still on its way back: the old connection delivers what waited in it. */
     @Test fun whatWaitedInALineGivenUpIsThrownAway() {
         val c = work(1)
@@ -314,4 +327,79 @@ class WeakLineTest {
     }
 
     private fun runBlockingSubmit(c: ServerConnection, text: String) { val job = scope.launch { c.submit(text) }; until("sent") { job.isCompleted } }
+
+    private fun threads() = Thread.getAllStackTraces().keys.filter { it.isAlive }
+    private fun heapMb(): Double { repeat(3) { System.gc(); Thread.sleep(150) }; return Runtime.getRuntime().let { (it.totalMemory() - it.freeMemory()) / 1048576.0 } }
+    private fun jobs(job: kotlinx.coroutines.Job = scope.coroutineContext[kotlinx.coroutines.Job]!!): Int = job.children.sumOf { 1 + jobs(it) }
+
+    /** Hours of use in a minute: drops, other sessions, questions and file transfer. */
+    @Test fun nothingGrowsWithReconnectsAndSwitches() {
+        tmux("new-session", "-d", "-s", "other", "-x", "100", "-y", "40")
+        Thread.sleep(1_100)
+        val c = work()
+        fun round() {
+            val before = door.opened.get()
+            server("cut")
+            until("back", 40) {
+                // Cut every two seconds the app waits longer each time; a phone that finds a network wakes it like this.
+                if (c.state.value is ConnState.Reconnecting) c.checkNow()
+                door.opened.get() > before && c.state.value == ConnState.Connected && c.session.value == "work"
+            }
+            c.switchSession("other")
+            until("other") { c.state.value == ConnState.Connected && c.session.value == "other" }
+            val files = scope.launch { c.refreshOverview(); runCatching { c.openSftp()?.use { it.ls(".") } } }
+            until("files") { files.isCompleted }
+            c.switchSession("work")
+            until("work") { c.state.value == ConnState.Connected && c.session.value == "work" }
+        }
+        fun state(rounds: Int): Triple<Int, Int, Double> {
+            pause(6_000)
+            return Triple(threads().size, jobs(), heapMb()).also { measured("after $rounds rounds: threads, coroutines, MB", it) }
+        }
+        repeat(8) { round() }
+        val early = state(8)
+        val names = threads().groupingBy { it.name.replace(Regex("[0-9]+"), "#") }.eachCount()
+        repeat(24) { round() }
+        val late = state(32)
+        val grown = threads().groupingBy { it.name.replace(Regex("[0-9]+"), "#") }.eachCount().filter { (n, k) -> k > (names[n] ?: 0) }
+        measured("threads that grew", grown)
+        assertTrue("threads grow: $grown", late.first <= early.first + 6)
+        assertTrue("coroutines grow", late.second <= early.second + 2)
+        assertTrue("memory grows", late.third <= early.third + 15)
+    }
+
+    @Test fun aFloodStopsAtCtrlC() {
+        val c = work(1)
+        enter(c, "yes a-long-line-of-a-build-log-that-goes-on-and-on")
+        pause(8_000)
+        measured("MB of output in 8 s of yes", door.down.get() / 1048576)
+        val slowest = (1..20).maxOf { val from = System.nanoTime(); c.emulator.dispatchCharacter(0, 'x'.code); shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(20); (System.nanoTime() - from) / 1e9 - 0.02 }
+        measured("slowest key during the flood, seconds", slowest)
+        c.emulator.dispatchCharacter(4, 'c'.code)
+        val stopped = time(20) { "yes" !in tmux("display-message", "-p", "-t", "=work:0", "#{pane_current_command}") }
+        measured("Ctrl+C ended the flood after seconds", stopped ?: "over 20")
+        assertTrue(stopped != null && stopped < 3)
+        enter(c, "seq 1 50000; echo end-$((40+2))")
+        val shown = time(40) { "end-42" in screen() }
+        measured("50,000 lines are through after seconds", shown ?: "over 40")
+        measured("MB after 50,000 lines", heapMb())
+        assertTrue(shown != null && shown < 15)
+    }
+
+    @Test fun countsTheTrafficOfAnHour() {
+        val c = work(3)
+        fun hour(what: String, every: Long?, ask: suspend () -> Unit) {
+            pause(2_000)
+            val up = door.up.get(); val down = door.down.get(); val from = System.nanoTime(); var asked = 0
+            val job = scope.launch { while (every != null) { ask(); asked++; kotlinx.coroutines.delay(every) } }
+            pause(60_000)
+            job.cancel()
+            val scale = 3600 / ((System.nanoTime() - from) / 1e9)
+            measured("$what, per hour: rounds, kB up, kB down", listOf((asked * scale).toInt(), ((door.up.get() - up) * scale / 1024).toInt(), ((door.down.get() - down) * scale / 1024).toInt()))
+        }
+        hour("terminal in front", 3_000) { c.refreshWindows(); c.refreshOverview() }
+        hour("out of sight", null) {}
+        hour("out of sight with the alert", 20_000) { c.refreshOverview() }
+        hour("monitor in front, machine only", 5_000) { c.exec(cz.netbite.sshpal.monitor.Machine.script(emptyList())); c.sessions() }
+    }
 }
