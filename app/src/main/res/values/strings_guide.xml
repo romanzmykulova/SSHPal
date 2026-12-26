@@ -93,7 +93,7 @@
     <string name="found_open_terminal">Open the terminal</string>
 
     <string name="choose_title">Choose an agent</string>
-    <string name="choose_more">You can add others later</string>
+    <string name="choose_more">Nothing starts yet</string>
     <string name="choose_about">An agent does the work on the server. You tell it what you want. Each one needs your own account with its maker.</string>
     <string name="choose_go">Go on with %1$s</string>
     <string name="plan_claude">by Anthropic. Pro, Max, Ultra, Team or Enterprise. Not the free plan.</string>
