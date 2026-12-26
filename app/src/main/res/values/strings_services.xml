@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="found_services">Found on this server</string>
+    <string name="found_services_about">These probably matter. Watch them, or leave some out.</string>
+    <plurals name="watch_all">
+        <item quantity="one">Watch it</item>
+        <item quantity="other">Watch all %d</item>
+    </plurals>
+    <string name="leave_out">Leave out %1$s</string>
+    <string name="offer_website">Check your website and its certificate too</string>
+    <string name="services_unknown">This server uses neither systemd nor OpenRC, so its services cannot be read.</string>
+    <string name="service_missing">Not installed</string>
+    <string name="service_now_running">running</string>
+    <string name="service_now_active">active</string>
+    <string name="service_now_not_running">not running</string>
+    <string name="service_now_keeps_failing">keeps failing</string>
+    <string name="service_now_crashed">crashed</string>
+    <string name="rest_waits">starts when needed</string>
+    <string name="rest_done">done</string>
+    <string name="rest_off">switched off</string>
+    <string name="rest_not_needed">not needed here</string>
+
+    <string name="service_web">Web server</string>
+    <string name="service_php">PHP for websites</string>
+    <string name="service_database">Database</string>
+    <string name="service_cache">Cache in memory</string>
+    <string name="service_search">Search</string>
+    <string name="service_queue">Messages between programs</string>
+    <string name="service_mail">Mail</string>
+    <string name="service_containers">Containers and virtual machines</string>
+    <string name="service_names">Domain names (DNS)</string>
+    <string name="service_files">Shared files</string>
+    <string name="service_vpn">VPN</string>
+    <string name="service_game">Game or voice server</string>
+    <string name="service_node">Node.js app</string>
+    <string name="service_python">Python app</string>
+    <string name="service_own">Added on this server</string>
+    <string name="service_ssh">Remote login (SSH)</string>
+    <string name="service_firewall">Firewall</string>
+    <string name="service_guard">Blocks break-in attempts</string>
+    <string name="service_backup">Backup</string>
+    <string name="service_certificates">Renews certificates</string>
+    <string name="service_cron">Scheduled jobs</string>
+    <string name="service_time">Keeps the clock right</string>
+    <string name="service_updates">Automatic updates</string>
+</resources>

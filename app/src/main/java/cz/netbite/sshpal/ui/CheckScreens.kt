@@ -58,11 +58,11 @@ import kotlinx.coroutines.launch
 
 /** Templates first, a check of one's own, or a set copied from another phone. */
 @Composable
-fun AddCheckScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
+fun AddCheckScreen(app: SshPalApp, nav: Navigator, serverId: Long, first: Template? = null) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
-    var template by remember { mutableStateOf<Template?>(null) }
+    var template by remember { mutableStateOf(first) }
     var pasted by remember { mutableStateOf<List<CheckEntity>?>(null) }
 
     fun add(checks: List<CheckEntity>) {

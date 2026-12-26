@@ -30,6 +30,7 @@ import cz.netbite.sshpal.R
 import cz.netbite.sshpal.SshPalApp
 import cz.netbite.sshpal.files.Place
 import cz.netbite.sshpal.files.Places
+import cz.netbite.sshpal.monitor.Template
 import cz.netbite.sshpal.ui.festive.Festive
 import cz.netbite.sshpal.ui.festive.Light
 import cz.netbite.sshpal.ui.festive.LocalSeason
@@ -46,7 +47,7 @@ sealed interface Route {
     data class Monitor(val server: Long) : Route
     data class EditServer(val server: Long?) : Route
     class Files(val server: Long, first: Place) : Route { val places = Places(first) }
-    data class AddCheck(val server: Long) : Route
+    data class AddCheck(val server: Long, val template: Template? = null) : Route
     data class EditCheck(val server: Long, val check: Long?) : Route
 }
 
@@ -84,7 +85,7 @@ fun AppRoot(app: SshPalApp, nav: Navigator) {
                 is Route.Monitor -> MonitorScreen(app, nav, route.server)
                 is Route.EditServer -> EditServerScreen(app, nav, route.server)
                 is Route.Files -> FilesScreen(app, nav, route.server, route.places)
-                is Route.AddCheck -> AddCheckScreen(app, nav, route.server)
+                is Route.AddCheck -> AddCheckScreen(app, nav, route.server, route.template)
                 is Route.EditCheck -> EditCheckScreen(app, nav, route.server, route.check)
             }
         }

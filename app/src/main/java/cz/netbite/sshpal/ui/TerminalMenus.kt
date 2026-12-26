@@ -75,6 +75,7 @@ import cz.netbite.sshpal.Settings
 import cz.netbite.sshpal.SshPalApp
 import cz.netbite.sshpal.data.SavedCommandEntity
 import cz.netbite.sshpal.data.WorkspaceEntity
+import cz.netbite.sshpal.files.Folders
 import cz.netbite.sshpal.files.Place
 import cz.netbite.sshpal.term.Overview
 import cz.netbite.sshpal.term.ServerConnection
@@ -171,6 +172,7 @@ fun TerminalMenus(
     val startCommand = server?.startCommand.orEmpty()
     // The open window's folder first: that is where the next one is most often wanted.
     val folders = (windows.sortedByDescending { it.active }.map { it.path } + folder).filter { it.isNotBlank() }.distinct()
+    val known = remember(connection) { app.desks.get(connection.serverId).folders }
     when (menu) {
         TerminalMenu.Main -> Sheet(close) {
             // At the top: a sheet stands on its lower edge, so everything below stays where the thumb knows it.
@@ -230,7 +232,7 @@ fun TerminalMenus(
             val seen by connection.sessionsSeen.collectAsState()
             LaunchedEffect(Unit) { connection.refreshOverview() }
             MenuTitle(if (session == null) stringResource(R.string.new_window) else stringResource(R.string.new_window_in, session))
-            StartForm(folder, folders, startCommand, Modifier.padding(horizontal = 20.dp)) { where, text -> close(); connection.newWindow(where, text, run = true, place = place) }
+            StartForm(folder, folders, startCommand, Modifier.padding(horizontal = 20.dp), known = known) { where, text -> close(); connection.newWindow(where, text, run = true, place = place) }
             if (session != null) {
                 val others = seen?.sessions.orEmpty().filter { it.first.name != session }
                 if (others.isNotEmpty()) MenuTitle(stringResource(R.string.join_session), Modifier.padding(top = 14.dp))
@@ -341,7 +343,7 @@ fun TerminalMenus(
                     name, { name = it }, stringResource(R.string.name), error = exists,
                     help = stringResource(if (exists) R.string.session_exists else R.string.session_name_help),
                 )
-                StartForm(folder, folders, startCommand, enabled = !exists) { where, text ->
+                StartForm(folder, folders, startCommand, enabled = !exists, known = known) { where, text ->
                     close()
                     connection.newSession(Tmux.sessionName(name).ifEmpty { Tmux.freeName(where, taken) }, where, text, run = true, place = place)
                 }
@@ -457,25 +459,30 @@ fun SessionList(
 
 /** Where to start and what: the server's own program, or an empty shell (no text). */
 @Composable
-fun StartForm(folder: String, folders: List<String>, startCommand: String, modifier: Modifier = Modifier, enabled: Boolean = true, onStart: (String, String?) -> Unit) {
+fun StartForm(
+    folder: String, folders: List<String>, startCommand: String, modifier: Modifier = Modifier, enabled: Boolean = true, known: Folders? = null, onStart: (String, String?) -> Unit,
+) {
     var where by remember { mutableStateOf(folder) }
+    fun start(text: String?) { where.trim().let { known?.use(it); onStart(it, text) } }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PlainField(where, { where = it }, stringResource(R.string.folder_or_home), placeholder = "~")
-        if (folders.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            folders.forEach { path ->
-                Text(
-                    path, style = MonoSmall, color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.clip(Rounded).background(MaterialTheme.colorScheme.surfaceContainerHighest).clickable { where = path }.padding(horizontal = 12.dp, vertical = 10.dp),
-                )
+        PathField(where, { where = it }, stringResource(R.string.folder_or_home), known) {
+            // Until somebody types, the open windows' folders are a tap away.
+            if (folders.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                folders.forEach { path ->
+                    Text(
+                        path, style = MonoSmall, color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clip(Rounded).background(MaterialTheme.colorScheme.surfaceContainerHighest).clickable { where = path }.padding(horizontal = 12.dp, vertical = 10.dp),
+                    )
+                }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (startCommand.isNotBlank()) {
-                Button({ onStart(where, startCommand) }, Modifier.weight(1f, fill = false), enabled) {
+                Button({ start(startCommand) }, Modifier.weight(1f, fill = false), enabled) {
                     Text(stringResource(R.string.start_program, startCommand), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            OutlinedButton({ onStart(where, null) }, Modifier.testTag("empty-shell"), enabled) { Text(stringResource(R.string.empty_shell), maxLines = 1) }
+            OutlinedButton({ start(null) }, Modifier.testTag("empty-shell"), enabled) { Text(stringResource(R.string.empty_shell), maxLines = 1) }
         }
     }
 }

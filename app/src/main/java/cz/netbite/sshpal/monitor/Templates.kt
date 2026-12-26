@@ -78,6 +78,9 @@ object Templates {
     /** What a person pastes as an address, down to the bare host name. */
     fun hostOf(text: String) = text.trim().removePrefix("https://").removePrefix("http://").substringBefore('/')
 
+    /** The one for whoever has a web server. */
+    val website: Template get() = all.first { it.title == R.string.template_website }
+
     val all: List<Template> = listOf(
         Template(
             R.string.template_crm, R.string.template_crm_about,

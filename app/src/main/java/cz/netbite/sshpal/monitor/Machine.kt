@@ -1,15 +1,9 @@
 package cz.netbite.sshpal.monitor
 
-import cz.netbite.sshpal.term.shellQuote
-
 enum class Level { Fine, Info, Unknown, Warn, Bad }
 
 data class Disk(val mount: String, val totalKb: Long, val usedKb: Long, val percent: Int)
 data class Proc(val pid: Int, val user: String, val cpu: Double, val memKb: Long, val seconds: Long, val command: String)
-data class ServiceState(val unit: String, val active: String, val sub: String) {
-    val ok: Boolean get() = active == "active" || active == "activating" || active == "reloading"
-}
-
 /** What a process used just now, in percent of the whole machine; `ps` only knows the average of its whole life. */
 data class Busy(val pid: Int, val percent: Double, val name: String)
 
@@ -72,6 +66,7 @@ data class Machine(
     val sensors: List<Sensor> = emptyList(),
     /** The server's own clock since its start, in finer steps than [uptimeSeconds]. */
     val clock: Double = 0.0,
+    val manager: Manager = Manager.Systemd,
 ) {
     val memPercent: Int get() = percent(memTotalKb - memAvailableKb, memTotalKb)
     val swapPercent: Int get() = percent(swapTotalKb - swapFreeKb, swapTotalKb)
@@ -112,11 +107,8 @@ data class Machine(
             append("echo '## disk'; df -P -k -x tmpfs -x devtmpfs -x squashfs -x overlay -x efivarfs 2>/dev/null | tail -n +2\n")
             append("if command -v systemctl >/dev/null 2>&1; then\n")
             append("echo '## failed'; systemctl list-units --failed --plain --no-legend --no-pager 2>/dev/null | awk '{print \$1}'\n")
-            append("echo '## services'\n")
-            services.forEach {
-                append("systemctl show -p ActiveState -p SubState --value -- ${shellQuote(it)} 2>/dev/null | tr '\\n' ' '; echo ${shellQuote(it)}\n")
-            }
             append("fi\n")
+            append(Services.states(services))
             append("echo '## pressure'; for k in cpu io memory; do echo \"\$k \$(sed -n 's/^some.* avg60=\\([0-9.]*\\).*/\\1/p' /proc/pressure/\$k 2>/dev/null)\"; done\n")
             append("grep -E '^pswpin ' /proc/vmstat\n")
             append("echo '## swapped'; cat /proc/[0-9]*/status 2>/dev/null | awk '/^Name:/ { n = \$2 } /^VmSwap:/ { s[n] += \$2 } END { for (n in s) if (s[n] > 10240) print s[n], n }' | sort -rn | head -n 6\n")
@@ -182,10 +174,8 @@ data class Machine(
                 uptimeSeconds = parts["uptime"]?.firstOrNull()?.substringBefore('.')?.toLongOrNull() ?: 0,
                 disks = parts["disk"].orEmpty().mapNotNull(::parseDisk).distinctBy { it.mount },
                 failedUnits = parts["failed"],
-                services = parts["services"].orEmpty().mapNotNull { l ->
-                    val f = l.split(Regex("\\s+"))
-                    if (f.size < 3) null else ServiceState(f.last(), f[0], f[1])
-                },
+                services = parts["openrc"]?.let(Services::parseOpenRc) ?: Services.parseStates(parts["services"].orEmpty()),
+                manager = if ("failed" in parts) Manager.Systemd else if ("openrc" in parts) Manager.OpenRc else Manager.None,
                 processes = (processes("top") + processes("topmem")).distinctBy { it.pid },
                 claudes = processes("claude"),
                 busy = busy,

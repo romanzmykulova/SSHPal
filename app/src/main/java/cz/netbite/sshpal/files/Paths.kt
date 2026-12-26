@@ -37,6 +37,12 @@ object Paths {
         } + "'"
     }
 
+    /**
+     * What a copied name or path puts into the clipboard: itself, unless it holds a byte that would act as a key where it
+     * is pasted. A line break would run what stands before it, so such a one is copied as [typed] writes it.
+     */
+    fun copied(text: String): String = if (text.none { it.isISOControl() }) text else typed(text)
+
     /** The [n]th name to try when the earlier ones are taken: "photo.png", "photo (2).png", … */
     fun numbered(name: String, n: Int, space: Boolean = true): String {
         if (n <= 1) return name

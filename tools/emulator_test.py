@@ -530,6 +530,23 @@ def demo_repository():
     time.sleep(4)
 
 
+@step("a folder is found by a part of its name, chosen by touch and opened")
+def _():
+    sites = f"{LAB}/home/sites"
+    os.makedirs(f"{sites}/quietshop/docs", exist_ok=True)
+    before = len(tmux("list-windows", "-t", "=work").splitlines())
+    tap(desc="New window"); tap(tag="path"); type_text("quietsh")
+    find(tag=f"suggest:{sites}/quietshop"); shot("path-suggested")
+    # The keyboard is open here, as it is in no other test: neither the choice nor the button may lie under it.
+    tap(tag=f"suggest:{sites}/quietshop"); find(tag=f"suggest:{sites}/quietshop/docs"); find(tag="empty-shell")
+    tap(tag="path-pick"); find(tag="entry:docs"); shot("folder-picker")
+    tap(tag="entry:docs"); find(contains="No folders in here"); tap(tag="pick-this")
+    find(tag="empty-shell"); shot("path-chosen"); tap(tag="empty-shell")
+    until("a window there", lambda: f"{sites}/quietshop/docs" in tmux("list-windows", "-t", "=work", "-F", "#{pane_current_path}"))
+    tmux("kill-window", "-t", "=work:$")
+    until("closed again", lambda: len(tmux("list-windows", "-t", "=work").splitlines()) == before)
+
+
 @step("files open where the terminal stands, and one tap leads back")
 def _():
     demo_repository()
@@ -544,6 +561,20 @@ def _():
     tap(text="SAVE") if there(text="SAVE") else tap(text="Save")
     find(30, text="1 file saved"); shot("file-saved")
     tap(tag="to-terminal"); find(tag="terminal")
+
+
+@step("a tap copies a file's name, and folders say what they hold")
+def _():
+    sites = f"{LAB}/home/sites"
+    os.makedirs(f"{sites}/quietshop", exist_ok=True)
+    with open(f"{sites}/quietshop/film.bin", "wb") as f: f.write(b"x" * 9_000_000)
+    tmux("new-window", "-t", "=work:", "-c", sites)
+    until("there", lambda: sites in tmux("list-windows", "-t", "=work", "-F", "#{window_active} #{pane_current_path}"))
+    time.sleep(1); tap(desc="More"); time.sleep(0.6); tap(tag="files")
+    find(tag="entry:quietshop"); find(contains="8.6 MB"); shot("folder-sizes")
+    tap(tag="copy:quietshop"); find(contains="Copied: quietshop"); shot("name-copied")
+    tap(tag="to-terminal")
+    tmux("kill-window", "-t", "=work:$")
 
 
 @step("changes nobody committed are read without touching the repository")
@@ -591,6 +622,16 @@ def _():
     find(contains="Low "); shot("chart")
     tap(tag="measure:cpu")
     for _ in range(3): shell("input swipe 500 900 500 1700 300"); time.sleep(0.4)
+
+
+@step("the monitor names the services that matter and watches them when told to")
+def _():
+    if not there(tag="monitor"): tap(contains="Monitor")
+    find(tag="monitor"); time.sleep(5)
+    reveal("watch-all"); find(contains="Found on this server"); shot("services-found")
+    tap(tag="watch-all")
+    until("decided", lambda: not there(tag="watch-all")); shot("services-watched")
+    for _ in range(8): shell("input swipe 500 700 500 1700 200"); time.sleep(0.3)
 
 
 @step("a check from a template and one of one's own")

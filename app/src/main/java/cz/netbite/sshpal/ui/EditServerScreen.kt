@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import cz.netbite.sshpal.R
 import cz.netbite.sshpal.SshPalApp
 import cz.netbite.sshpal.data.WorkspaceEntity
+import cz.netbite.sshpal.files.Folders
 import cz.netbite.sshpal.ssh.KeyPairGenerator
 import cz.netbite.sshpal.term.copyPrivately
 import cz.netbite.sshpal.term.shellQuote
@@ -83,6 +84,7 @@ fun EditServerScreen(app: SshPalApp, nav: Navigator, id: Long?) {
             EditServerForm(
                 original, hasKey, publicKey,
                 Modifier.padding(padding),
+                remember { app.desks.folders(id) },
                 onCopy = { copyPrivately(context, it) },
                 onShare = { shareText(context, it) },
             ) { server, privateKey, passphrase, newPublic ->
@@ -127,6 +129,7 @@ fun EditServerForm(
     hasKey: Boolean,
     storedPublicKey: String?,
     modifier: Modifier = Modifier,
+    folders: Folders? = null,
     onCopy: (String) -> Unit = {},
     onShare: (String) -> Unit = {},
     onSave: (WorkspaceEntity, privateKey: String?, passphrase: String?, publicKey: String?) -> Unit,
@@ -164,7 +167,7 @@ fun EditServerForm(
             PlainField(port, { port = it.filter(Char::isDigit).take(5) }, stringResource(R.string.port), Modifier.width(104.dp).testTag("port"), number = true)
         }
         PlainField(name, { name = it }, stringResource(R.string.name), placeholder = stringResource(R.string.name_hint))
-        PlainField(folder, { folder = it }, stringResource(R.string.folder), help = stringResource(R.string.folder_help), placeholder = "~")
+        PathField(folder, { folder = it }, stringResource(R.string.folder), folders, help = stringResource(R.string.folder_help))
         PlainField(command, { command = it }, stringResource(R.string.start_command), help = stringResource(R.string.start_command_help))
 
         SectionTitle(stringResource(R.string.key))
