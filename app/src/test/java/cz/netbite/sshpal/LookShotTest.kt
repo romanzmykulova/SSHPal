@@ -308,9 +308,9 @@ class LookShotTest {
         shot("chart-$kind")
     }
 
-    /** The proposals beside the icon of today: as a launcher draws them, small, in one colour and on light. Roman chooses. */
-    @Test @Config(qualifiers = "w520dp-h560dp-night-xhdpi") fun icons() {
-        val all = listOf("Today" to R.drawable.ic_launcher_foreground, "A  wink" to R.drawable.icon_wink, "B  server" to R.drawable.icon_server, "C  figure" to R.drawable.icon_figure)
+    /** The icon as a launcher draws it, small, in one colour and on light; beside it the one of the notifications. */
+    @Test @Config(qualifiers = "w280dp-h440dp-night-xhdpi") fun icons() {
+        val all = listOf("App" to R.drawable.ic_launcher_foreground, "Notification" to R.drawable.ic_notification)
         draw {
             Column(Modifier.fillMaxSize().background(Color(0xFF20262F)).padding(16.dp), Arrangement.spacedBy(18.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -318,7 +318,7 @@ class LookShotTest {
                         Text(name, color = Color.White)
                         // An adaptive icon shows the middle 72 of its 108 units.
                         @Composable fun face(size: Int, back: Color, front: Color, shape: Shape) = Box(Modifier.size(size.dp).clip(shape).background(back), Alignment.Center) {
-                            Icon(painterResource(icon), null, Modifier.requiredSize((size * 1.5f).dp), tint = front)
+                            Icon(painterResource(icon), null, Modifier.requiredSize((if (icon == R.drawable.ic_notification) size * 0.6f else size * 1.5f).dp), tint = front)
                         }
                         face(96, Color(0xFF0B0E13), Color.White, RoundedCornerShape(28.dp))
                         face(48, Color(0xFF0B0E13), Color(0xFF8FBEF7), CircleShape)
@@ -327,7 +327,7 @@ class LookShotTest {
                         face(24, Color.White, Color.Black, RoundedCornerShape(0.dp))
                     }
                 }
-                Text("96, 48 (themed dark), 48 (themed light), 24 and 24 dp", color = Color.White)
+                Text("96, 48, 48, 24 and 24 dp", color = Color.White)
             }
         }
         shot("icons")

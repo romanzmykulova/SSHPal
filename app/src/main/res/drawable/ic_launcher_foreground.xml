@@ -1,22 +1,7 @@
+<!-- The prompt winks: the chevron is one eye, the cursor has become a smile. All of it lies inside the 66 units a round mask keeps. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-
-    <!-- ">_" prompt mark, centered in the inner 72x72 safe area (18..90). -->
-    <!-- The chevron + underscore reads as "SSH prompt", on-message for VPSBuddy. -->
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="8"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M34,40 L54,54 L34,68" />
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="8"
-        android:strokeLineCap="round"
-        android:pathData="M60,72 L84,72" />
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#FFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="7" android:pathData="M34,34 L46,44 L34,54" />
+    <path android:fillColor="#FFFFFF" android:pathData="M68,37 a7,7 0 1,0 0.01,0 z" />
+    <path android:strokeColor="#FFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="7" android:pathData="M36,68 Q54,84 72,68" />
 </vector>

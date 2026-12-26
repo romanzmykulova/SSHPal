@@ -1,7 +1,0 @@
-<!-- Proposal A for the icon: the prompt winks. The chevron is one eye, the cursor has become a smile. -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#FFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="7" android:pathData="M34,34 L46,44 L34,54" />
-    <path android:fillColor="#FFFFFF" android:pathData="M68,37 a7,7 0 1,0 0.01,0 z" />
-    <path android:strokeColor="#FFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="7" android:pathData="M36,68 Q54,84 72,68" />
-</vector>
