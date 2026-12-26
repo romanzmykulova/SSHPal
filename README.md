@@ -12,16 +12,19 @@ An Android app for looking after a Linux server from a phone:
   With a real keyboard nothing covers the terminal; Ctrl+Shift+K lists the shortcuts. A mouse scrolls, marks text and
   pulls lines. The second row of keys can be chosen, with keys of one's own. If switched on, a notification says when an
   agent stops or a window rings, over the connection that is open anyway.
+  Where a folder is asked for, a part of its name is enough: `shop` finds `/srv/web/shop`. A path is completed folder by
+  folder, and an icon opens the server's folders to walk through or search.
 - **Monitor.** What is wrong comes first: load, memory, disks, failed units, services you chose, and checks of your own.
   A tap on processor, memory, swap or a disk opens the chart of its past; a finger on the chart shows what was
   busiest at that moment. The past is what was read while the monitor was open, kept until the app is closed.
+  It recognises the services that probably matter (systemd, OpenRC), says what each is for and offers to watch them.
   Actions open the terminal with the command typed in. You press Enter. For slow performance it shows what work waits
   for (processor, disk, memory), what lies in swap, and MariaDB or MySQL. A saved command that contains
   `systemctl restart <service>` is used instead of the plain one.
   Docker and Podman containers by compose project, with their state, processor and memory, their last lines on request;
   network and disk speed; temperature where the machine has sensors.
 - **Files and changes**, from the terminal's menu. The files of the folder the terminal stands in: read, save, share,
-  upload. What git has not committed yet and the last commits, down to the coloured lines. A paperclip at the message
+  upload, copy a name by a tap, see what each folder takes on the disk. What git has not committed yet and the last commits, down to the coloured lines. A paperclip at the message
   field uploads a picture or a file and types its path, so that a coding agent can look at it.
 
 Nothing is installed on the server. The monitor reads with ordinary commands over the same SSH connection, only while
@@ -67,6 +70,12 @@ repository's configuration except harmless switches such as `core.autocrlf`. Tha
 Root never runs git in somebody else's repository: git runs as the owner (`runuser`, `setpriv` or `su`), or not at all.
 `GitTest` prepares such a repository and checks that nothing in it ran, and that plain git walks into the same trap.
 With `SSHPAL_SUDO=1` it also tries a real root and a real other account.
+
+The folders for suggestions come from one `find` per connection, limited in depth, number and time, on the file system of
+`/` and of the home folder; without `.git`, `node_modules`, `vendor` and the insides of hidden folders. They stay in
+memory. Only folders used before are kept on the phone. Sizes come from `du`, one folder at a time and only for what is on
+the screen; a folder that could not be read whole gets no number. A copied name with a line break or another control
+character is copied in quotes, because pasted into a shell it could run something.
 
 ## Checks
 
