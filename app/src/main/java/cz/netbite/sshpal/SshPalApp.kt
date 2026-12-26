@@ -36,7 +36,7 @@ open class SshPalApp : Application() {
     val repository by lazy { WorkspaceRepository(AppDatabase.get(this).workspaceDao()) { openVault() } }
     val settings by lazy { Settings(this) }
     val connections by lazy { Connections(this, repository, SshConnector(), settings, scope) }
-    val monitors by lazy { Monitors(repository, connections) }
+    val monitors by lazy { Monitors(repository, connections, settings) }
     val desks by lazy { Desks(this, connections, settings) }
     val lock by lazy { AppLock(settings) }
 

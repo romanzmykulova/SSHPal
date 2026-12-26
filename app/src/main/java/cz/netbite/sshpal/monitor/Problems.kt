@@ -45,8 +45,8 @@ fun problemsOf(context: Context, state: MonitorState, checks: List<CheckEntity> 
             )
         }
         val watched = m.services.filter { !it.ok }
-        watched.forEach { add(Problem(Level.Bad, it.unit, context.getString(R.string.service_is, it.sub), unit = it.unit)) }
-        m.failedUnits?.filter { f -> watched.none { sameUnit(it.unit, f) } }?.forEach {
+        watched.forEach { add(Problem(Level.Bad, it.unit, if (it.installed) context.getString(R.string.service_is, it.sub) else context.getString(R.string.service_missing), unit = it.unit)) }
+        m.failedUnits?.filter { f -> watched.none { Services.same(it.unit, f) } }?.forEach {
             add(Problem(Level.Bad, it, context.getString(R.string.unit_failed), unit = it))
         }
     }
@@ -70,8 +70,6 @@ fun problemsOf(context: Context, state: MonitorState, checks: List<CheckEntity> 
         }
     }
 }.sortedByDescending { it.level }
-
-private fun sameUnit(a: String, b: String) = a.removeSuffix(".service") == b.removeSuffix(".service")
 
 fun detailText(context: Context, detail: String): String = when (detail) {
     Checks.NO_ANSWER -> context.getString(R.string.no_answer)

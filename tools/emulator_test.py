@@ -599,6 +599,16 @@ def _():
     for _ in range(3): shell("input swipe 500 900 500 1700 300"); time.sleep(0.4)
 
 
+@step("the monitor names the services that matter and watches them when told to")
+def _():
+    if not there(tag="monitor"): tap(contains="Monitor")
+    find(tag="monitor"); time.sleep(5)
+    reveal("watch-all"); find(contains="Found on this server"); shot("services-found")
+    tap(tag="watch-all")
+    until("decided", lambda: not there(tag="watch-all")); shot("services-watched")
+    for _ in range(8): shell("input swipe 500 700 500 1700 200"); time.sleep(0.3)
+
+
 @step("a check from a template and one of one's own")
 def _():
     tap(tag="add-check")

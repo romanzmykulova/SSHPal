@@ -1,6 +1,7 @@
 package cz.netbite.sshpal.monitor
 
 import android.os.SystemClock
+import cz.netbite.sshpal.Settings
 import cz.netbite.sshpal.data.CheckEntity
 import cz.netbite.sshpal.data.WorkspaceRepository
 import cz.netbite.sshpal.term.Connections
@@ -33,24 +34,61 @@ data class MonitorState(
     val containers: Containers? = null,
     /** What each container used, while their section was on the screen. */
     val usage: List<UsageSample> = emptyList(),
+    /** Services that probably matter here and nobody has decided about yet; their state stands in [machine]. */
+    val suggested: List<Found> = emptyList(),
 )
 
 /** Last known readings per server; they stay when the screen closes and are refreshed only while it is open. */
 class Monitors(
     private val repository: WorkspaceRepository,
     private val connections: Connections,
+    private val settings: Settings,
 ) {
     private val all = HashMap<Long, Monitor>()
-    fun get(serverId: Long): Monitor = all.getOrPut(serverId) { Monitor(serverId, repository, connections) }
+    fun get(serverId: Long): Monitor = all.getOrPut(serverId) { Monitor(serverId, repository, connections, settings) }
 }
 
 class Monitor(
     private val serverId: Long,
     private val repository: WorkspaceRepository,
     private val connections: Connections,
+    private val settings: Settings,
 ) {
     private val _state = MutableStateFlow(MonitorState())
     val state: StateFlow<MonitorState> = _state.asStateFlow()
+
+    private var found: List<Found> = emptyList()
+    private var foundAt: Long? = null
+
+    /** Asked when the monitor opens; services are not installed every minute. */
+    private suspend fun findServices() {
+        if (foundAt?.let { SystemClock.elapsedRealtime() - it < FIND_EVERY } == true) return
+        found = connections.get(serverId).exec(Services.script(), FIND_TIMEOUT)?.takeIf { !it.timedOut }?.let { Services.parse(it.output) } ?: return
+        foundAt = SystemClock.elapsedRealtime()
+        readMachine()
+    }
+
+    private fun undecided(chosen: List<String>): List<Found> {
+        val left = settings.leftOut(serverId)
+        return found.filter { f -> chosen.none { c -> f.names.any { Services.same(it, c) } } && f.unit !in left }
+    }
+
+    /** The person watches [units] from now on and leaves the others alone: what was taken off the list is not suggested again. */
+    suspend fun choose(units: List<String>) {
+        val before = repository.byId(serverId)?.serviceList ?: return
+        settings.leaveOut(serverId, settings.leftOut(serverId) + (before - units.toSet()) - units.toSet())
+        repository.dao.setServices(serverId, units.joinToString(" "))
+        _state.update { it.copy(suggested = undecided(units)) }
+        readMachine()
+    }
+
+    suspend fun watchToo(units: List<String>) = choose((repository.byId(serverId)?.serviceList.orEmpty() + units).distinct())
+
+    /** Gone at once, together with what it complained about. */
+    fun leaveOut(unit: String) {
+        settings.leaveOut(serverId, settings.leftOut(serverId) + unit)
+        _state.update { s -> s.copy(suggested = s.suggested.filter { it.unit != unit }, machine = s.machine?.let { m -> m.copy(services = m.services.filter { it.unit != unit }) }) }
+    }
 
     /** Runs until cancelled; call it only from a visible screen. */
     suspend fun watch() = coroutineScope {
@@ -61,6 +99,10 @@ class Monitor(
                 readContainers()
                 delay(CONTAINERS_EVERY)
             }
+        }
+        launch {
+            connection.state.first { it.hasLink }
+            findServices()
         }
         while (true) {
             connection.state.first { it.hasLink }
@@ -87,8 +129,9 @@ class Monitor(
 
     private suspend fun readMachine() {
         val connection = connections.get(serverId)
-        val services = repository.byId(serverId)?.serviceList ?: return
-        val result = connection.exec(Machine.script(services)) ?: return
+        val chosen = repository.byId(serverId)?.serviceList ?: return
+        val asked = undecided(chosen)
+        val result = connection.exec(Machine.script(chosen + asked.map { it.unit })) ?: return
         val reading = Machine.parse(result.output)
         val sessions = connection.sessions().first
         _state.update { old ->
@@ -100,6 +143,7 @@ class Monitor(
                 val machine = before?.let { Machine.compare(it, reading, (now - old.readAt) / 1000.0) } ?: reading
                 old.copy(
                     machine = machine, unsupported = false, sessions = sessions, readAt = now,
+                    suggested = asked.filter { it.unit !in settings.leftOut(serverId) },
                     history = History.add(old.history, machine, System.currentTimeMillis(), now),
                 )
             }
@@ -162,6 +206,8 @@ class Monitor(
 
     private companion object {
         const val EVERY = 5_000L
+        const val FIND_EVERY = 10 * 60_000L
+        const val FIND_TIMEOUT = 25_000L
         const val CONTAINERS_EVERY = 15_000L
         const val CONTAINERS_TIMEOUT = 45_000L
         const val CHECK_TIMEOUT = 45_000L

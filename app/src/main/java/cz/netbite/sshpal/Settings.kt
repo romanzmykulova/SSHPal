@@ -120,8 +120,12 @@ class Settings(context: Context) {
     fun usedFolders(server: Long): List<String> = prefs.getString("folders:$server", null)?.lines().orEmpty().filter { it.isNotBlank() }
     fun useFolder(server: Long, path: String) = prefs.edit { putString("folders:$server", (listOf(path) + (usedFolders(server) - path)).take(20).joinToString("\n")) }
 
+    /** Services somebody does not want to watch here; they are not suggested again. */
+    fun leftOut(server: Long): Set<String> = prefs.getStringSet("leftOut:$server", null).orEmpty().toSet()
+    fun leaveOut(server: Long, units: Set<String>) = prefs.edit { putStringSet("leftOut:$server", units) }
+
     fun forget(server: Long) = prefs.edit {
-        listOf("folders", "place", "pinnedPlace", "session", "sessionAt", "draft", "pinned", "hidden").forEach { remove("$it:$server") }
+        listOf("leftOut", "folders", "place", "pinnedPlace", "session", "sessionAt", "draft", "pinned", "hidden").forEach { remove("$it:$server") }
         if (openServer == server) remove("openServer")
     }
 }
