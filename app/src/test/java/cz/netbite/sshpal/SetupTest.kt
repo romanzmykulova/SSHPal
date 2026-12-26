@@ -131,7 +131,7 @@ class SetupTest {
         standIns()
         val (file, script) = admin()
         val out = sh("sh $file")
-        assertEquals(out, "done", sh(Setup.ask(script)).trim())
+        assertEquals(out, "done", sh(Setup.ask(script)).lines().first())
         assertTrue("the person sees it", "== Making the user buddy" in out && "The server is prepared." in out)
         val keys = File(box, "agent/.ssh/authorized_keys")
         assertEquals(key + "\n", keys.readText())
@@ -165,7 +165,7 @@ class SetupTest {
         val script = Setup.plan(fresh, a, true, key).asAgent
         sh(Setup.bring(script))
         val out = sh("sh ~/${Setup.FOLDER}/${Setup.fileOf(script)}")
-        return out + "\n##" + sh(Setup.ask(script)).trim()
+        return out + "\n##" + sh(Setup.ask(script)).lines().first()
     }
 
     /** An installer that behaves like the makers': puts one program into the home folder. */

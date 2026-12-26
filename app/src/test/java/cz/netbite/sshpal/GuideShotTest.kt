@@ -153,6 +153,21 @@ class GuideShotTest {
         under("g33-errand-done") { ErrandPanel(Errand(1, ask, 0)) {} }
     }
 
+    /** With large text the script begins below the edge: the yes comes only after its last line was on the screen. */
+    @Test @Config(qualifiers = "w360dp-h740dp-night-xhdpi", fontScale = 1.5f) fun nobodyAgreesUnread() {
+        rule.mainClock.autoAdvance = false
+        val long = Request("long.sh", "# Does a lot\n" + (1..80).joinToString("\n") { "echo step $it" } + "\nrm -rf /srv/old")
+        draw("g34-request-unread") { RequestPage(long, false, false, {}, {}, {}) }
+        rule.onNodeWithTag("request-yes").assertDoesNotExist()
+        for (i in 1..40) {
+            if (runCatching { rule.onNodeWithTag("request-yes").assertExists() }.isSuccess) break
+            rule.onNodeWithTag("request-read-on").performClick()
+            settle(500)
+        }
+        rule.onNodeWithTag("request-yes").assertExists()
+        captureScreenRoboImage("$out/g35-request-read.png")
+    }
+
     /** The key outlives everything until a server took it, and nobody else's key is touched. */
     @Test fun theKeyWaits() {
         val nav = Navigator()

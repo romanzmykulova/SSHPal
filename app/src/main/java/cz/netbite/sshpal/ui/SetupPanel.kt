@@ -123,7 +123,7 @@ fun SetupPanel(
     if (run == null) {
         if (state.offer) UnderPanel(stringResource(R.string.offer_title), null) {
             Words(stringResource(R.string.offer_about))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onPut, Modifier.testTag("offer-put")) { Text(stringResource(R.string.found_put)) }
                 TextButton(onDismiss, Modifier.testTag("offer-no")) { Text(stringResource(R.string.not_now)) }
             }
@@ -171,7 +171,6 @@ fun SetupPanel(
 
 @Composable
 private fun SignInPanel(agent: Agent, seen: SignIn?, said: Int?, onOpen: (String) -> Unit, onCopy: (String) -> Unit, onPaste: () -> Unit) = UnderPanel(stringResource(R.string.sign_in_title, agent.label), null) {
-    Words(stringResource(R.string.sign_in_about, agent.maker))
     if (agent == Agent.Codex) Text(stringResource(R.string.sign_in_codex), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.status.warn)
     val page = seen?.page
     val code = seen?.code
@@ -187,6 +186,8 @@ private fun SignInPanel(agent: Agent, seen: SignIn?, said: Int?, onOpen: (String
     }
     if (agent.codeComesBack && page != null) OutlinedButton(onPaste, Modifier.fillMaxWidth().testTag("sign-in-paste")) { Text(stringResource(R.string.sign_in_paste)) }
     if (said != null) Text(stringResource(said), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.status.warn)
+    // Below the buttons: with large text these must not be the ones to scroll away.
+    Words(stringResource(R.string.sign_in_about, agent.maker))
 }
 
 @Composable
@@ -215,7 +216,7 @@ fun Words(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium
 fun UnderPanel(title: String, onClose: (() -> Unit)?, color: Color = Color.Unspecified, content: @Composable ColumnScope.() -> Unit) = Surface(
     shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
     // The terminal above has to stay readable, also with large text or on a phone held sideways.
-    modifier = Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.45f).dp).testTag("setup-panel"),
+    modifier = Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.5f).dp).testTag("setup-panel"),
 ) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

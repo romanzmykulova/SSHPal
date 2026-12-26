@@ -74,6 +74,7 @@
     <string name="found_no_link">Not connected</string>
     <string name="found_no_link_about">Open the terminal: there the app says what is wrong.</string>
     <string name="found_fresh">A fresh server, ready for work.</string>
+    <string name="found_empty">A fresh server.</string>
     <string name="found_sessions">Something already runs here.</string>
     <string name="found_agent">%1$s is here already.</string>
     <string name="found_system">System</string>
@@ -99,7 +100,7 @@
     <string name="plan_codex">by OpenAI. ChatGPT Plus, Pro, Business or Enterprise.</string>
     <string name="plan_antigravity">by Google. Free, Google AI Plus, Pro or Ultra. Not with a company account of Google Workspace.</string>
     <string name="plan_grok">by xAI. A paid X subscription, or an older SuperGrok.</string>
-    <string name="cannot_alpine">Does not run on this system (Alpine and its kind), says %1$s.</string>
+    <string name="cannot_alpine">%1$s does not offer it for this system (Alpine and its kind).</string>
     <string name="cannot_processor">Does not run on this server\'s processor (%1$s).</string>
     <string name="choose_here">Already here</string>
 
@@ -173,6 +174,8 @@
     <string name="guide_close">Close</string>
 
     <string name="request_title">The agent asks the administrator</string>
+    <string name="request_page">The agent asks you</string>
+    <string name="request_read_on">Read on</string>
     <string name="request_look">Look at it</string>
     <string name="request_says">The agent says</string>
     <string name="request_care">This runs with all rights</string>

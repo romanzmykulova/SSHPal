@@ -149,7 +149,7 @@ fun FoundPage(look: ServerLook?, failed: Boolean, host: String, onBack: () -> Un
             return@GuidePage
         }
         Text(
-            if (agent != null) stringResource(R.string.found_agent, look.agents.joinToString { it.label }) else stringResource(if (look.sessions > 0) R.string.found_sessions else R.string.found_fresh),
+            if (agent != null) stringResource(R.string.found_agent, look.agents.joinToString { it.label }) else stringResource(if (look.sessions > 0) R.string.found_sessions else if (look.canSetUp) R.string.found_fresh else R.string.found_empty),
             style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.testTag("found"),
         )
         val unknown = stringResource(R.string.found_unknown)

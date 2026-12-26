@@ -1,6 +1,7 @@
 package cz.netbite.sshpal.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -24,11 +25,11 @@ import cz.netbite.sshpal.ui.theme.status
 
 /** A page of the guide: what it says scrolls, what to do next stays at the bottom. */
 @Composable
-fun GuidePage(title: String, subtitle: String?, onBack: (() -> Unit)?, bottom: @Composable ColumnScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) =
+fun GuidePage(title: String, subtitle: String?, onBack: (() -> Unit)?, scroll: ScrollState = rememberScrollState(), bottom: @Composable ColumnScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) =
     Page(title, onBack, subtitle) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
             Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp), content = content,
             )
             Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp), content = bottom)

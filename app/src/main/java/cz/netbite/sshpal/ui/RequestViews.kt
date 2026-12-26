@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -57,10 +59,19 @@ fun RequestScreen(app: SshPalApp, nav: Navigator, route: RequestRoute) {
 }
 
 @Composable
-fun RequestPage(request: Request, busy: Boolean, failed: Boolean, onBack: () -> Unit, onYes: () -> Unit, onNo: () -> Unit) = GuidePage(
-    stringResource(R.string.request_title), request.name, onBack,
+fun RequestPage(request: Request, busy: Boolean, failed: Boolean, onBack: () -> Unit, onYes: () -> Unit, onNo: () -> Unit) {
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    // Nobody agrees to lines that were never on the screen.
+    var read by remember(request) { mutableStateOf(false) }
+    LaunchedEffect(request, scroll.value, scroll.maxValue) { if (scroll.maxValue != Int.MAX_VALUE && scroll.value >= scroll.maxValue) read = true }
+    GuidePage(
+    stringResource(R.string.request_page), request.name, onBack, scroll,
     bottom = {
-        if (!request.hides && request.tooLong == null) MainButton(stringResource(R.string.request_yes), Modifier.testTag("request-yes"), enabled = !busy, onClick = onYes)
+        if (!request.hides && request.tooLong == null) {
+            if (read) MainButton(stringResource(R.string.request_yes), Modifier.testTag("request-yes"), enabled = !busy, onClick = onYes)
+            else MainButton(stringResource(R.string.request_read_on), Modifier.testTag("request-read-on")) { scope.launch { scroll.animateScrollBy(scroll.viewportSize * 0.8f) } }
+        }
         QuietButton(stringResource(R.string.request_no), Modifier.testTag("request-no"), onNo)
     },
 ) {
@@ -77,6 +88,7 @@ fun RequestPage(request: Request, busy: Boolean, failed: Boolean, onBack: () -> 
     else NoteCard(stringResource(R.string.request_care), stringResource(R.string.request_care_about))
     Surface(shape = Rounded, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
         SelectionContainer { Text(request.shown, Modifier.padding(12.dp).testTag("request-text"), style = MonoSmall) }
+    }
     }
 }
 
