@@ -308,7 +308,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
                 session.orEmpty(), tabsOf(windows, overview, session.orEmpty(), if (settings.sessionTabs) hidden else null), finished, server?.startCommand.orEmpty(),
                 onSelect = connection::selectWindow,
                 onMenu = { menu = TerminalMenu.Window(it) },
-                onSession = { connection.switchSession(it.name) },
+                onSession = { connection.switchSession(it.name, place = it.place) },
                 onSessionMenu = { menu = TerminalMenu.Session(it) },
                 onStart = { connection.newWindow(server?.defaultCwd.orEmpty(), server?.startCommand, run = true) },
                 onNew = { menu = TerminalMenu.NewWindow },
@@ -343,7 +343,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
             (state as? ConnState.NoSession)?.let { none ->
                 val look by connection.look.collectAsStateWithLifecycle()
                 NoSessionPanel(none, server, look, onJoin = { place, s -> connection.switchSession(s.name, place = place) }) { folder, text ->
-                    connection.newSession(Tmux.freeName(if (text == RESUME) folder else "", emptyList()), folder, text, run = true)
+                    connection.newSession(connection.freeName(if (text == RESUME) folder else ""), folder, text, run = true)
                 }
             }
             ConnectionProblem(
@@ -866,9 +866,10 @@ fun NoSessionPanel(
     // At the top, and what is found comes below: nothing moves away under a finger.
     Surface(shape = Rounded, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.padding(16.dp).widthIn(max = 420.dp).testTag("no-session")) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(stringResource(R.string.no_session_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(if (state.choose) R.string.choose_session_title else R.string.no_session_title), style = MaterialTheme.typography.titleMedium)
             Text(
                 when {
+                    state.choose -> state.lost?.let { stringResource(R.string.choose_session_named, it) } ?: stringResource(R.string.choose_session)
                     state.lost == null -> stringResource(R.string.no_session_text, server?.username.orEmpty())
                     state.restarted -> stringResource(R.string.no_session_restarted, state.lost)
                     else -> stringResource(R.string.no_session_lost, state.lost)
@@ -876,7 +877,7 @@ fun NoSessionPanel(
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             StartForm(server?.defaultCwd.orEmpty(), emptyList(), server?.startCommand.orEmpty(), onStart = onStart)
-            look?.let { ElsewhereView(it, null, onJoin = onJoin) { folder -> onStart(folder, RESUME) } }
+            look?.let { ElsewhereView(it, null, false, onJoin = onJoin) { folder -> onStart(folder, RESUME) } }
         }
     }
 }
