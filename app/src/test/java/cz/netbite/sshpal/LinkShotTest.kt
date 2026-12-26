@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
@@ -106,6 +107,7 @@ class LinkShotTest {
             printf 'See (https://plain.example.com/a_(b)), or\n'
             printf 'https://long.example.com/a/very/long/way/to/the/page/that/wraps/over/lines.html\n'
             printf 'Running at http://localhost:5173/\n'
+            printf '${mark("https://changes.example.com/1", "Changelog")}\n${mark("https://notes.example.com/2", "Notes")}\n'
             printf 'Mail ${mark("mailto:eva@example.com", "Eva")}\nJust words here.\n'
             }
             # Like every program that draws: again when the size changes.
@@ -175,6 +177,17 @@ class LinkShotTest {
         rule.onNodeWithTag("link-open").performClick(); settle()
         assertEquals("https://docs.example.com/guide/links?x=1", opened())
         assertFalse(there("link-sheet"))
+    }
+
+    /** tmux opens such a mark while the cursor is still in the row above, and the library alone loses it. */
+    @Test fun aMarkThatBeginsItsLineIsKept() {
+        open()
+        for ((word, host) in listOf("Changelog" to "changes.example.com", "Notes" to "notes.example.com")) {
+            tap(word)
+            assertTrue("$word leads somewhere:\n${known()}", there("link-host"))
+            rule.onNodeWithText(host).assertExists()
+            rule.onNodeWithTag("link-copy").performClick(); settle()
+        }
     }
 
     @Test fun theServersOwnAddressIsExplained() {
