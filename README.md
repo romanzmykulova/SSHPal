@@ -24,7 +24,11 @@ An Android app for looking after a Linux server from a phone:
   upload. What git has not committed yet and the last commits, down to the coloured lines. A paperclip at the message
   field uploads a picture or a file and types its path, so that a coding agent can look at it.
 
-Nothing is installed on the server. The monitor reads with ordinary commands over the same SSH connection, only while
+- **First server, first agent**, for somebody who never saw a terminal. The key is made before there is a server and
+  waits until one took it; or one visit with a password puts it there. The app then looks at a new server and, after a
+  yes to a list of steps with their exact commands, sets up Claude Code, Codex, Antigravity or Grok Build.
+
+Nothing is installed or set up on a server without a yes to exactly what is shown. The monitor reads with ordinary commands over the same SSH connection, only while
 its screen is open (opening the terminal takes one reading for the badge).
 
 ## Signing in, and a second phone
@@ -32,6 +36,24 @@ its screen is open (opening the terminal takes one reading for the badge).
 With a key made or imported in the app, or with a password: the server asks, the password stays in memory until you
 disconnect and is never written down. One-time codes are asked for as they come. All servers with their keys can be
 saved to one file for another phone; only the password you choose opens it (AES-256-GCM, PBKDF2 with 600,000 rounds).
+
+## First server, first agent
+
+`guide/Setup.kt` writes two scripts, shown word by word before anything runs. The first prepares the server as its
+administrator: tmux and curl, a user for the agent without `sudo`, this phone's key, `loginctl enable-linger`, and a
+note (`~/AGENTS.md`) unless there is one. It works on when the phone loses the connection. The second runs in tmux as the
+agent's user and is the only one that fetches anything of a maker's: the unchanged installer, over https, never as root.
+Both can run again without harm; a failed step stops the script and says why. Debian and Ubuntu only.
+
+The agent's user is called `buddy`, or `buddy2` and so on when somebody has that name; the app knows its own by the
+description "VPSBuddy agent". Afterwards it has an entry of its own in the list and the administrator's stays beside it.
+For what needs the administrator, the agent writes a script to `~/for-admin/`. The app shows it, and after a yes the text
+that was shown (not the file) runs in the administrator's terminal; its output comes back as `<name>.result`. This
+guards against slips and against commands nobody saw, not against somebody who agrees to everything.
+
+The sign-in button appears only for pages on the maker's own hosts (`guide/Agent.kt`). The code goes into the terminal
+and nowhere else; the app does not touch the makers' tokens. `tools/real-setup.sh` runs the real scripts and installers
+on a throwaway CI machine, twice, up to the sign-in prompt.
 
 ## How it joins tmux
 

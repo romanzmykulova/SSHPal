@@ -716,6 +716,35 @@ def _():
     find(tag="session-chip"); shot("started")
 
 
+@step("a beginner's key waits over a restart, opens the server, and a look changes nothing")
+def _():
+    def key():
+        find(tag="guide-ready")
+        return next(n.attrib["text"] for n in nodes() if n.attrib.get("text", "").startswith("ssh-ed25519 "))
+    for _ in range(3):
+        if there(desc="Add server"): break
+        shell("input keyevent 4"); time.sleep(0.8)
+    tap(desc="Add server"); tap(tag="guide"); tap(tag="guide-rent")
+    find(contains="ssh-ed25519 "); line = key(); shot("guide-key")
+    shell(f"am force-stop {PKG}"); launch()
+    for _ in range(3):
+        if there(desc="Add server"): break
+        shell("input keyevent 4"); time.sleep(0.8)
+    tap(desc="Add server"); tap(tag="guide"); find(text="Your key is waiting"); tap(tag="guide-rent")
+    find(contains="ssh-ed25519 "); assert key() == line, "another key after the restart"
+    tap(tag="guide-ready")
+    tap(tag="guide-address"); type_text(f"{getpass.getuser()}@10.0.2.2:{PORT}"); shell("input keyevent 4"); time.sleep(0.6)
+    tap(tag="guide-connect"); tap(text="This is my server")
+    # The server does not know the key yet, and this one takes no passwords.
+    find(text="The server does not know your key"); shot("guide-key-unknown")
+    with open(f"{LAB}/authorized", "a") as f: f.write(line + "\n")
+    before = sorted(os.listdir(f"{LAB}/home"))
+    shell("input keyevent 4"); time.sleep(0.6); tap(tag="guide-ready"); tap(tag="guide-connect")
+    find(60, tag="found-terminal"); shot("guide-found")
+    assert sorted(os.listdir(f"{LAB}/home")) == before, "looking changed something"
+    tap(tag="found-terminal"); find(tag="terminal")
+
+
 @step("an update to the private signing key keeps the data and shuts out the public key")
 def _():
     adb("install", "-r", ROTATED, check=True)
