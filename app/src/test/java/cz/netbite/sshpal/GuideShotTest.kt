@@ -176,6 +176,8 @@ class GuideShotTest {
         rule.onNodeWithTag("guide-rent").performClick()
         settle()
         assertEquals(GuideRoute.Key, nav.stack.last())
+        // Made beside the main thread; how long it takes is up to the machine.
+        for (i in 1..40) if (app.repository.keys.hasKey(KeyVault.WAITING)) break else settle(500)
         val line = app.repository.keys.loadPublicKey(KeyVault.WAITING)!!
         assertTrue(line.startsWith("ssh-ed25519 "))
         assertEquals("the same key every time", line, runBlocking { app.guide.waitingKey() })

@@ -66,29 +66,29 @@ fun RequestPage(request: Request, busy: Boolean, failed: Boolean, onBack: () -> 
     var read by remember(request) { mutableStateOf(false) }
     LaunchedEffect(request, scroll.value, scroll.maxValue) { if (scroll.maxValue != Int.MAX_VALUE && scroll.value >= scroll.maxValue) read = true }
     GuidePage(
-    stringResource(R.string.request_page), request.name, onBack, scroll,
-    bottom = {
-        if (!request.hides && request.tooLong == null) {
-            if (read) MainButton(stringResource(R.string.request_yes), Modifier.testTag("request-yes"), enabled = !busy, onClick = onYes)
-            else MainButton(stringResource(R.string.request_read_on), Modifier.testTag("request-read-on")) { scope.launch { scroll.animateScrollBy(scroll.viewportSize * 0.8f) } }
+        stringResource(R.string.request_page), request.name, onBack, scroll,
+        bottom = {
+            if (!request.hides && request.tooLong == null) {
+                if (read) MainButton(stringResource(R.string.request_yes), Modifier.testTag("request-yes"), enabled = !busy, onClick = onYes)
+                else MainButton(stringResource(R.string.request_read_on), Modifier.testTag("request-read-on")) { scope.launch { scroll.animateScrollBy(scroll.viewportSize * 0.8f) } }
+            }
+            QuietButton(stringResource(R.string.request_no), Modifier.testTag("request-no"), onNo)
+        },
+    ) {
+        if (failed) NoteCard(stringResource(R.string.request_failed), stringResource(R.string.request_failed_about), color = MaterialTheme.status.bad)
+        if (request.why.isNotBlank()) {
+            Text(stringResource(R.string.request_says), style = MaterialTheme.typography.titleSmall)
+            Quiet(request.why)
         }
-        QuietButton(stringResource(R.string.request_no), Modifier.testTag("request-no"), onNo)
-    },
-) {
-    if (failed) NoteCard(stringResource(R.string.request_failed), stringResource(R.string.request_failed_about), color = MaterialTheme.status.bad)
-    if (request.why.isNotBlank()) {
-        Text(stringResource(R.string.request_says), style = MaterialTheme.typography.titleSmall)
-        Quiet(request.why)
-    }
-    if (request.tooLong != null) {
-        NoteCard(stringResource(R.string.request_long), stringResource(R.string.request_long_about, request.tooLong), color = MaterialTheme.status.bad)
-        return@GuidePage
-    }
-    if (request.hides) NoteCard(stringResource(R.string.request_hides), stringResource(R.string.request_hides_about), color = MaterialTheme.status.bad)
-    else NoteCard(stringResource(R.string.request_care), stringResource(R.string.request_care_about))
-    Surface(shape = Rounded, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
-        SelectionContainer { Text(request.shown, Modifier.padding(12.dp).testTag("request-text"), style = MonoSmall) }
-    }
+        if (request.tooLong != null) {
+            NoteCard(stringResource(R.string.request_long), stringResource(R.string.request_long_about, request.tooLong), color = MaterialTheme.status.bad)
+            return@GuidePage
+        }
+        if (request.hides) NoteCard(stringResource(R.string.request_hides), stringResource(R.string.request_hides_about), color = MaterialTheme.status.bad)
+        else NoteCard(stringResource(R.string.request_care), stringResource(R.string.request_care_about))
+        Surface(shape = Rounded, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
+            SelectionContainer { Text(request.shown, Modifier.padding(12.dp).testTag("request-text"), style = MonoSmall) }
+        }
     }
 }
 
