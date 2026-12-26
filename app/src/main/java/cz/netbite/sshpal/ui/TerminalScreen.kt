@@ -276,6 +276,10 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
         if (open) scope.launch { delay(60); runCatching { composerFocus.requestFocus() } }
     }
 
+    val uris = LocalUriHandler.current
+    val links = remember(serverId) { LinkDoor(context, uris) { text -> scope.launch { snackbar.showSnackbar(context.getString(text)) } } }
+    links.asked?.let { link -> LinkSheet(link, links::open, { links.copy(link) }) { links.asked = null } }
+
     var tip by remember { mutableStateOf(!app.settings.typingTipSeen) }
     fun hideTip() {
         tip = false
@@ -334,6 +338,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
                 onKeyboard = { keyboard = it && !hardware },
                 onFontSize = { size(it) },
                 onPaste = ::paste,
+                links = links,
             )
             Column(Modifier.align(Alignment.TopCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 StateStrip(state, onRetry = connection::checkNow)
@@ -719,9 +724,9 @@ fun TerminalPane(
     onKeyboard: (Boolean) -> Unit,
     onFontSize: (Float) -> Unit,
     onPaste: () -> Unit,
+    links: LinkDoor,
 ) {
     val context = LocalContext.current
-    val uris = LocalUriHandler.current
     val typeface = remember { runCatching { ResourcesCompat.getFont(context, R.font.jetbrains_mono_nl) }.getOrNull() ?: Typeface.MONOSPACE }
     var selection by marks::touch
     val size by rememberUpdatedState(fontSize)
@@ -737,9 +742,13 @@ fun TerminalPane(
     var touch by remember { mutableStateOf(Offset.Zero) }
     val scope = rememberCoroutineScope()
     val emulator = connection.emulator
+    /** What the finger came down on, drawn until shortly after it is lifted. */
+    var hit by remember { mutableStateOf<Under?>(null) }
+    /** Under the text that is being marked; the bar offers both. */
+    var linked by remember { mutableStateOf<Link?>(null) }
     val split by rememberUpdatedState(panes)
     val mouse = remember(connection) {
-        MouseHost(marks.mouse, connection, { grid }, { lines }, { split }, { canScroll }, { by -> changeSize(size + by) })
+        MouseHost(marks.mouse, connection, { grid }, { lines }, { split }, { canScroll }, { by -> changeSize(size + by) }, links)
     }
     val real = LocalViewConfiguration.current
     val quiet = remember(real, mouse) { QuietForMouse(real) { mouse.here && canScroll } }
@@ -767,6 +776,10 @@ fun TerminalPane(
                 if (down.type == PointerType.Mouse && canScroll) return@awaitEachGesture
                 touching = true
                 touch = down.position
+                // Without tmux the library may stand somewhere in its own past, and only it knows where.
+                val under = if (canScroll && selection?.isSelectionActive != true) underTap(emulator, Cell((touch.x / grid.width).toInt(), (touch.y / grid.height).toInt())) else null
+                hit = under
+                linked = null
                 val pinchFrom = size
                 var zoom = 1f
                 var mode = Gesture.Undecided
@@ -836,8 +849,16 @@ fun TerminalPane(
                         val wanted = (Math.round(pinchFrom * zoom * 2) / 2f).coerceIn(MIN_FONT, MAX_FONT)
                         if (wanted != size) changeSize(wanted)
                     }
+                    if (mode != Gesture.Undecided || moved.getDistance() >= slop) hit = null
                     if (mode != Gesture.Undecided) event.changes.forEach { it.consume() }
-                    if (fingers == 0) break
+                    if (fingers == 0) {
+                        // Taken from the library, so that no keyboard comes up behind the browser.
+                        if (mode == Gesture.Undecided && hit != null) {
+                            event.changes.forEach { it.consume() }
+                            under?.let(links::tap)
+                        }
+                        break
+                    }
                 } } finally {
                     if (mode == Gesture.Resize) {
                         connection.dragBorder(ServerConnection.Drag.Release, pulled.first, pulled.second)
@@ -845,6 +866,11 @@ fun TerminalPane(
                     }
                 }
                 lifted()
+                if (selection?.isSelectionActive == true) linked = under as? Link
+                if (hit != null) {
+                    scope.launch { delay(200); if (hit === under) hit = null }
+                    return@awaitEachGesture
+                }
                 if (mode == Gesture.Undecided && moved.getDistance() < slop && selection?.isSelectionActive != true) connection.click(column, row)
                 if (mode == Gesture.Scroll) {
                     val speed = velocity.calculateVelocity().y
@@ -873,13 +899,15 @@ fun TerminalPane(
         },
         onImeVisibilityChanged = { if (!it && keyboardEnabled) onKeyboard(false) },
         onSelectionControllerAvailable = { selection = it },
-        onHyperlinkClick = { runCatching { uris.openUri(it) } },
+        // Only from a screen reader, or without tmux.
+        onHyperlinkClick = { links.heard(emulator, it) },
         onPasteRequest = onPaste,
     ) } }
     if (borders.isNotEmpty()) PaneGrips(borders, mouse.held ?: held, cell, Modifier.fillMaxSize().padding(horizontal = 2.dp))
+    hit?.let { HitMark(it.spans, cell, Modifier.fillMaxSize().padding(horizontal = 2.dp)) }
     MarkedText(marks.mouse, cell, Modifier.fillMaxSize().padding(horizontal = 2.dp))
     MouseMenu(mouse, marks.any, { marks.copy(context) }, onPaste, { marks.mouse.all(panes) })
-    selection?.let { if (it.isSelectionActive && !touching) SelectionBar(it, touch, onPaste) }
+    selection?.let { if (it.isSelectionActive && !touching) SelectionBar(it, touch, onPaste, linked, links) }
     }
 }
 

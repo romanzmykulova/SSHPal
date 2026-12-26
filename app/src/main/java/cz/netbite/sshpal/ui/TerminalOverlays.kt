@@ -7,10 +7,15 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,10 +43,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import cz.netbite.sshpal.R
 import cz.netbite.sshpal.term.PaneBorder
 import cz.netbite.sshpal.term.copyPrivately
+import cz.netbite.sshpal.ui.theme.MonoSmall
 import org.connectbot.terminal.SelectionController
 import org.connectbot.terminal.SelectionMode
 import kotlin.math.abs
@@ -93,7 +101,7 @@ object Gone : CornerBasedShape(CornerSize(0f), CornerSize(0f), CornerSize(0f), C
 
 /** What to do with selected text, near the finger that selected it but never under it. */
 @Composable
-fun SelectionBar(selection: SelectionController, touch: Offset, onPaste: () -> Unit) {
+fun SelectionBar(selection: SelectionController, touch: Offset, onPaste: () -> Unit, link: Link? = null, links: LinkDoor? = null) {
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     Box(
@@ -111,6 +119,20 @@ fun SelectionBar(selection: SelectionController, touch: Offset, onPaste: () -> U
         },
     ) {
         Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, shadowElevation = 4.dp, modifier = Modifier.testTag("selection-bar")) {
+            Column(Modifier.width(IntrinsicSize.Max)) {
+            if (link != null && links != null) {
+                Column(Modifier.widthIn(max = 280.dp).testTag("link-bar")) {
+                    Text(link.address, Modifier.padding(horizontal = 14.dp).padding(top = 10.dp, bottom = 2.dp), style = MonoSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    @Composable fun act(text: Int, tag: String, action: () -> Unit) = Text(
+                        stringResource(text), Modifier.fillMaxWidth().clickable { selection.clearSelection(); action() }.testTag(tag).padding(horizontal = 14.dp, vertical = 14.dp), style = MaterialTheme.typography.labelLarge,
+                    )
+                    // What cannot open at once explains itself in the sheet.
+                    act(R.string.link_open, "bar-open") { links.tap(link) }
+                    act(R.string.link_copy, "bar-copy") { links.copy(link) }
+                    act(R.string.link_share, "bar-share") { links.share(link) }
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.25f)))
+            }
             Row(Modifier.height(38.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.height(38.dp).clickable { selection.copySelection() }.testTag("copy-selection").padding(horizontal = 14.dp),
@@ -134,6 +156,7 @@ fun SelectionBar(selection: SelectionController, touch: Offset, onPaste: () -> U
                         item(LibraryR.string.terminal_selection_mode_line) { selection.setSelectionMode(SelectionMode.LINE) }
                     }
                 }
+            }
             }
         }
     }

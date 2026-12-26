@@ -391,6 +391,36 @@ def _():
     tap(desc="Control C"); tap(desc="Hide keyboard")
 
 
+@step("a tap opens a link of an agent, and asks first when the words hide the address")
+def _():
+    # Marked the way Claude Code marks them (OSC 8), one of them longer than the screen is wide, and one plain.
+    long = "https://git.example.com/shop/pull/12/files?w=1&expand=everything&and=more"
+    mark = lambda url, text: f"\\033]8;;{url}\\007{text}\\033]8;;\\007"
+    with open(f"{LAB}/home/links.sh", "w") as f:
+        f.write(f"clear; printf '{mark('https://docs.example.com/x', 'Documentation')}\\n{mark(long, long)}\\nhttps://plain.example.com/a.\\nhttp://localhost:5173/\\n'\n")
+    tap(tag="terminal"); type_text("bash ~/links.sh"); shell("input keyevent 66"); tap(desc="Hide keyboard")
+    until("written", lambda: "localhost:5173" in pane()); time.sleep(1.5); shot("links")
+    def touch(word):
+        """Rows as tmux has them on the phone, so a wrapped address counts as two."""
+        rows = tmux("capture-pane", "-p", "-t", f"={phone()}:").splitlines()
+        row = next(i for i, r in enumerate(rows) if word in r)
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", find(tag="terminal").attrib["bounds"]))
+        wide, high = map(int, tmux("display-message", "-p", "-t", f"={phone()}:", "#{window_width} #{window_height}").split())
+        x, y = x1 + int((x2 - x1) * (rows[row].index(word) + len(word) / 2) / wide), y1 + int((y2 - y1) * (row + 0.5) / high)
+        shell("logcat -c"); shell(f"input tap {x} {y}"); time.sleep(1.5)
+    asked = lambda host: re.search(r"START .*android.intent.action.VIEW.*" + re.escape(host), shell("logcat -d -s ActivityTaskManager:I")) is not None
+    def back():
+        launch(); find(tag="terminal")
+    touch("plain.example"); assert asked("plain.example.com"), "a plain address did not open"; back()
+    touch("git.example"); assert asked("git.example.com"), "a marked address did not open"; back()
+    touch("Documentation"); assert not asked("docs.example.com"), "it opened unasked"
+    find(tag="link-host"); shot("link-sheet"); shell("logcat -c"); tap(tag="link-open"); time.sleep(1)
+    assert asked("docs.example.com"), "the sheet did not open it"; back()
+    touch("localhost"); find(contains="means the server itself"); assert not there(tag="link-open"); shot("link-server")
+    shell("input keyevent 4"); time.sleep(0.8)
+    assert "mInputShown=true" not in shell("dumpsys input_method"), "a tap on a link brought the keyboard up"
+
+
 @step("shortcuts of a real keyboard: next window, larger text")
 def _():
     index = lambda: tmux("display-message", "-p", "-t", f"={phone()}:", "#{window_index}")

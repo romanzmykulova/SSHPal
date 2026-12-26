@@ -10,4 +10,15 @@
     <string name="session_tabs_about">Beside the windows of the open one.</string>
     <string name="show_all">Show all %1$d</string>
     <string name="now">Now</string>
+
+    <string name="link_open">Open in browser</string>
+    <string name="link_copy">Copy address</string>
+    <string name="link_share">Share address</string>
+    <string name="link_copied">Address copied</string>
+    <string name="link_longer">It may go on in the next line:</string>
+    <string name="link_open_longer">Open the longer one</string>
+    <string name="link_says">“%1$s” leads to</string>
+    <string name="link_server">This address means the server itself. On the phone nothing answers there.</string>
+    <string name="link_never">This is not a web address, so it does not open from here.</string>
+    <string name="link_no_browser">No app on this phone opens web addresses.</string>
 </resources>

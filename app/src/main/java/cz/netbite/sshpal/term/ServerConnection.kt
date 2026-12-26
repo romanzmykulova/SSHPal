@@ -664,13 +664,17 @@ class ServerConnection(
                 }
             }
             val buffer = ByteArray(32 * 1024)
+            val rows = MarkedRows { emulator.dimensions.columns }
             var tail = ""
             val error = runCatching {
                 while (true) {
                     val n = channel.read(buffer)
                     if (n < 0) break
                     heardAt = SystemClock.elapsedRealtime()
-                    if (n > 0) emulator.writeInput(buffer, 0, n)
+                    if (n > 0) {
+                        rows.pass(buffer, n)
+                        if (rows.size > 0) emulator.writeInput(rows.bytes, 0, rows.size)
+                    }
                     // Only right after Enter: the same words may come back later when tmux redraws a window.
                     if (heardAt - enteredAt > NESTED_WITHIN) tail = ""
                     else {
