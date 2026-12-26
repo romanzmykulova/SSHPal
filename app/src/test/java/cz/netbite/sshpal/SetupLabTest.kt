@@ -9,6 +9,7 @@ import cz.netbite.sshpal.guide.Request
 import cz.netbite.sshpal.guide.Run
 import cz.netbite.sshpal.guide.Setup
 import cz.netbite.sshpal.guide.SetupStep
+import cz.netbite.sshpal.guide.Started
 import cz.netbite.sshpal.guide.Stop
 import cz.netbite.sshpal.guide.runAsMyself
 import cz.netbite.sshpal.term.ConnState
@@ -37,7 +38,7 @@ class SetupLabTest {
     private val port = System.getenv("SSHPAL_LAB_PORT")?.toIntOrNull() ?: 2299
     private val app get() = ApplicationProvider.getApplicationContext<TestApp>()
     private val home get() = File(lab, "home")
-    private val made get() = listOf(".local/bin/claude", ".vpsbuddy", ".bashrc.guide", "guide-bin", "for-admin", "in").map { File(home, it) }
+    private val made get() = listOf(".local/bin/claude", ".vpsbuddy", ".bashrc.guide", "guide-bin", "for-admin", "in", "did").map { File(home, it) }
 
     private fun sh(vararg command: String) = ProcessBuilder(*command).redirectErrorStream(true).apply {
         environment()["TMUX_TMPDIR"] = "$lab/tmux"; environment()["HOME"] = home.path; environment()["SHELL"] = "/bin/bash"; environment().remove("TMUX")
@@ -151,6 +152,40 @@ I
         until("the page", c) { live(c) { app.setups.check(id) }; app.setups.state(id).value.signIn?.page != null }
         tmux("kill-server")
         until("interrupted", c) { live(c) { app.setups.check(id) }; app.setups.state(id).value.progress?.stop == Stop.Interrupted }
+    }
+
+    /**
+     * From the yes on the phone to the result in the agent's folder, over two connections as with a real server. Here both
+     * are one user in one tmux, where the second pushes the first out: only one step can be followed to its end.
+     */
+    @Test fun aRequestRunsOnceAndItsEndComesBack() {
+        val bin = File(home, "guide-bin").apply { mkdirs() }
+        File(bin, "sudo").apply { writeText("#!/bin/sh\nexec \"\$@\"\n"); setExecutable(true) }
+        File(home, ".bashrc").appendText("\nPATH=\$HOME/guide-bin:\$PATH\n")
+        val (agent, c) = connect()
+        val admin = runBlocking {
+            app.repository.save(app.repository.byId(agent)!!.copy(id = 0, name = "Studio (administrator)")).also { app.repository.keys.copy(agent, it) }
+        }
+        app.getSharedPreferences("setups", android.content.Context.MODE_PRIVATE).edit().putLong("admin:$agent", admin).commit()
+        val folder = File(home, "for-admin").apply { mkdirs() }
+        File(folder, "one.sh").writeText("# The first\nsleep 4\necho once >> ~/did\nprintf 'ended without a line'\n")
+        File(folder, "two.sh").writeText("# The second\nexit 3\n")
+        live(c) { app.requests.look(agent) }
+        val (one, two) = app.requests.waiting(agent).value.sortedBy { it.name }
+        assertEquals(Started.At(admin), live(c) { app.requests.agree(agent, one) })
+        val result = File(folder, "one.result")
+        assertTrue("marked before anything else can happen", "it was started" in result.readText())
+        assertEquals("nobody is asked for it again", listOf("two.sh"), app.requests.waiting(agent).value.map { it.name })
+        assertEquals("a second yes to the same", Started.Busy, live(c) { app.requests.agree(agent, one) })
+        assertEquals("one at a time", Started.Busy, live(c) { app.requests.agree(agent, two) })
+        assertFalse(File(folder, "two.result").exists())
+        // The person is back at the agent; the end is noticed from there too.
+        until("the end is known", c) { live(c) { app.requests.checkFor(agent) }; app.requests.errand(admin).value?.told == true }
+        assertEquals(0, app.requests.errand(admin).value!!.exit)
+        assertTrue(result.readText(), "exit code 0" in result.readText() && result.readText().trim().endsWith("ended without a line"))
+        assertEquals("once", listOf("once"), File(home, "did").readLines())
+        app.requests.done(admin)
+        assertNull(app.requests.errand(admin).value)
     }
 
     /** The administrator may be looking at the agent's tmux: his command must not be typed there. */
