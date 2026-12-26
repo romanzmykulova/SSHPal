@@ -1,0 +1,45 @@
+ok | old app: make a server, a key and trust | 
+ok | update keeps the server, the key and the trust | 
+ok | typing, Ctrl and the special keys reach the shell | 
+ok | a message with autocorrection's field is sent whole | 
+ok | windows switch by touch and the computer stays | 
+ok | a window splits and the last split closes | 
+ok | plus opens an empty shell and the first window is a tap away | 
+ok | holding plus only offers, and a saved command waits under plus | 
+ok | tmux typed inside tmux is explained | 
+ok | another session waits under plus, opens as a tab, closes without ending, and stops only when told to | 
+ok | a tmux on another socket is found, joined and left again | 
+ok | a drag scrolls tmux back and the button returns | 
+ok | text is selected and copied by touch | 
+ok | a tap opens a link of an agent, and asks first when the words hide the address | 
+ok | shortcuts of a real keyboard: next window, larger text | 
+ok | with a real keyboard only, nothing covers the terminal and no tap is needed | 
+ok | a key of one's own is made and pressed | 
+ok | an agent that stops is announced and a tap opens its window | 
+ok | in the layout for a real keyboard only, changing sessions and coming back types nothing | 
+ok | an agent's question is answered with a button, and a late tap answers nothing | 
+ok | the tab that needs the person comes first, and tmux keeps its order | 
+ok | the size follows rotation | 
+ok | a drop is survived and the same session returns | 
+ok | flight mode and back | 
+ok | screen off, another app and Doze do not end it | 
+ok | a folder is found by a part of its name, chosen by touch and opened | 
+ok | files open where the terminal stands, and one tap leads back | 
+ok | a tap copies a file's name, and folders say what they hold | 
+ok | changes nobody committed are read without touching the repository | 
+ok | what an agent made lands in the drawer; a page in it runs nothing and asks nobody | 
+ok | a file for the agent is uploaded and its path is typed, not sent | 
+ok | the monitor reads the machine, and no keyboard covers it | 
+ok | the monitor names the services that matter and watches them when told to | 
+ok | a check from a template and one of one's own | 
+ok | a monitor's action is typed and not run | 
+ok | network and disks have charts, containers their state, and Stop is only typed | 
+ok | servers go into a file with a password and come back from it | 
+ok | with a PIN the app locks | 
+ok | leaving ends only the phone's own session | 
+ok | without a session the app says so and starts one when asked | 
+ok | a beginner's key waits over a restart, opens the server, and a look changes nothing | 
+ok | an update to the private signing key keeps the data and shuts out the public key | 
+ok | no crash | 
+ok | nothing secret in the log | 
+commit dbc069224d821a74de7c6fcacc589bf9b2029a6c

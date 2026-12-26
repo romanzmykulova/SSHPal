@@ -1,0 +1,118 @@
+--- old app: make a server, a key and trust
+    84s  took 84 s
+--- update keeps the server, the key and the trust
+    93s  input tap 187 1375  =>  demo@server:~$
+    98s  took 14 s
+--- typing, Ctrl and the special keys reach the shell
+   101s  input text 'echo%shello-$((40+2))'  =>  demo@server:~$ echo hello-$((40+2))
+   101s  input keyevent 66  =>  demo@server:~$
+   101s  input text 'sleep%s100'  =>  demo@server:~$ sleep 100
+   104s  input text 'c'  =>  demo@server:~$
+   104s  input text 'cat%s-v'  =>  demo@server:~$ cat -v
+   112s  input tap 309 1311  =>  ^[^[[Z
+   115s  input tap 782 1311  =>  ^[^[[Z^[[A
+   121s  input tap 64 1431  =>  demo@server:~$
+   124s  took 26 s
+--- a message with autocorrection's field is sent whole
+   137s  took 12 s
+--- windows switch by touch and the computer stays
+   142s  took 6 s
+--- a window splits and the last split closes
+   148s  input tap 327 1559  =>  
+   154s  input swipe 548 632 768 632 700  =>  demo@server:~$
+   165s  took 23 s
+--- plus opens an empty shell and the first window is a tap away
+   180s  took 15 s
+--- holding plus only offers, and a saved command waits under plus
+   231s  took 51 s
+--- tmux typed inside tmux is explained
+   234s  input text 'tmux%sattach'  =>  demo@server:~$ tmux attach
+   234s  input keyevent 66  =>  demo@server:~$
+   246s  took 15 s
+--- another session waits under plus, opens as a tab, closes without ending, and stops only when told to
+   307s  took 61 s
+--- a tmux on another socket is found, joined and left again
+   342s  took 35 s
+--- a drag scrolls tmux back and the button returns
+   345s  input text 'seq%s1%s400'  =>  demo@server:~$ seq 1 400
+   348s  input tap 1016 1431  =>  demo@server:~$
+   356s  took 13 s
+--- text is selected and copied by touch
+   359s  input text 'clear;%secho%scopyme-please'  =>  demo@server:~$ clear; echo copyme-please
+   359s  input keyevent 66  =>  demo@server:~$
+   377s  input tap 783 1431  =>  demo@server:~$ y
+   379s  input tap 64 1431  =>  demo@server:~$
+   383s  took 27 s
+--- a tap opens a link of an agent, and asks first when the words hide the address
+   386s  input text 'bash%s~/links.sh'  =>  demo@server:~$ bash ~/links.sh
+   388s  input tap 1016 1431  =>  demo@server:~$
+   427s  took 44 s
+--- shortcuts of a real keyboard: next window, larger text
+   446s  took 18 s
+--- with a real keyboard only, nothing covers the terminal and no tap is needed
+   453s  input text 'echo%suntapped-$((40+2))'  =>  demo@server:~$ echo untapped-$((40+2)
+   453s  input keyevent 66  =>  demo@server:~$
+   458s  took 12 s
+--- a key of one's own is made and pressed
+   499s  input text 'rubbish'  =>  demo@server:~$ rubbish
+   519s  input tap 616 1431  =>  demo@server:~$
+   523s  took 64 s
+--- an agent that stops is announced and a tap opens its window
+   584s  took 62 s
+--- in the layout for a real keyboard only, changing sessions and coming back types nothing
+   696s  took 111 s
+--- an agent's question is answered with a button, and a late tap answers nothing
+   755s  took 59 s
+--- the tab that needs the person comes first, and tmux keeps its order
+   773s  took 18 s
+--- the size follows rotation
+   775s  took 2 s
+--- a drop is survived and the same session returns
+   778s  input text 'echo%sbefore-drop'  =>  demo@server:~$ echo before-drop
+   778s  input keyevent 66  =>  demo@server:~$
+   789s  took 14 s
+--- flight mode and back
+   795s  took 6 s
+--- screen off, another app and Doze do not end it
+   878s  input text 'echo%safter-doze'  =>  demo@server:~$ echo after-doze
+   878s  input keyevent 66  =>  demo@server:~$
+   881s  took 86 s
+--- a folder is found by a part of its name, chosen by touch and opened
+   918s  took 37 s
+--- files open where the terminal stands, and one tap leads back
+   921s  input text 'clear;%scd%s~/shop'  =>  demo@server:~$ clear; cd ~/shop
+   921s  input keyevent 66  =>  demo@server:~/shop$
+   968s  took 50 s
+--- a tap copies a file's name, and folders say what they hold
+   994s  took 26 s
+--- changes nobody committed are read without touching the repository
+  1026s  took 32 s
+--- what an agent made lands in the drawer; a page in it runs nothing and asks nobody
+  1086s  took 60 s
+--- a file for the agent is uploaded and its path is typed, not sent
+  1089s  input text 'clear'  =>  demo@server:~/shop$ clear
+  1089s  input keyevent 66  =>  demo@server:~/shop$
+  1106s  took 20 s
+--- the monitor reads the machine, and no keyboard covers it
+  1160s  took 54 s
+--- the monitor names the services that matter and watches them when told to
+  1187s  took 27 s
+--- a check from a template and one of one's own
+  1231s  took 43 s
+--- a monitor's action is typed and not run
+  1248s  took 18 s
+--- network and disks have charts, containers their state, and Stop is only typed
+  1316s  took 67 s
+--- servers go into a file with a password and come back from it
+  1430s  took 115 s
+--- with a PIN the app locks
+  1444s  took 14 s
+--- leaving ends only the phone's own session
+  1452s  took 7 s
+--- without a session the app says so and starts one when asked
+  1455s  input tap 187 1375  =>  
+  1465s  took 13 s
+--- a beginner's key waits over a restart, opens the server, and a look changes nothing
+  1535s  took 70 s
+--- an update to the private signing key keeps the data and shuts out the public key
+  1544s  took 10 s
