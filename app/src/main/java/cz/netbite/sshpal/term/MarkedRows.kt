@@ -139,7 +139,15 @@ class MarkedRows(private val columns: () -> Int) {
             if (more > 0) return
         }
         val wide = width(point)
-        if (column >= 0 && wide > 0 && column + wide > columns()) { close(); column = 0 }
+        if (column >= 0 && wide > 0 && column + wide > columns()) {
+            close()
+            column = 0
+            // The cursor goes to the next row only with the letter: written once, gone back over, and written again in its mark.
+            if (mark != null) {
+                put(held.toByteArray())
+                repeat(wide) { put(0x08) }
+            }
+        }
         mark?.let { if (!open) { put(MARK); put(it); put(TERMINATOR); open = true } }
         release()
         if (column >= 0) column += wide

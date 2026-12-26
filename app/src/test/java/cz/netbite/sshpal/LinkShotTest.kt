@@ -147,6 +147,12 @@ class LinkShotTest {
         settle(500)
     }
 
+    /** What the terminal knows of links, for a message that helps. */
+    private fun known(): String {
+        val m = Class.forName("cz.netbite.sshpal.ui.ScreenText").getDeclaredMethod("links", org.connectbot.terminal.TerminalEmulator::class.java, Boolean::class.javaPrimitiveType).apply { isAccessible = true }
+        return (m.invoke(null, c.emulator, false) as List<*>).joinToString("\n")
+    }
+
     private fun opened(): String? = shadowOf(rule.activity).nextStartedActivity?.dataString
     private fun there(tag: String) = runCatching { rule.onNodeWithTag(tag).assertExists() }.isSuccess
 
@@ -154,7 +160,7 @@ class LinkShotTest {
         open()
         shot("links")
         tap("shop/pull")
-        assertEquals("the address stands there: at once, although it wraps", PULL, opened())
+        assertEquals("the address stands there: at once, although it wraps\n${known()}", PULL, opened())
         tap("plain.example")
         assertEquals("https://plain.example.com/a_(b)", opened())
         tap("https://long")
@@ -222,6 +228,8 @@ class LinkShotTest {
         c.closeLastSplit(c.windows.value.first { it.active })
         until("one pane") { c.panes.value.size < 2 }
         tmux("new-window", "-t", "=work:", "bash $lab/home/links.sh once; seq 1 200; sleep 600")
+        until("the new window") { runBlocking { c.refreshWindows() }; c.windows.value.size == 2 }
+        c.selectWindow(c.windows.value.last())
         until("far down") { "200" in c.emulator.text() }
         c.wheel(up = true, column = 3, row = 3, times = 60)
         until("scrolled to the top") { "Documentation" in c.emulator.text() }

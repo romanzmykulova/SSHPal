@@ -43,8 +43,8 @@ class LinksTest {
     @Test fun everyRowGetsItsOwn() {
         val u = mark("https://a.example/x")
         assertEquals("$end\r\n${u}one$end\r\n${u}two$end", rows("$u\r\none\r\ntwo$end"))
-        assertEquals("a full row wraps without a word", "$end\r${u}abcde$end${u}fgh$end", rows("\r${u}abcdefgh$end", 5))
-        assertEquals("wide letters count twice", "$end\r${u}日本$end${u}語$end", rows("\r${u}日本語$end", 5))
+        assertEquals("a full row wraps without a word", "$end\r${u}abcde${end}f\b${u}fgh$end", rows("\r${u}abcdefgh$end", 5))
+        assertEquals("wide letters count twice", "$end\r${u}日本${end}語\b\b${u}語$end", rows("\r${u}日本語$end", 5))
         assertEquals("colours do not end it", "$end\r${u}a\u001b[1mb$end", rows("\r${u}a\u001b[1mb$end"))
     }
 
@@ -101,6 +101,10 @@ class LinksTest {
         assertEquals(listOf(Span(3, 10, 30), Span(4, 0, 16)), whole.spans)
         assertEquals(Way.Ask, linkAt(rows, Cell(2, 5))!!.way)
         assertEquals("half of it scrolled away", Way.Ask, linkAt(rows.drop(1), Cell(2, 4))!!.way)
+        // The library drops the letter in the last column of a full row.
+        val full = listOf(FoundLink(url, true, listOf(Span(3, 10, 39)), url.take(20), edge = url[20].toString()), FoundLink(url, true, listOf(Span(4, 0, 15)), url.drop(21)))
+        assertEquals(Way.Open to listOf(Span(3, 10, 40), Span(4, 0, 15)), linkAt(full, Cell(2, 4))!!.let { it.way to it.spans })
+        assertEquals("a full stop there is not of it", Way.Open, linkAt(listOf(FoundLink(url, true, listOf(Span(1, 3, 39)), url, edge = ".")), Cell(9, 1))!!.way)
         assertEquals("the mark wins over the look", "https://evil.example/", linkAt(listOf(plain("https://bank.example", Span(0, 0, 20)), FoundLink("https://evil.example/", true, listOf(Span(0, 0, 20)), "https://bank.example")), Cell(1, 0))!!.address)
     }
 
@@ -115,6 +119,8 @@ class LinksTest {
         fun one(gap: Int, next: String) = linkAt(listOf(FoundLink("https://a.example/lon", false, listOf(Span(0, 0, 21)), "https://a.example/lon", listOf(gap), next)), Cell(1, 0))!!
         assertEquals("https://a.example/long.html", one(2, "g.html.").longer)
         assertEquals(null, one(30, "g.html").longer)
+        val twice = FoundLink("https://a.example/longer", false, listOf(Span(0, 0, 20), Span(1, 0, 4)), "https://a.example/longer", listOf(0, 2), "Running")
+        assertEquals("it broke at the edge before, so here it ends", Way.Open, linkAt(listOf(twice), Cell(1, 1))!!.way)
         assertEquals("another one begins", null, one(2, "https://b.example").longer)
     }
 }

@@ -49,13 +49,15 @@ final class ScreenText {
             List<Span> spans = new ArrayList<>();
             List<Integer> gaps = new ArrayList<>();
             StringBuilder text = new StringBuilder();
+            String edge = "";
             for (TerminalLinkRange r : link.getRanges()) {
                 PackedCells cells = lines.get(r.getRow()).getCells();
                 spans.add(new Span(r.getRow(), r.getStart(), r.getEnd()));
                 gaps.add(gap(cells.columnText(), r.getEnd()));
+                edge = r.getEnd() == cells.getSize() - 1 ? cells.text(r.getEnd(), cells.getSize()).replace("\0", "").trim() : "";
                 text.append(cells.text(r.getStart(), Math.min(r.getEnd(), cells.getSize())));
             }
-            found.add(new FoundLink(link.getUrl(), link.getSource() instanceof TerminalUrlSource.Osc8, spans, text.toString().replace("\0", ""), gaps, next(lines, spans.get(spans.size() - 1))));
+            found.add(new FoundLink(link.getUrl(), link.getSource() instanceof TerminalUrlSource.Osc8, spans, text.toString().replace("\0", ""), gaps, next(lines, spans.get(spans.size() - 1)), edge));
         }
         return found;
     }

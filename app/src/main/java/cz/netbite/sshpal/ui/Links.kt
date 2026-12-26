@@ -37,6 +37,8 @@ data class FoundLink(
     val gaps: List<Int> = spans.map { 0 },
     /** What the row below begins with. */
     val next: String = "",
+    /** The letter in the last column, when the link seems to end just before it: the library loses that one from a full row. */
+    val edge: String = "",
 )
 
 /** Whoever wrote the text wrote the link, so a tap alone opens only what the person could read. */
@@ -105,7 +107,7 @@ private fun plain(found: FoundLink): Link {
     val rest = if (rows < found.spans.size) found.url.drop(whole.length) else found.next
     val url = tidy(whole)
     // A row that is full to the edge was joined by the library already, if there was anything to join.
-    val longer = tidy(whole + rest).takeIf { url == whole && found.gaps[rows - 1] in 1..MARGIN && rest.isNotEmpty() && "://" in url && "://" !in rest && it != url }
+    val longer = tidy(whole + rest).takeIf { url == whole && rows == 1 && found.gaps[rows - 1] in 1..MARGIN && rest.isNotEmpty() && "://" in url && "://" !in rest && it != url }
     var left = url.length
     val spans = found.spans.take(rows).mapNotNull { s -> s.copy(to = minOf(s.to, s.from + left)).also { left -= it.to - it.from }.takeIf { it.to > it.from } }
     return Link(if ("://" in url) url else (if (BARE_NUMBER.matches(url)) "http://" else "https://") + url, url, spans, longer)
@@ -130,8 +132,11 @@ private fun marked(all: List<FoundLink>, hit: FoundLink): Link {
     val at = run.indexOf(hit)
     for (from in 0..at) for (to in at..run.lastIndex) {
         val part = run.subList(from, to + 1)
-        val text = part.joinToString("") { it.text }
-        if (Link.readable(text, hit.url)) return Link(hit.url, text, part.flatMap { it.spans })
+        val text = part.dropLast(1).joinToString("") { it.text + it.edge } + part.last().text
+        for (last in setOf("", part.last().edge)) if (Link.readable(text + last, hit.url)) {
+            val whole = part.flatMapIndexed { i, l -> if (l.edge.isEmpty() || i == part.lastIndex && last.isEmpty()) l.spans else l.spans.map { it.copy(to = it.to + 1) } }
+            return Link(hit.url, text + last, whole)
+        }
     }
     return Link(hit.url, hit.text.trim(), hit.spans)
 }
@@ -167,7 +172,7 @@ class LinkDoor(private val context: Context, private val browser: UriHandler, pr
 fun LinkSheet(link: Link, onOpen: (Link) -> Unit, onCopy: () -> Unit, onClose: () -> Unit) = Sheet(onClose) {
     Column(Modifier.padding(horizontal = 20.dp).testTag("link-sheet"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val opens = link.way == Link.Way.Open || link.way == Link.Way.Ask
-        if (link.text.isNotBlank() && link.longer == null) Text(
+        if (link.text.isNotBlank() && !Link.readable(link.text, link.address)) Text(
             stringResource(R.string.link_says, link.text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 3, overflow = TextOverflow.Ellipsis,
         )
