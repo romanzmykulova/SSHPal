@@ -129,7 +129,7 @@ class AgentsTest {
         assertEquals(Outcome.Answered, tap(first, 2))
         assertEquals("one key, and no Enter after it", "a0 2", her.got())
         assertEquals(1, agents.asking.value.size)
-        assertTrue("the next one is shown", "rm -rf" in agents.asking.value.single().asking.question!!.above.toString())
+        assertTrue("the next one is shown", "rm -rf" in agents.asking.value.single().asking.question!!.asked.toString())
     }
 
     @Test fun aLateTapNeverAnswersTheNextQuestion() {

@@ -16,6 +16,10 @@
         <item quantity="one">%1$d stopped</item>
         <item quantity="other">%1$d stopped</item>
     </plurals>
+    <string name="answer_read">Read the whole question first</string>
+    <string name="answer_read_above">It wants to do what stands above. Read it, then choose.</string>
+    <string name="answer_whole">The whole question</string>
+    <string name="answer_no_beginning">It is longer than the terminal\'s screen, so older lines stand above it here. If you do not find its beginning, answer in the terminal.</string>
     <string name="answers_away">Hide the buttons</string>
     <string name="answer_sending">Sending “%1$s”…</string>
     <string name="answer_sent">Sent “%1$s”. Waiting for the screen to change…</string>

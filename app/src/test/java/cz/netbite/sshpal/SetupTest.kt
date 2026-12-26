@@ -165,6 +165,10 @@ class SetupTest {
         assertEquals(false to "asks", mayAll())
         File(box, "agent/${Setup.FOLDER}/all-rights").writeText("")
         assertEquals("the mark alone is no right", false to "asks", mayAll())
+        File(box, "agent/${Setup.FOLDER}/all-rights").delete()
+        assertTrue(rights(true).startsWith("From now on")); File(box, "agent/${Setup.FOLDER}/all-rights").delete()
+        assertEquals("nor does its absence hide one", true to "all", mayAll())
+        rights(false)
 
         stand("id", "echo buddy docker")
         assertEquals("buddy can still become administrator, as a member of: docker", rights(false))
@@ -184,7 +188,8 @@ class SetupTest {
         assertEquals(emptyList<String>(), File(box, "sudoers.d").list()!!.toList())
         assertTrue(runCatching { Rights.script("x; reboot", true) }.isFailure)
         assertEquals("asked for with the setup", listOf(SetupStep.User, SetupStep.KeepRunning, SetupStep.Rights, SetupStep.Install), Setup.plan(fresh, Agent.Claude, true, key, all = true).steps.take(4))
-        assertFalse("off at the start", "sudoers" in Setup.plan(fresh, Agent.Claude, true, key).shown)
+        assertFalse("off at the start", "NOPASSWD" in Setup.plan(fresh, Agent.Claude, true, key).shown)
+        assertTrue("and what an earlier one had goes", "rm -f \"/etc/sudoers.d/vpsbuddy-\$u\"" in Setup.plan(fresh.copy(ownUserThere = true), Agent.Claude, true, key).admin!!)
         assertFalse("and never for a user somebody signs in as", "sudoers" in Setup.plan(fresh.copy(tmux = false), Agent.Claude, false, key, all = true).shown)
         val setup = Setup.plan(fresh, Agent.Claude, true, key, all = true).admin!!
         File(box, "s.sh").writeText(setup)

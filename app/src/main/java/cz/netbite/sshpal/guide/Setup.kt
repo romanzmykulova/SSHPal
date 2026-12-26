@@ -119,6 +119,11 @@ data class Setup(val agent: Agent, val steps: List<SetupStep>, val user: String,
                     # Everything in its folder is done as that user, never as the administrator.
                     as_user() { runuser -u "$u" -- env -i HOME="$(getent passwd "$u" | cut -d: -f6)" PATH=/usr/local/bin:/usr/bin:/bin sh -s; }
                     cd /
+                    # Whatever an agent of this name was allowed before: it begins as an ordinary user.
+                    rm -f "/etc/sudoers.d/vpsbuddy-$u"
+                    as_user <<'MARK'
+                    rm -f "$HOME/$${Rights.MARK}"
+                    MARK
                     as_user <<'KEY' || stopped User Key "The key of your phone could not be added."
                     """.trimIndent() + "\n" + AuthorizedKeys.script(publicLine!!) + "\nKEY\n",
                 )
@@ -149,7 +154,8 @@ data class Setup(val agent: Agent, val steps: List<SetupStep>, val user: String,
             - It exists: you may do everything. Use `sudo`, it asks for no password. Say what you are going to do first.
             - It does not exist: you have no such rights; do not try to get around it. Write one shell script to
               `~/for-admin/<short-name>.sh`: the first line a comment that says in one plain sentence what it does and why,
-              then only the commands needed, safe to run twice. Tell the person that it waits there. The app shows it to them
+              then only the commands needed, safe to run twice, in plain English letters: the app refuses others, because
+              they can look like something else. Tell the person that it waits there. The app shows it to them
               word by word; when they agree it runs as root, and what it printed is written to
               `~/for-admin/<short-name>.result`. Never put passwords or keys into it.
 

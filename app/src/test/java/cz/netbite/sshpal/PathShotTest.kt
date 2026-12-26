@@ -311,7 +311,10 @@ class PathShotTest {
         rule.activity.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         settle()
         fun fresh(shell: String) {
-            run("tmux respawn-window -k -t =work:1 -c '$sites' $shell; tmux select-window -t =work:1")
+            run("tmux respawn-window -k -t =work:1 -c '$sites' $shell")
+            // The phone has a window of its own choice, and only what it sees counts.
+            rule.activity.runOnUiThread { c.selectWindow(c.windows.value.first { it.index == 1 }) }
+            until("$shell in front of the person") { c.windows.value.any { it.active && it.index == 1 && it.command in (if (shell == "sh") setOf("sh", "dash") else setOf(shell)) } }
             settle(1500)
         }
         // First everything the app copies, in both shells: a late file can then only come from there.

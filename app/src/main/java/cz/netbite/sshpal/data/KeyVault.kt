@@ -43,9 +43,9 @@ class KeyVault(private val prefs: SharedPreferences) {
 
     /** In one write: a key somebody gave to a provider is never without a place. */
     @Synchronized fun move(slot: Long, workspaceId: Long) {
-        val pem = loadPrivateKey(slot) ?: return
+        val pem = checkNotNull(loadPrivateKey(slot)) { "no key there" }
         val line = loadPublicKey(slot)
-        prefs.edit().putString(keyOf(workspaceId), pem).putString(pubOf(workspaceId), line).remove(keyOf(slot)).remove(pubOf(slot)).commit()
+        check(prefs.edit().putString(keyOf(workspaceId), pem).putString(pubOf(workspaceId), line).remove(keyOf(slot)).remove(pubOf(slot)).commit()) { "the key was not saved" }
     }
 
     /** The same key opens another account of the same server. */
@@ -70,6 +70,9 @@ class KeyVault(private val prefs: SharedPreferences) {
         /** The database numbers servers from 1. */
         const val WAITING = 0L
         const val SPARE = -1L
+
+        /** For the agent's user of a server that is entered with a password; each server its own, setups can overlap. */
+        fun spareOf(workspaceId: Long) = -workspaceId - 1
 
         private fun open(context: Context): SharedPreferences {
             val masterKey = MasterKey.Builder(context.applicationContext)

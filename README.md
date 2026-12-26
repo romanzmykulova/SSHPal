@@ -47,7 +47,8 @@ Nothing is installed or configured for this: the app reads the visible lines of 
 question counts only in the exact shape these programs print it, with their help line as the last thing on the screen.
 Anything else gets neither a mark nor buttons.
 
-A button types the number of its choice and never Enter. Just before that the server compares the pane's whole screen
+The buttons wait while the question's beginning is out of sight; it is then read on a page of its own, from tmux's history
+if need be. A button types the number of its choice and never Enter. Just before that the server compares the pane's whole screen
 with the one that holds the question the person saw; when anything but a running clock differs, nothing is sent. The
 key itself is typed by tmux only if the lines still stand in the same rows, in one step in which it reads nothing from
 the program. What remains is what tmux cannot know: a program that has already moved on and not yet drawn it. An answer
@@ -82,7 +83,8 @@ description "VPSBuddy agent". Afterwards it has an entry of its own in the list 
 The person can let it do everything (`guide/Rights.kt`): a file of its own in `/etc/sudoers.d`, off at the start, given and
 taken back by a script that is shown first. Taking it back cannot undo what the agent did meanwhile, and the app says so.
 Otherwise, for what needs the administrator, the agent writes a script to `~/for-admin/`. The app shows it, and after a yes the text
-that was shown (not the file) runs in the administrator's terminal; its output comes back as `<name>.result`. This
+that was shown (not the file) runs in the administrator's terminal; its output comes back as `<name>.result`. A script
+with letters that could pass for others is never offered to run. Both entries have to lead to the same machine. This
 guards against slips and against commands nobody saw, not against somebody who agrees to everything.
 
 The sign-in button appears only for pages on the maker's own hosts (`guide/Agent.kt`). The code goes into the terminal

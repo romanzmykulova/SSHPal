@@ -61,7 +61,11 @@ fun RightsPage(all: Boolean?, user: String?, server: String, trouble: Int?, busy
     val script = remember(all, user) { if (all == null || user == null) null else Rights.script(user, !all) }
     GuidePage(
         stringResource(R.string.rights_page), server, onBack,
-        bottom = { if (script != null) MainButton(stringResource(if (all == true) R.string.rights_take else R.string.rights_give), Modifier.testTag("rights-change"), enabled = !busy) { onChange(script) } },
+        bottom = {
+            if (script != null) MainButton(stringResource(if (all == true) R.string.rights_take else R.string.rights_give), Modifier.testTag("rights-change"), enabled = !busy) { onChange(script) }
+            // What stands above is the word of the agent's own user.
+            if (all == false && user != null && !busy) QuietButton(stringResource(R.string.rights_make_sure), Modifier.testTag("rights-make-sure")) { onChange(Rights.script(user, false)) }
+        },
     ) {
         if (trouble != null) NoteCard(
             stringResource(trouble), stringResource(if (trouble == R.string.rights_unknown) R.string.rights_unknown_about else R.string.request_failed_about), color = MaterialTheme.status.bad,

@@ -62,10 +62,15 @@ fun EditServerScreen(app: SshPalApp, nav: Navigator, id: Long?) {
     var publicKey by remember { mutableStateOf<String?>(null) }
     var hasKey by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var ofAgent by remember { mutableStateOf(false) }
+    /** Agents whose administrator this entry is. */
+    var agents by remember { mutableStateOf("") }
 
     LaunchedEffect(id) {
         if (id == null) return@LaunchedEffect
         original = app.repository.byId(id)
+        ofAgent = app.setups.administratorOf(id) != null
+        agents = app.setups.administeredBy(id).joinToString { it.name }
         withContext(Dispatchers.IO) {
             hasKey = app.repository.keys.hasKey(id)
             publicKey = app.repository.keys.loadPublicKey(id)
@@ -86,7 +91,7 @@ fun EditServerScreen(app: SshPalApp, nav: Navigator, id: Long?) {
                 Modifier.padding(padding),
                 remember { app.desks.folders(id) },
                 onGuide = { nav.open(GuideRoute.Start) },
-                onRights = id?.takeIf { app.setups.administratorOf(it) != null }?.let { { nav.open(RightsRoute(it)) } },
+                onRights = id?.takeIf { ofAgent }?.let { { nav.open(RightsRoute(it)) } },
                 onCopy = { copyPrivately(context, it) },
                 onShare = { shareText(context, it) },
             ) { server, privateKey, passphrase, newPublic ->
@@ -98,8 +103,9 @@ fun EditServerScreen(app: SshPalApp, nav: Navigator, id: Long?) {
                             app.repository.keys.savePrivateKey(saved, privateKey, passphrase)
                             app.repository.keys.savePublicKey(saved, newPublic.orEmpty())
                         }
-                        app.connections.disconnect(saved)
                     }
+                    // An open connection would go on typing into the machine the entry led to before.
+                    if (privateKey != null || original?.let { Triple(it.host, it.port, it.username) } != Triple(server.host, server.port, server.username)) app.connections.disconnect(saved)
                     nav.back()
                 }
             }
@@ -109,7 +115,7 @@ fun EditServerScreen(app: SshPalApp, nav: Navigator, id: Long?) {
     if (deleting) {
         ConfirmDialog(
             stringResource(R.string.delete_server_title, original?.name.orEmpty()),
-            stringResource(R.string.delete_server_text),
+            if (agents.isEmpty()) stringResource(R.string.delete_server_text) else stringResource(R.string.delete_administrator_text, agents),
             stringResource(R.string.delete),
             { deleting = false },
         ) {
@@ -117,6 +123,7 @@ fun EditServerScreen(app: SshPalApp, nav: Navigator, id: Long?) {
                 original?.let {
                     app.connections.forget(it.id)
                     app.setups.forget(it.id)
+                    app.setups.forgetKeys(it.id)
                     app.repository.delete(it)
                 }
                 nav.show(Route.Servers)

@@ -5,10 +5,10 @@ package cz.netbite.sshpal.guide
  * it back. The right itself is a file of sudo's; the mark in the agent's home folder only tells the agent.
  */
 object Rights {
-    private const val MARK = "${Setup.FOLDER}/all-rights"
+    const val MARK = "${Setup.FOLDER}/all-rights"
 
-    /** Answered by the agent's user, who could have put the mark there himself; sudo is not asked for nothing, it reports that. */
-    const val ASK = "[ -e \"\$HOME/$MARK\" ] && sudo -n true 2>/dev/null && echo all || echo asks"
+    /** Answered by the agent's user. The mark is his own, so only sudo itself counts; and he could have put another one in its place. */
+    const val ASK = "sudo -n true 2>/dev/null && echo all || echo asks"
 
     /** @param user checked against the mark of the users this app makes before anything is changed */
     fun script(user: String, all: Boolean): String {

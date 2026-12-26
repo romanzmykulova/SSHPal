@@ -8,6 +8,7 @@ import cz.netbite.sshpal.data.WorkspaceRepository
 import cz.netbite.sshpal.term.ConnState
 import cz.netbite.sshpal.term.Connections
 import cz.netbite.sshpal.term.ServerConnection
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -83,6 +84,9 @@ class Setups(context: Context, private val repository: WorkspaceRepository, priv
         prefs.edit { remove("admin:$serverId") }
     }
 
+    /** With the server its spare key goes too, if a setup never came to use it. */
+    suspend fun forgetKeys(serverId: Long) = withContext(Dispatchers.IO) { runCatching { repository.keys.clear(KeyVault.spareOf(serverId)) } }
+
     fun seen(serverId: Long): ServerLook? = looks[serverId]
 
     /** Reads; null without a connection. */
@@ -100,7 +104,7 @@ class Setups(context: Context, private val repository: WorkspaceRepository, priv
 
     /** The key that will open the agent's own user: the server's own, or a new one when it is entered with a password. */
     suspend fun publicLine(serverId: Long): String = withContext(Dispatchers.IO) {
-        repository.keys.loadPublicKey(serverId)?.takeIf { it.isNotBlank() && repository.keys.hasKey(serverId) } ?: repository.keys.keep(KeyVault.SPARE)
+        repository.keys.loadPublicKey(serverId)?.takeIf { it.isNotBlank() && repository.keys.hasKey(serverId) } ?: repository.keys.keep(KeyVault.spareOf(serverId))
     }
 
     /** After the person's yes. True when the first window runs. */
@@ -154,7 +158,15 @@ class Setups(context: Context, private val repository: WorkspaceRepository, priv
             return null
         }
         val next = run.copy(phase = Run.Phase.Agent)
-        val target = if (run.ownUser) agentsEntry(serverId, run) ?: return null else serverId
+        val target = if (run.ownUser) try {
+            agentsEntry(serverId, run) ?: return null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The phone's keystore can refuse to open the vault, for example after its lock was reset.
+            flow(serverId).update { it.copy(trouble = e.message.orEmpty()) }
+            return null
+        } else serverId
         // Without tmux until now, the connection holds a plain shell; the next one finds it.
         if (target == serverId && !connections.get(serverId).hasTmux.value) connections.disconnect(serverId)
         connections.open(target)
@@ -178,16 +190,27 @@ class Setups(context: Context, private val repository: WorkspaceRepository, priv
             WorkspaceEntity(name = admin.name, host = admin.host, port = admin.port, username = run.user, defaultCwd = "", knownHostKeyFingerprint = admin.knownHostKeyFingerprint, startCommand = "~/" + run.agent.path),
         )
         withContext(Dispatchers.IO) {
-            // The line that was put there: the server's key, or the spare one when there was none.
-            if (repository.keys.hasKey(adminId) && !repository.keys.loadPublicKey(adminId).isNullOrBlank()) repository.keys.copy(adminId, id) else repository.keys.move(KeyVault.SPARE, id)
+            // The one whose line was put there: the server's own, or the spare one when there was none.
+            fun put(slot: Long) = repository.keys.loadPublicKey(slot)?.split(' ')?.getOrNull(1)?.let { it in run.admin.orEmpty() } == true
+            if (put(adminId)) repository.keys.copy(adminId, id) else if (!put(id)) repository.keys.move(KeyVault.spareOf(adminId), id)
         }
         if (known == null && !admin.name.endsWith(ADMINISTRATOR)) repository.dao.update(admin.copy(name = admin.name + ADMINISTRATOR))
         prefs.edit { putLong("admin:$id", adminId) }
         return id
     }
 
-    /** The entry that signs in as administrator to the server of this one; null when the app did not make it. */
-    fun administratorOf(serverId: Long): Long? = prefs.getLong("admin:$serverId", 0).takeIf { it != 0L }
+    /**
+     * The entry that signs in as administrator to the server of this one; null when the app did not make it, or when one
+     * of the two leads to another machine by now: what one server's agent asks for must never run on another.
+     */
+    suspend fun administratorOf(serverId: Long): Long? {
+        val admin = repository.byId(prefs.getLong("admin:$serverId", 0)) ?: return null
+        val agents = repository.byId(serverId) ?: return null
+        return admin.id.takeIf { admin.host.equals(agents.host, ignoreCase = true) && admin.port == agents.port }
+    }
+
+    /** The agents' entries that need this one for everything an administrator does. */
+    suspend fun administeredBy(serverId: Long): List<WorkspaceEntity> = repository.observeAll().first().filter { administratorOf(it.id) == serverId }
 
     // --- signing in -------------------------------------------------------------------------------------
 

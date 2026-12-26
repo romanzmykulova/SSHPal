@@ -168,8 +168,11 @@ internal object LockedPage {
     private const val RULES = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; form-action 'none'; base-uri 'none'"
     private const val HEAD = "<!DOCTYPE html><meta http-equiv=\"Content-Security-Policy\" content=\"$RULES\"><meta http-equiv=\"x-dns-prefetch-control\" content=\"off\"><meta charset=\"utf-8\">"
 
-    /** `<link>` may ask for a name or a connection ahead of any loading, which nothing below would hear of. */
-    private val AHEAD = Regex("<link\\b", RegexOption.IGNORE_CASE)
+    /**
+     * `<link>` may ask for a name or a connection ahead of any loading, which nothing below would hear of; a frame can
+     * hold one written in another way.
+     */
+    private val AHEAD = Regex("<(link|i?frame|frameset|object|embed|portal|fencedframe)\\b", RegexOption.IGNORE_CASE)
 
     fun page(html: String) = HEAD + AHEAD.replace(html, "<not-loaded")
 

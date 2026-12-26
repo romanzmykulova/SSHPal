@@ -95,7 +95,9 @@ fun SetupScreens(app: SshPalApp, nav: Navigator, route: SetupRoute) {
             var line by remember { mutableStateOf<String?>(null) }
             var starting by remember { mutableStateOf(false) }
             var trouble by remember { mutableStateOf<String?>(null) }
-            LaunchedEffect(id) { line = runCatching { app.setups.publicLine(id) }.getOrNull() }
+            var noKey by remember { mutableStateOf(false) }
+            LaunchedEffect(id) { line = runCatching { app.setups.publicLine(id) }.getOrNull(); noKey = line == null }
+            if (noKey) GuidePage(stringResource(R.string.plan_title), stringResource(R.string.plan_subtitle), nav::back) { NoteCard(stringResource(R.string.guide_no_key), stringResource(R.string.guide_key_failed), color = MaterialTheme.status.bad) }
             val setup = remember(own, all, line) { line?.let { Setup.plan(seen, route.agent, own, it, all) } }
             if (setup != null) PlanPage(seen, setup, own, { own = it }, starting, trouble, nav::back, all = all, onAll = { all = it }) {
                 starting = true

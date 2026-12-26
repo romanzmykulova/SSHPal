@@ -12,6 +12,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -28,6 +30,7 @@ import cz.netbite.sshpal.ui.theme.SshPalTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -205,16 +208,25 @@ class AgentShotTest {
 
     @Test @Config(qualifiers = "w384dp-h832dp-night-xhdpi", fontScale = 1.6f) fun largeText() {
         open(her.agent(claude))
-        until("buttons") { enabled("answer:1") }
+        until("the command lies above the edge") { there("answer-read") }
         settle()
+        assertFalse(enabled("answer:1"))
         shot("66-agent-large")
     }
 
     @Test @Config(qualifiers = "w832dp-h384dp-land-night-xhdpi") fun lyingPhone() {
-        open(her.agent(claude))
-        until("buttons") { enabled("answer:1") }
-        settle()
+        open(her.agent(claude.replace("python3 -m pytest tests\n", (1..6).joinToString("") { "python3 -m pytest tests/part$it &&\n │ " } + "echo done\n")))
+        // On its side the phone has no room for both: what is above the edge has to be read before anybody can agree.
+        until("asked to read") { there("answer-read") }
+        settle(1500)
+        assertFalse(enabled("answer:1"))
         shot("67-agent-lying")
+        rule.onNodeWithTag("answer-read").performClick()
+        until("all of it") { there("whole-question") }
+        until("its first line, which the terminal has no room for") { runCatching { rule.onNodeWithText("tests/part1", substring = true).assertExists() }.isSuccess }
+        shot("67-agent-whole")
+        rule.onAllNodesWithContentDescription("Back").onLast().performClick()
+        until("buttons") { enabled("answer:1") && !there("answer-read") }
     }
 
     /** Four windows and another session: each state once, first in the order of tmux and then as the person needs them. */

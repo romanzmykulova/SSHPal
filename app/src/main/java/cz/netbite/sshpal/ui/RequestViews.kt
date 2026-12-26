@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -44,8 +45,9 @@ fun RequestScreen(app: SshPalApp, nav: Navigator, route: RequestRoute) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    val server by app.repository.dao.observe(route.server).collectAsStateWithLifecycle(null)
     RequestPage(
-        route.request, busy, failed, nav::back,
+        route.request, busy, failed, nav::back, server = server?.let { "${it.name}, ${it.host}" }.orEmpty(),
         onYes = {
             busy = true
             failed = false
@@ -60,7 +62,7 @@ fun RequestScreen(app: SshPalApp, nav: Navigator, route: RequestRoute) {
 }
 
 @Composable
-fun RequestPage(request: Request, busy: Boolean, failed: Boolean, onBack: () -> Unit, onYes: () -> Unit, onNo: () -> Unit, onRights: () -> Unit = {}) {
+fun RequestPage(request: Request, busy: Boolean, failed: Boolean, onBack: () -> Unit, onYes: () -> Unit, onNo: () -> Unit, onRights: () -> Unit = {}, server: String = "") {
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     // Nobody agrees to lines that were never on the screen.
@@ -87,8 +89,9 @@ fun RequestPage(request: Request, busy: Boolean, failed: Boolean, onBack: () -> 
         }
         if (request.hides) NoteCard(stringResource(R.string.request_hides), stringResource(R.string.request_hides_about), color = MaterialTheme.status.bad)
         else NoteCard(stringResource(R.string.request_care), stringResource(R.string.request_care_about))
+        if (server.isNotEmpty()) Text(stringResource(R.string.request_where, server), Modifier.testTag("request-where"), style = MaterialTheme.typography.titleSmall)
         Surface(shape = Rounded, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
-            SelectionContainer { Text(request.shown, Modifier.padding(12.dp).testTag("request-text"), style = MonoSmall) }
+            SelectionContainer { Text(request.shown, Modifier.padding(12.dp).testTag("request-text"), style = MonoSmall.copy(textDirection = TextDirection.Ltr)) }
         }
         if (!request.hides) QuietButton(stringResource(R.string.request_rights), Modifier.testTag("request-rights"), onRights)
     }
@@ -101,6 +104,7 @@ fun RequestsUnderTerminal(app: SshPalApp, nav: Navigator, serverId: Long, connec
     val errand by app.requests.errand(serverId).collectAsStateWithLifecycle()
     val link by connection.state.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
     LaunchedEffect(serverId) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
@@ -113,7 +117,7 @@ fun RequestsUnderTerminal(app: SshPalApp, nav: Navigator, serverId: Long, connec
         }
     }
     if (!link.hasLink) return
-    errand?.let { e -> ErrandPanel(e) { app.requests.done(serverId); nav.show(Route.Terminal(e.agentsServer)) } }
+    errand?.let { e -> ErrandPanel(e, onClose = { scope.launch { app.requests.done(serverId) } }) { scope.launch { app.requests.done(serverId) }; nav.show(Route.Terminal(e.agentsServer)) } }
         ?: waiting.firstOrNull()?.let { r -> WaitingPanel(r) { nav.open(RequestRoute(serverId, r)) } }
 }
 
@@ -124,14 +128,19 @@ fun WaitingPanel(request: Request, onOpen: () -> Unit) = UnderPanel(stringResour
 }
 
 @Composable
-fun ErrandPanel(errand: Errand, onBack: () -> Unit) = UnderPanel(
-    when (errand.exit) {
-        null -> stringResource(R.string.errand_runs)
-        0 -> stringResource(R.string.errand_done)
-        else -> stringResource(R.string.errand_failed)
-    },
-    null, if ((errand.exit ?: 0) == 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.status.warn,
+fun ErrandPanel(errand: Errand, onClose: () -> Unit = {}, onBack: () -> Unit) = UnderPanel(
+    stringResource(if (!errand.ended) R.string.errand_runs else when (errand.exit) { null -> R.string.errand_cut; 0 -> R.string.errand_done; else -> R.string.errand_failed }),
+    onClose, if (!errand.ended || errand.exit == 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.status.warn,
 ) {
-    Words(stringResource(if (errand.exit == null) R.string.errand_runs_about else if (errand.asked) R.string.errand_done_about else if (errand.exit == 0) R.string.rights_done_about else R.string.rights_failed_about))
-    if (errand.exit != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onBack, Modifier.testTag("errand-back")) { Text(stringResource(R.string.errand_back)) } }
+    Words(
+        stringResource(
+            when {
+                !errand.ended -> R.string.errand_runs_about
+                !errand.asked -> if (errand.exit == 0) R.string.rights_done_about else R.string.rights_failed_about
+                errand.told -> R.string.errand_done_about
+                else -> R.string.errand_untold
+            },
+        ),
+    )
+    if (errand.ended) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onBack, Modifier.testTag("errand-back")) { Text(stringResource(R.string.errand_back)) } }
 }

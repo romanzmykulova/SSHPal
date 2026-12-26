@@ -253,6 +253,7 @@ private fun Trouble(result: VisitResult) {
             Reach.NotSsh -> stringResource(R.string.guide_not_server) to stringResource(R.string.guide_not_server_about)
             else -> stringResource(R.string.guide_no_answer) to stringResource(R.string.guide_no_answer_about)
         }
+        VisitResult.NoKey -> stringResource(R.string.guide_no_key) to stringResource(R.string.guide_key_failed)
         VisitResult.OtherIdentity -> stringResource(R.string.guide_other_identity) to stringResource(R.string.guide_other_identity_about)
         VisitResult.NotTrusted -> stringResource(R.string.guide_not_trusted) to stringResource(R.string.guide_not_trusted_about)
     }

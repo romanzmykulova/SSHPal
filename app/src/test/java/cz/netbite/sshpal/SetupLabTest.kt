@@ -170,7 +170,7 @@ I
             until("in the own tmux", c) { c.place == null && "ran-42" in c.emulator.text() }
             val there = tmux("-S", socket, "capture-pane", "-p", "-t", "=work:") + tmux("-S", socket, "list-windows", "-t", "=work")
             assertFalse(there, "ran-" in there || ".vpsbuddy" in there)
-            until("its end is known", c) { Request.result(live(c) { c.exec(Request.ask(request.text)) }!!.output) == (0 to "ran-42") }
+            until("its end is known", c) { Request.read(live(c) { c.exec(Request.ask(request.text)) }!!.output, cz.netbite.sshpal.guide.Errand(1, request))?.let { it.first.exit to it.second } == (0 to "ran-42") }
         } finally {
             tmux("-S", socket, "kill-server")
             box.deleteRecursively()

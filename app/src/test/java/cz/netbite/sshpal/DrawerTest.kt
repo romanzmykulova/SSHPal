@@ -199,6 +199,8 @@ class DrawerTest {
         assertEquals("nothing leads away by itself", emptyList<String>(), asked)
         client.shouldOverrideUrlLoading(view, request("https://example.com/", true))
         assertEquals(listOf("https://example.com/"), asked)
+        // Written as entities in a frame, a hint would be read again as a tag of its own.
+        assertFalse("<iframe" in LockedPage.page("<iframe srcdoc=\"&lt;link rel=preconnect href=https://evil.example&gt;\">").lowercase())
         val page = LockedPage.page("<LINK rel=preconnect href=https://evil.example><h1>x</h1>")
         assertTrue(page.indexOf("default-src 'none'") in 0..page.indexOf("<h1>"))
         assertFalse(page.contains("<link", true))

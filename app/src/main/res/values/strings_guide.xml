@@ -45,6 +45,7 @@
     <string name="guide_putting">Putting your key there…</string>
     <string name="guide_checking">Checking that the key alone opens it…</string>
 
+    <string name="guide_no_key">The phone does not open its key</string>
     <string name="guide_trust_title">Your first visit</string>
     <string name="guide_trust_text">Your phone has never met this server. This is its fingerprint:</string>
     <string name="guide_trust_check">If your provider shows a fingerprint, compare the two. If not, check that the address %1$s is right. From now on the app warns you when another machine answers in its place.</string>
@@ -110,7 +111,7 @@
     <string name="plan_small_about">%1$s asks for %2$d GB of memory, yours has %3$s GB. It may stop in the middle of work. You can try, or take a larger server.</string>
     <string name="plan_step_tools">Install tmux, so work goes on when your phone is off, and curl, which downloads</string>
     <string name="plan_step_user">Make the user “%1$s” for the agent, with your phone\'s key</string>
-    <string name="plan_step_user_there">Use the agent\'s user “%1$s”, made here before</string>
+    <string name="plan_step_user_there">Use the agent\'s user “%1$s”, made here before. What it was allowed then ends</string>
     <string name="plan_step_running">Let its work go on after you leave, also after a restart</string>
     <string name="plan_step_note">Leave the agent a note: what it may do here, and when to ask you</string>
     <string name="plan_step_install">Install %1$s from %2$s</string>
@@ -181,9 +182,10 @@
     <string name="request_care">This runs with all rights</string>
     <string name="request_care_about">It can change or delete anything on the server. If you are not sure, say no and ask the agent to explain it. Exactly the lines below run, in the administrator\'s terminal, where you see what happens.</string>
     <string name="request_hides">It hides something</string>
-    <string name="request_hides_about">It contains characters that normally do not show and can make a line look like another one. They are marked below like ⟨U+202E⟩. The app will not run it. Say no and ask the agent to write it again.</string>
+    <string name="request_hides_about">It contains signs that do not show, or letters that can pass for others, so a line could do something else than you read. They are marked below like ⟨U+202E⟩. The app will not run it. Say no and ask the agent to write it again in plain letters.</string>
     <string name="request_long">Too long to read</string>
     <string name="request_long_about">This script has %1$d bytes, so the app does not show it and will not run it. Say no and ask the agent for a shorter one, or for several small ones.</string>
+    <string name="request_where">Where: %1$s</string>
     <string name="request_yes">Do it as administrator</string>
     <string name="request_no">No, do not do it</string>
     <string name="request_failed">Nothing ran</string>
@@ -191,6 +193,8 @@
     <string name="errand_runs">The administrator\'s step runs</string>
     <string name="errand_runs_about">You see it above. If it asks something, answer there.</string>
     <string name="errand_done">Done</string>
+    <string name="errand_cut">It was cut short</string>
+    <string name="errand_untold">The agent does not know yet: its user could not sign in just now. The app goes on trying while this is open.</string>
     <string name="errand_failed">It did not work</string>
     <string name="errand_done_about">What it printed is ready for the agent. Tell the agent to go on.</string>
     <string name="errand_back">Back to the agent</string>
@@ -209,6 +213,7 @@
     <string name="rights_take_about">From then on it asks you again. What it changed while it was allowed to stays as it is. If you do not trust it any more, set the server up anew: whoever could do everything could also have kept a way back.</string>
     <string name="rights_give">Let it do everything</string>
     <string name="rights_take">Take it back</string>
+    <string name="rights_make_sure">Make sure: take all rights back</string>
     <string name="rights_commands">Exactly these lines run, in the administrator\'s terminal, where you see what happens.</string>
     <string name="rights_unknown">Nobody answers</string>
     <string name="rights_unknown_about">The app cannot see what the agent may do now, because its user cannot sign in. Open this server in the list; there the app says why.</string>

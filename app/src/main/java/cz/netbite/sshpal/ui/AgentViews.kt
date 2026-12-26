@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
@@ -25,6 +26,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -32,7 +34,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -49,6 +53,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -61,10 +67,12 @@ import cz.netbite.sshpal.term.Asking
 import cz.netbite.sshpal.term.Choice
 import cz.netbite.sshpal.term.ConnState
 import cz.netbite.sshpal.term.Outcome
+import cz.netbite.sshpal.term.Prompts
 import cz.netbite.sshpal.term.Question
 import cz.netbite.sshpal.term.ServerConnection
 import cz.netbite.sshpal.term.TmuxWindow
 import cz.netbite.sshpal.ui.theme.status
+import cz.netbite.sshpal.ui.theme.MonoSmall
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -80,6 +88,9 @@ private const val LIST_PACE = 5_000L
 
 /** A tap that was already on its way when the question changed must not hit the new one's button. */
 private const val SETTLE = 800L
+
+/** So many lines are read when a question is taller than the screen. */
+private const val BEFORE = 200
 
 /** Looks for waiting agents while [content], the terminal, is on the screen. */
 @Composable
@@ -190,12 +201,20 @@ fun AnswerSpace(connection: ServerConnection, terminal: @Composable () -> Unit) 
     // In a split window more rows lie under the pane.
     val under = panes.firstOrNull { it.id == here?.pane }?.let { rows - it.top - it.height } ?: 0
     val spare = ((here?.asking?.below ?: 0) + under).coerceIn(0, rows)
+    // Nobody agrees to a command whose beginning lies above the edge.
+    val shape = panes.firstOrNull { it.id == here?.pane }
+    val columns = (shape?.width ?: connection.emulator.dimensions.columns).coerceAtLeast(1)
+    val top = here?.asking?.over?.let { over -> (shape?.top ?: 0) + over.sumOf { ((it + columns - 1) / columns).coerceAtLeast(1) } }
+    var pushed by remember { mutableIntStateOf(0) }
+    var readWhole by remember(connection) { mutableStateOf<Question?>(null) }
+    var reading by remember(connection) { mutableStateOf<Question?>(null) }
+    val unread = question != null && question != readWhole && (top == null || pushed > top)
     Layout(
         {
             Box { terminal() }
             Box {
                 if (question != null || result != null) AnswerBar(
-                    question, result, onHide = { away = question; connection.agents.seen() },
+                    question, result, onHide = { away = question; connection.agents.seen() }, onRead = { reading = question }.takeIf { unread },
                 ) { q, choice -> scope.launch { connection.agents.answer(q, choice) } }
             }
         },
@@ -205,33 +224,68 @@ fun AnswerSpace(connection: ServerConnection, terminal: @Composable () -> Unit) 
         val buttons = bar.measure(room.copy(minWidth = room.maxWidth, minHeight = 0, maxHeight = room.maxHeight / 2))
         val whole = screen.measure(room)
         val up = (buttons.height - spare * room.maxHeight / rows.coerceAtLeast(1)).coerceAtLeast(0)
+        // In rows, a part of one counts.
+        val gone = (up * rows + room.maxHeight - 1) / room.maxHeight.coerceAtLeast(1)
+        if (gone != pushed) pushed = gone
         layout(room.maxWidth, room.maxHeight) {
             whole.place(0, -up)
             buttons.place(0, room.maxHeight - buttons.height)
         }
     }
+    reading?.let { q ->
+        var begins by remember(q) { mutableStateOf(here?.asking?.over != null) }
+        val text by produceState(q.asked.joinToString("\n").takeIf { begins }, q) {
+            if (value != null) return@produceState
+            // It is taller than the screen, so what tmux keeps above is read too: mostly its beginning is there.
+            val older = connection.history()?.lines()?.takeLast(BEFORE)?.joinToString("\n")
+            val whole = older?.let { Prompts.read(q.pane, it, q.place) }?.takeIf { it.over != null && it.question?.choices == q.choices }
+            begins = whole != null
+            value = whole?.question?.asked?.joinToString("\n") ?: older ?: q.asked.joinToString("\n")
+        }
+        val close = { reading = null; if (text != null) readWhole = q }
+        Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) { WholeQuestion(text, begins, close) }
+    }
+}
+
+/** All of a question the terminal has no room for beside the buttons. */
+@Composable
+fun WholeQuestion(text: String?, begins: Boolean, onClose: () -> Unit) = Page(stringResource(R.string.answer_whole), onClose) { padding ->
+    val scroll = rememberScrollState()
+    // Without a beginning the question stands at the end, below older lines.
+    LaunchedEffect(text, begins, scroll.maxValue) { if (text != null && !begins && scroll.maxValue != Int.MAX_VALUE) scroll.scrollTo(scroll.maxValue) }
+    if (text == null) Waiting() else SelectionContainer(Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 8.dp).testTag("whole-question"), Arrangement.spacedBy(12.dp)) {
+            if (!begins) Text(stringResource(R.string.answer_no_beginning), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.status.warn)
+            Text(remember(text) { text.lines().joinToString("\n", transform = Prompts::plain).trim('\n') }, style = MonoSmall, color = MaterialTheme.colorScheme.onBackground)
+        }
+    }
 }
 
 @Composable
-fun AnswerBar(question: Question?, result: Answering?, onHide: () -> Unit, onAnswer: (Question, Choice) -> Unit) =
+fun AnswerBar(
+    question: Question?, result: Answering?, onHide: () -> Unit,
+    /** Set while a part of the question is out of sight: the choices wait until it was read. */
+    onRead: (() -> Unit)? = null, onAnswer: (Question, Choice) -> Unit,
+) =
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().testTag("answers")) {
         Column(Modifier.padding(start = 12.dp, bottom = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    result?.let { said(it) } ?: question?.title.orEmpty(),
+                    result?.let { said(it) } ?: question?.title?.ifEmpty { stringResource(R.string.answer_read_above) }.orEmpty(),
                     Modifier.weight(1f).padding(vertical = 8.dp).testTag("answer-state").semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis,
                     color = if (result == null || result.outcome.busy || result.outcome == Outcome.Answered) MaterialTheme.colorScheme.onSurface else MaterialTheme.status.warn,
                 )
                 IconButton(onHide, Modifier.testTag("answers-away")) { Icon(Icons.Outlined.Close, stringResource(R.string.answers_away), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
+            if (question != null && onRead != null) TextButton(onRead, Modifier.testTag("answer-read")) { Text(stringResource(R.string.answer_read)) }
             // A new question gets new buttons: a finger that is down on an old one lets go of nothing.
             if (question != null) key(question) {
                 var settled by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) { delay(SETTLE); settled = true }
                 @Composable fun Button(c: Choice, modifier: Modifier) {
                     val pressed = result?.takeIf { it.question == question && it.choice == c }?.outcome?.busy == true
-                    ChoiceButton(c, pressed, settled && result?.outcome?.busy != true, modifier) { onAnswer(question, c) }
+                    ChoiceButton(c, pressed, settled && onRead == null && result?.outcome?.busy != true, modifier) { onAnswer(question, c) }
                 }
                 BoxWithConstraints(Modifier.verticalScroll(rememberScrollState()).padding(end = 12.dp)) {
                     // A phone lying on its side has no height for more than one: "Yes" alone would be no choice.

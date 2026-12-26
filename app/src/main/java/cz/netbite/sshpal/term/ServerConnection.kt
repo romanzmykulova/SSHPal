@@ -619,6 +619,7 @@ class ServerConnection(
                     when (end) {
                         End.Finished -> {
                             _windows.value = emptyList()
+                            password = null
                             _state.value = ConnState.Ended
                             return
                         }
@@ -812,14 +813,17 @@ class ServerConnection(
 
     /** Copies both directions until the terminal ends; true when the connection went away under it. */
     private suspend fun pump(current: SshLink, channel: TerminalChannel): Boolean = coroutineScope {
+        val listed = CompletableDeferred<Unit>()
         val writer = launch(Dispatchers.IO) {
+            // Under load the phone's session comes later than the terminal; before that no window can be opened in it.
+            suspend fun ready() = withTimeoutOrNull(PROBE_TIMEOUT) { listed.await() }
             // Set while the last tap led nowhere: what was typed after it must not reach the place left before.
             var astray: Command.Move? = null
             for (command in commands) when (command) {
                 is Command.Input -> if (astray == null) runCatching { channel.write(command.bytes) }
                 is Command.Work -> runCatching { command.run(channel) }
                 is Command.Arrived -> if (astray === command.after) astray = null
-                is Command.Move -> if (runCatching { command.run() }.getOrDefault(false)) astray = null
+                is Command.Move -> if (runCatching { ready(); command.run() }.getOrDefault(false)) astray = null
                 else {
                     astray = command
                     // Belongs to the writer: when the terminal ends, this list never comes and nobody may wait for it.
@@ -834,9 +838,13 @@ class ServerConnection(
         }
         val refresher = launch {
             // tmux needs a moment to make the phone's session.
-            repeat(20) {
-                if (refreshWindows()) return@launch
-                delay(100)
+            try {
+                repeat(20) {
+                    if (refreshWindows()) return@launch
+                    delay(100)
+                }
+            } finally {
+                listed.complete(Unit)
             }
         }
         val failed = withContext(Dispatchers.IO) {
@@ -908,6 +916,7 @@ class ServerConnection(
     }
 
     private fun fail(why: Failure, detail: String = "", stored: String = "") {
+        password = null
         _state.value = ConnState.Failed(why, detail, stored)
     }
 

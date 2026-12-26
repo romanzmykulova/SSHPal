@@ -54,6 +54,7 @@ import cz.netbite.sshpal.ui.SetupPanel
 import cz.netbite.sshpal.ui.WaitingPanel
 import cz.netbite.sshpal.ui.festive.Season
 import cz.netbite.sshpal.ui.theme.SshPalTheme
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -157,9 +158,11 @@ class GuideShotTest {
         panel("g25-jobs", SetupState(run.copy(phase = Run.Phase.Jobs)))
         val ask = Request("web-server.sh", "# Installs the web server nginx, so that your page shows on the normal address.\napt-get update\napt-get install -y nginx\ninstall -d -o buddy /var/www/buddy")
         under("g30-waiting") { WaitingPanel(ask) {} }
-        draw("g31-request-$theme") { RequestPage(ask, false, false, {}, {}, {}) }
+        draw("g31-request-$theme") { RequestPage(ask, false, false, {}, {}, {}, server = "Studio box, 203.0.113.7") }
         draw("g32-request-hides-$theme") { RequestPage(ask.copy(text = ask.text + "\u202e"), false, false, {}, {}, {}) }
-        under("g33-errand-done") { ErrandPanel(Errand(1, ask, 0)) {} }
+        under("g33-errand-done") { ErrandPanel(Errand(1, ask, begun = true, ended = true, exit = 0, told = true)) {} }
+        under("g33-errand-runs") { ErrandPanel(Errand(1, ask, begun = true)) {} }
+        under("g33-errand-cut") { ErrandPanel(Errand(1, ask, begun = true, ended = true)) {} }
     }
 
     /** With large text the script begins below the edge: the yes comes only after its last line was on the screen. */
@@ -179,9 +182,12 @@ class GuideShotTest {
 
     /** The key outlives everything until a server took it, and nobody else's key is touched. */
     @Test fun theKeyWaits() {
+        // The database outlives a test, and with a server in it nobody is shown the way to a first one.
+        runBlocking { app.repository.observeAll().first().forEach { app.repository.delete(it) } }
         val nav = Navigator()
         rule.activity.runOnUiThread { rule.activity.setContent { SshPalTheme(Season.None) { AppRoot(app, nav) } } }
-        settle()
+        // The list of servers comes from the disk.
+        for (i in 1..40) if (runCatching { rule.onNodeWithTag("guide-rent").assertExists() }.isSuccess) break else settle(250)
         rule.onNodeWithTag("guide-rent").performClick()
         settle()
         assertEquals(GuideRoute.Key, nav.stack.last())

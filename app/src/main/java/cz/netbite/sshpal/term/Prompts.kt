@@ -9,6 +9,7 @@ data class Choice(val number: Int, val text: String, val more: String = "")
  */
 data class Question(
     val pane: String,
+    /** Empty when nobody can tell the program's own words from what stands in the command. */
     val title: String,
     val choices: List<Choice>,
     /** The question's own lines, without the mark that shows which choice is selected. */
@@ -20,13 +21,22 @@ data class Question(
 )
 
 /** What the visible lines of a pane say. [question] is null when it asks in a way a single digit cannot answer. */
-data class Asking(val question: Question?, val selected: Int, /** Empty rows under the question. */ val below: Int)
+data class Asking(
+    val question: Question?, val selected: Int,
+    /** Empty rows under the question. */
+    val below: Int,
+    /** The lengths of the lines over it; null when its beginning is not on the screen, as far as anybody can tell. */
+    val over: List<Int>? = null,
+)
 
 /** Finds the questions of Claude Code and Codex. Whatever is not surely one is none. */
 object Prompts {
     private val CHOICE = Regex("""^\s{0,4}(?:([❯›])\s*)?(\d{1,2})\.\s+(\S.*)$""")
     private val MARKED = Regex("""^\s{0,4}[❯›]\s+\S.*$""")
     private val RULE = Regex("""^\s*[╭╰]?[─━╌┄═▔▁]{8,}[╮╯]?\s*$""")
+
+    /** Over a whole question. Dashed ones stand inside of it, around the command; what is set in belongs to the command. */
+    private val TOP = Regex("""^[╭╰]?[─━▔▁]{8,}[╮╯]?\s*$""")
     private val TICKS = Regex("""^\s*(?:[·✢✳✶✻✽∗*•◦\u2801-\u28FF]\s.*|⎿\s+Running…\s*)\((?:\d+h )?(?:\d+m )?\d+s\b.*$""")
     private val SEVERAL = Regex("""^(?:\[.?]|[☐☑☒◯◉◻◼]).*""")
 
@@ -45,6 +55,10 @@ object Prompts {
         Regex("""(?:option \d+/\d+ \| )?tab to add notes \| enter to submit (?:answer|all)(?: \| $KEY)*"""),
     )
 
+    /** Codex asks whether something may run, and shows it between its own words and the choices. */
+    private val CONFIRMS = HELP[3]
+    private val CODEX_ASKS = Regex("""Would you like to (?:run the following command|make the following edits|grant these permissions)\?|Do you want to approve network access to "[^" ]{1,100}"\?""")
+
     fun isRule(line: String) = RULE.matches(line)
     fun ticks(line: String) = TICKS.matches(line)
 
@@ -61,24 +75,31 @@ object Prompts {
         val (choices, selected) = found
         val chosen = choices.firstOrNull { it.number == selected } ?: return null
         if (TYPES.matches(chosen.text) || choices.size !in 2..9 || choices.any { SEVERAL.matches(it.text) }) return Asking(null, selected, below)
-        val start = body.subList(0, first).indexOfLast(::isRule) + 1
-        val title = body.subList(start, first).dropLastWhile { it.isBlank() }.takeLastWhile { it.isNotBlank() }.takeLast(4)
-        if (title.isEmpty()) return null
+        val rule = body.subList(0, first).indexOfLast(TOP::matches)
+        // The first such words count: the command under them may hold the same ones again.
+        val codex = CONFIRMS.matches(joined(lines.subList(help, lines.size)))
+        val head = if (codex) (rule + 1 until first).firstOrNull { i -> body[i].isNotBlank() && (i == 0 || body[i - 1].isBlank()) && CODEX_ASKS.matches(joined(paragraph(body, i, first))) } else null
+        val start = head ?: (rule + 1)
+        val title = if (codex) head?.let { paragraph(body, it, first) }.orEmpty() else body.subList(start, first).dropLastWhile { it.isBlank() }.takeLastWhile { it.isNotBlank() && !isRule(it) }.takeLast(4)
+        if (title.isEmpty() && !codex) return null
         return Asking(
             Question(
-                pane, shown(title.joinToString(" ") { it.trim() }), choices.map { Choice(it.number, shown(it.text), shown(it.more)) },
+                pane, shown(joined(title)), choices.map { Choice(it.number, shown(it.text), shown(it.more)) },
                 asked = lines.subList(start, lines.size).map { l -> CHOICE.matchEntire(l)?.let { l.replaceFirst(Regex("[❯›]"), " ") } ?: l },
                 above = lines.subList(0, start).filterNot(::ticks),
                 place = place,
             ),
-            selected, below,
+            selected, below, lines.subList(0, start).map { it.length }.takeIf { head != null || !codex && rule >= 0 },
         )
     }
+
+    private fun joined(lines: List<String>) = lines.joinToString(" ") { it.trim() }.replace(Regex("\\s+"), " ")
+    private fun paragraph(lines: List<String>, from: Int, to: Int) = lines.subList(from, to).takeWhile { it.isNotBlank() }
 
     /** A narrow pane breaks the help line too. */
     private fun helpFrom(lines: List<String>): Int? = (minOf(5, lines.size) downTo 1).map { lines.size - it }.firstOrNull { from ->
         val part = lines.subList(from, lines.size)
-        part.all { it.isNotBlank() } && part.joinToString(" ") { it.trim() }.replace(Regex("\\s+"), " ").let { text -> HELP.any { it.matches(text) } }
+        part.all { it.isNotBlank() } && joined(part).let { text -> HELP.any { it.matches(text) } }
     }
 
     /** All choices numbered from 1 and the selected one; null when anything among them does not belong there. */
@@ -102,8 +123,13 @@ object Prompts {
         return if (selected == 0) null else found to selected
     }
 
+    /** One line as it stands, without what would hide or turn a part of it. */
+    fun plain(line: String) = line.takeWhile { it == ' ' } + shownAll(line.trimStart(' '))
+
     /** For a button: nothing that hides, reverses or breaks the text. */
-    fun shown(text: String) = buildString {
+    fun shown(text: String) = shownAll(text).replace(Regex(" {2,}"), " ").trim()
+
+    private fun shownAll(text: String) = buildString {
         text.codePoints().forEach { c ->
             when (Character.getType(c).toByte()) {
                 Character.CONTROL, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR -> append(' ')
@@ -111,5 +137,5 @@ object Prompts {
                 else -> appendCodePoint(c)
             }
         }
-    }.replace(Regex(" {2,}"), " ").trim()
+    }
 }

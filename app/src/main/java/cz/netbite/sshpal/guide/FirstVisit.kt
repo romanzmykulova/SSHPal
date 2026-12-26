@@ -24,6 +24,9 @@ sealed interface VisitResult {
     data class CannotPut(val words: String) : VisitResult
     data class Unreachable(val why: Reach, val words: String) : VisitResult
     data object OtherIdentity : VisitResult
+
+    /** This phone does not give the key out. */
+    data object NoKey : VisitResult
     data object NotTrusted : VisitResult
 }
 

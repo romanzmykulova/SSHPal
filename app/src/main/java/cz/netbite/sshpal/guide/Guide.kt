@@ -6,6 +6,7 @@ import cz.netbite.sshpal.data.KeyVault
 import cz.netbite.sshpal.data.WorkspaceEntity
 import cz.netbite.sshpal.data.WorkspaceRepository
 import cz.netbite.sshpal.ssh.SshConnector
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -104,11 +105,22 @@ class Guide(context: Context, private val repository: WorkspaceRepository, priva
                 val visit = first ?: FirstVisit({ s, pem, pass, t, q -> connector.connect(s, pem, null, t, pass, q) }, ::askTrust, ::askSecret, { step -> _visit.update { it.copy(step = step) } }).also { first = it }
                 val (line, pem) = withContext(Dispatchers.IO) { repository.keys.keep(slot) to repository.keys.loadPrivateKey(slot)!! }
                 visit.go(server, pem, line, password, newPassword)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The phone's keystore can refuse to open the vault, for example after its lock was reset.
+                VisitResult.NoKey
             } finally {
                 _visit.update { it.copy(step = null, asked = null) }
             }
-            val id = if (result is VisitResult.Done) keep(result.server, slot) else null
-            _visit.update { it.copy(result = result, done = id) }
+            val id = if (result is VisitResult.Done) try {
+                keep(result.server, slot)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            } else null
+            _visit.update { it.copy(result = if (result is VisitResult.Done && id == null) VisitResult.NoKey else result, done = id) }
         }
     }
 
