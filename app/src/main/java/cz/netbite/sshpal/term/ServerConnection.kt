@@ -33,6 +33,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import net.schmizz.sshj.sftp.SFTPClient
 import org.connectbot.terminal.TerminalEmulator
 import org.connectbot.terminal.TerminalEmulatorFactory
+import org.connectbot.terminal.VTermKey
 
 sealed interface ConnState {
     data object Idle : ConnState
@@ -138,6 +139,7 @@ class ServerConnection(
     /** The pane shows its history instead of the present. */
     val scrolled: StateFlow<Boolean> = _scrolled.asStateFlow()
     private var wheelSettled: Job? = null
+    private var answer: Job? = null
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
@@ -160,13 +162,28 @@ class ServerConnection(
         defaultBackground = TERMINAL_BACKGROUND,
         onKeyboardInput = ::send,
         onBell = { _bells.tryEmit(Unit) },
-        onResize = { size -> commands.trySend { it.resize(size.columns, size.rows) } },
+        onResize = { size -> commands.trySend(Command.Work { it.resize(size.columns, size.rows) }) },
         onClipboardCopy = host::copyFromServer,
         autoDetectUrls = true,
     ).also { it.applyColorScheme(TERMINAL_PALETTE, TERMINAL_FOREGROUND.toArgbInt(), TERMINAL_BACKGROUND.toArgbInt()) }
 
     /** Input and resizes in order; what is typed without a connection is dropped, never replayed later. */
-    private val commands = Channel<(TerminalChannel) -> Unit>(Channel.UNLIMITED)
+    private val commands = Channel<Command>(Channel.UNLIMITED)
+
+    private sealed interface Command {
+        /** Bytes for whatever is open. */
+        class Input(val bytes: ByteArray) : Command
+        class Work(val run: (TerminalChannel) -> Unit) : Command
+
+        /** Opens the place what follows is meant for; says whether it did. */
+        class Move(val run: () -> Boolean) : Command
+        class Arrived(val after: Move) : Command
+    }
+
+    private val _strayed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** A window or pane did not open, and what was typed for it was thrown away. */
+    val strayed: SharedFlow<Unit> = _strayed.asSharedFlow()
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private var trust: CompletableDeferred<Boolean>? = null
     private var secret: CompletableDeferred<String?>? = null
@@ -188,11 +205,15 @@ class ServerConnection(
     /** Set when what was open belonged to another tmux or was not there: keys must not land in the next best session. */
     private var choosing = false
     private var gone: String? = null
-    private var windowId: String? = null
+    @Volatile private var windowId: String? = null
     private var switching = false
     private var clockOffset = 0L
     @Volatile private var heardAt = 0L
     @Volatile private var checkedAt = 0L
+    @Volatile private var typedAt = 0L
+
+    /** Counts the taps that lead to another window or pane. */
+    private val moves = java.util.concurrent.atomic.AtomicInteger()
 
     fun connect(session: String? = null) {
         if (job?.isActive == true) {
@@ -235,12 +256,16 @@ class ServerConnection(
     /** Called when the network changed or the screen came back: tries at once, or proves the link is alive. */
     fun checkNow() {
         wake.trySend(Unit)
+        proveAlive()
+    }
+
+    private fun proveAlive() {
         val current = link ?: return
         if (!_state.value.hasLink) return
         checkedAt = SystemClock.elapsedRealtime()
         scope.launch {
             // On its own: on a dead line it blocks until the abort below, and must not hold up the verdict.
-            val probe = scope.async { runCatching { current.exec(":", PROBE_TIMEOUT).exit == 0 }.getOrDefault(false) }
+            val probe = scope.async { withContext(Dispatchers.IO) { runCatching { current.answers(PROBE_TIMEOUT) }.getOrDefault(false) } }
             val alive = withTimeoutOrNull(PROBE_TIMEOUT) { probe.await() }
             if (alive != true && link === current) current.abort()
         }
@@ -248,11 +273,20 @@ class ServerConnection(
 
     fun send(bytes: ByteArray) {
         if (_scrolled.value) backToLive()
-        commands.trySend { it.write(bytes) }
-        // Typing after a quiet while is the moment a dead line would be noticed: ask before the person does.
+        commands.trySend(Command.Input(bytes))
         val now = SystemClock.elapsedRealtime()
+        typedAt = now
         if (bytes.contains('\r'.code.toByte())) enteredAt = now
-        if (now - heardAt > QUIET && now - checkedAt > QUIET) checkNow()
+        // Typing after a quiet while is the moment a dead line would be noticed: ask before the person does.
+        if (now - heardAt > QUIET && now - checkedAt > QUIET) proveAlive()
+        // Else the answer to what was typed is the proof; a program may also have nothing to say.
+        else if (answer?.isActive != true) answer = scope.launch {
+            do {
+                val typed = typedAt
+                delay(PATIENCE)
+                if (heardAt < typed && checkedAt < typed) proveAlive()
+            } while (typedAt > typed)
+        }
     }
 
     /** tmux takes the wheel as an xterm mouse report and scrolls the pane under it. */
@@ -261,14 +295,14 @@ class ServerConnection(
         val begins = up && !_scrolled.value
         if (up) _scrolled.value = true
         val report = "\u001b[<${if (up) 64 else 65};$column;${row}M".repeat(times).toByteArray()
-        commands.trySend { it.write(report) }
+        commands.trySend(Command.Input(report))
         wheelSettled?.cancel()
         wheelSettled = scope.launch {
             delay(250)
             refreshWindows()
         }
         // The mark tells the server which scrolled view to end when this phone goes away.
-        if (begins) commands.trySend { runBlocking { exec(tmux.markScrolled(base), PROBE_TIMEOUT) } }
+        if (begins) commands.trySend(Command.Work { runBlocking { exec(tmux.markScrolled(base), PROBE_TIMEOUT) } })
     }
 
     /** The app went out of sight: whoever sits at the computer gets the present back. */
@@ -283,16 +317,42 @@ class ServerConnection(
         // A reading still on its way would bring the old state back.
         wheelSettled?.cancel()
         _scrolled.value = false
-        commands.trySend { runBlocking { exec(tmux.backToLive(base), PROBE_TIMEOUT) } }
+        commands.trySend(Command.Work { runBlocking { exec(tmux.backToLive(base), PROBE_TIMEOUT) } })
     }
 
-    fun paste(text: String) = emulator.pasteText(text)
+    fun paste(text: String) = emulator.pasteText(harmless(text))
+
+    /**
+     * Types a message and presses Enter. False when another window, pane or terminal was opened in between: there
+     * Enter would run whatever stands at the prompt, so it is not pressed at all.
+     */
+    suspend fun submit(text: String): Boolean {
+        if (text.isNotEmpty()) {
+            val here = terminal
+            val window = windowId
+            val before = moves.get()
+            paste(text)
+            // Claude Code treats an Enter that arrives with the text as part of the paste.
+            delay(200)
+            if (terminal !== here || moves.get() != before || (window != null && windowId != window)) return false
+        }
+        emulator.dispatchKey(0, VTermKey.ENTER)
+        return true
+    }
 
     suspend fun exec(script: String, timeoutMs: Long = 15_000): ExecResult? {
         val current = link ?: return null
-        return runCatching { current.exec(script, timeoutMs) }.getOrElse {
-            if (it is CancellationException) throw it
-            null
+        val doubt = scope.launch {
+            delay(PATIENCE)
+            if (SystemClock.elapsedRealtime() - checkedAt > QUIET) proveAlive()
+        }
+        try {
+            return runCatching { current.exec(script, timeoutMs) }.getOrElse {
+                if (it is CancellationException) throw it
+                null
+            }
+        } finally {
+            doubt.cancel()
         }
     }
 
@@ -353,7 +413,8 @@ class ServerConnection(
         _finished.value -= window.id
         _windows.value = _windows.value.map { it.copy(active = it.id == window.id, bell = it.bell && it.id != window.id) }
         // In the input queue: what is typed right after the tap belongs to the new window.
-        commands.trySend { runBlocking { exec(here.selectWindow(base, window.id, leaving = _scrolled.value), PROBE_TIMEOUT) } }
+        val leaving = _scrolled.value
+        move { exec(here.selectWindow(base, window.id, leaving), PROBE_TIMEOUT)?.exit == 0 }
     }
 
     /** @param place the tmux the person was looking at when he was asked; another one may be open by now */
@@ -370,7 +431,7 @@ class ServerConnection(
             return
         }
         // In the input queue: a window chosen just before must not come after it, and what is typed next belongs to the new one.
-        commands.trySend { runBlocking { perform(here.newWindow(base, folder, text, run, name)) } }
+        move { perform(here.newWindow(base, folder, text, run, name)) }
     }
 
     /** A name for a new session where nothing is open. */
@@ -387,7 +448,7 @@ class ServerConnection(
         val pane = _panes.value.firstOrNull { column - 1 in it.left until it.left + it.width && row - 1 in it.top until it.top + it.height } ?: return
         val here = tmux
         // In the input queue: what is typed right after the tap belongs to that pane.
-        commands.trySend { runBlocking { exec(here.selectPane(pane.id), PROBE_TIMEOUT) } }
+        move { exec(here.selectPane(pane.id), PROBE_TIMEOUT)?.exit == 0 }
     }
 
     enum class Drag(val code: Int, val end: Char) { Press(0, 'M'), Move(32, 'M'), Release(0, 'm') }
@@ -395,7 +456,7 @@ class ServerConnection(
     /** Pulls a line between panes: tmux moves the one that lies under the press, for everybody who sees the window. */
     fun dragBorder(what: Drag, column: Int, row: Int) {
         if (_session.value == null) return
-        commands.trySend { it.write("\u001b[<${what.code};$column;$row${what.end}".toByteArray()) }
+        commands.trySend(Command.Input("\u001b[<${what.code};$column;$row${what.end}".toByteArray()))
         if (what == Drag.Release) scope.launch {
             delay(200)
             refreshWindows()
@@ -476,10 +537,16 @@ class ServerConnection(
         scope.launch { perform(script(tmux.at(window.place))) }
     }
 
-    private suspend fun perform(script: String) {
+    private fun move(open: suspend () -> Boolean) {
+        moves.incrementAndGet()
+        commands.trySend(Command.Move { runBlocking { open() } })
+    }
+
+    private suspend fun perform(script: String): Boolean {
         val result = exec(script)
         if (result != null && result.exit != 0) result.output.lines().lastOrNull { it.isNotBlank() }?.let(_messages::tryEmit)
         refreshWindows()
+        return result?.exit == 0
     }
 
     /** Where the phone was last, by the server's clock. */
@@ -713,7 +780,24 @@ class ServerConnection(
     /** Copies both directions until the terminal ends; true when the connection went away under it. */
     private suspend fun pump(current: SshLink, channel: TerminalChannel): Boolean = coroutineScope {
         val writer = launch(Dispatchers.IO) {
-            for (command in commands) runCatching { command(channel) }
+            // Set while the last tap led nowhere: what was typed after it must not reach the place left before.
+            var astray: Command.Move? = null
+            for (command in commands) when (command) {
+                is Command.Input -> if (astray == null) runCatching { channel.write(command.bytes) }
+                is Command.Work -> runCatching { command.run(channel) }
+                is Command.Arrived -> if (astray === command.after) astray = null
+                is Command.Move -> if (runCatching { command.run() }.getOrDefault(false)) astray = null
+                else {
+                    astray = command
+                    // Belongs to the writer: when the terminal ends, this list never comes and nobody may wait for it.
+                    launch {
+                        // Typing goes on once the screen shows again where it goes.
+                        while (!refreshWindows()) delay(500)
+                        _strayed.tryEmit(Unit)
+                        commands.trySend(Command.Arrived(command))
+                    }
+                }
+            }
         }
         val refresher = launch {
             // tmux needs a moment to make the phone's session.
@@ -800,6 +884,9 @@ class ServerConnection(
     companion object {
         private const val PROBE_TIMEOUT = 4_000L
         private const val QUIET = 5_000L
+
+        /** How long an answer may take before the line is asked for a sign of life. */
+        private const val PATIENCE = 3_000L
         private const val STABLE_AFTER = 10_000L
         private const val MOVED = "Another tmux is open by now. Nothing was started."
         private const val PROBE_LIMIT = 15_000L

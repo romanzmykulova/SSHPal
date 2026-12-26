@@ -213,6 +213,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
         }
     }
     LaunchedEffect(serverId) { connection.messages.collect { snackbar.showSnackbar(it.take(200)) } }
+    LaunchedEffect(serverId) { connection.strayed.collect { snackbar.showSnackbar(context.getString(R.string.typed_for_nothing)) } }
     LaunchedEffect(serverId) { connection.nested.collect { menu = TerminalMenu.Sessions(nested = true) } }
     LaunchedEffect(hasTmux) { if (!hasTmux) snackbar.showSnackbar(context.getString(R.string.no_tmux_installed)) }
     LaunchedEffect(serverId) {
@@ -220,6 +221,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
     }
 
     val typist = remember(serverId) { Typist(connection.emulator, StickyModifiers()) }
+    val guard = remember(typist) { PasteGuard(connection, scope, typist::insert).also { typist.onLines = it::paste } }
     val marks = remember(serverId) { Marks(MouseSelection(connection.emulator)) }
     val hardware = hardwareKeyboard()
     var keysAnyway by remember(hardware) { mutableStateOf(false) }
@@ -243,7 +245,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
         val text = context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(context)
         if (text.isNullOrEmpty()) scope.launch { snackbar.showSnackbar(context.getString(R.string.nothing_to_paste)) }
         else if (composer) draft += text
-        else typist.insert(text.toString())
+        else guard.paste(text.toString())
     }
 
     /** Claude Code takes Ctrl+J as a new line; a shell would run the command, but continues after a backslash. */
@@ -378,12 +380,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
                     val text = draft
                     draft = ""
                     scope.launch {
-                        if (text.isNotEmpty()) {
-                            connection.paste(text)
-                            // Claude Code treats an Enter that arrives with the text as part of the paste.
-                            delay(200)
-                        }
-                        connection.emulator.dispatchKey(0, VTermKey.ENTER)
+                        if (!connection.submit(text)) snackbar.showSnackbar(context.getString(R.string.typed_without_enter))
                     }
                 },
             )
@@ -402,6 +399,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
         )
         if (typing && hardware) KeyboardStrip(keysAnyway, { keysAnyway = !keysAnyway }, { compose(!composer) }, { shortcuts = true })
     }
+    PasteQuestion(guard)
     if (shortcuts) ShortcutsDialog { shortcuts = false }
 
     (state as? ConnState.AskTrust)?.let { ask ->

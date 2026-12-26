@@ -445,6 +445,31 @@ def _():
     tmux("kill-session", "-t", "=agent"); time.sleep(4)
 
 
+@step("in the layout for a real keyboard only, changing sessions and coming back types nothing")
+def _():
+    prompt = lambda: (tmux("capture-pane", "-p", "-t", "=work:0").splitlines() or [""])[-1]
+    shell("settings put secure show_ime_with_hard_keyboard 0"); shell("input keyevent 3"); time.sleep(1); launch()
+    try:
+        find(tag="keyboard-strip")
+        # A field with a folder in it had the keyboard's attention before the letters appeared.
+        tap(tag="new-window"); time.sleep(1); shell("input keyevent 4"); time.sleep(1)
+        before = prompt()
+        tmux("new-session", "-d", "-s", "other"); time.sleep(4)
+        for turn in range(3):
+            for name in ("other", "work"):
+                tap(tag="title"); time.sleep(1); tap(tag=f"session:{name}")
+                until(f"at {name}", lambda: phone().startswith(f"{name}-phone-")); time.sleep(2)
+                assert prompt() == before, f"typed by itself on the way to {name}, turn {turn}: {prompt()!r}"
+            shell("input keyevent 4"); time.sleep(1); tap(text="Studio box"); find(tag="terminal"); time.sleep(2)
+            shell("input keyevent 3"); time.sleep(2); launch(); time.sleep(2)
+            assert prompt() == before, f"typed by itself after leaving the app, turn {turn}: {prompt()!r}"
+        left = tmux("capture-pane", "-p", "-t", "=other:").splitlines()
+        assert left and left[-1].endswith("$"), f"typed by itself in the other session: {left[-1:]}"
+    finally:
+        shell("settings put secure show_ime_with_hard_keyboard 1"); shell("input keyevent 3"); time.sleep(1); launch()
+        tmux("kill-session", "-t", "=other"); time.sleep(4)
+
+
 @step("the size follows rotation")
 def _():
     size = lambda: tmux("display-message", "-p", "-t", f"={phone()}:", "#{client_width}x#{client_height}")

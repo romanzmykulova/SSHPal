@@ -125,7 +125,7 @@ class MonitorShotTest {
 
     @Test fun readsContainersOverSshAndOnlyTypes() {
         val id = runBlocking {
-            app.repository.save(WorkspaceEntity(name = "Studio box", host = "127.0.0.1", port = port, username = System.getProperty("user.name")!!, defaultCwd = "")).also {
+            app.repository.save(WorkspaceEntity(name = "Studio box", host = "127.0.0.1", port = Door.onTheWayTo(port), username = System.getProperty("user.name")!!, defaultCwd = "")).also {
                 app.repository.keys.savePrivateKey(it, File(lab, "client").readText(), null)
             }
         }

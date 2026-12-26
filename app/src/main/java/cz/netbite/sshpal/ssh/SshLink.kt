@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import net.schmizz.sshj.SSHClient
+import net.schmizz.sshj.connection.ConnectionException
 import net.schmizz.sshj.connection.channel.direct.Session
 import net.schmizz.sshj.connection.channel.direct.SessionFactory
 import net.schmizz.sshj.sftp.SFTPClient
@@ -72,6 +73,17 @@ class SshLink internal constructor(private val client: SSHClient) {
         }
     }
 
+    /**
+     * Asks the server for a sign of life: one round trip, no channel, and no waiting for long commands to end.
+     * Blocks, on a dead line possibly longer than [timeoutMs].
+     */
+    fun answers(timeoutMs: Long): Boolean = try {
+        client.connection.sendGlobalRequest("keepalive@openssh.com", true, ByteArray(0)).tryRetrieve(timeoutMs, TimeUnit.MILLISECONDS) != null
+    } catch (_: ConnectionException) {
+        // Servers refuse this request, and a refusal is an answer too.
+        isOpen
+    }
+
     /** Starts [command] on a terminal of the given size. */
     suspend fun openTerminal(command: String, columns: Int, rows: Int): TerminalChannel = withContext(Dispatchers.IO) {
         val session = session()
@@ -106,9 +118,13 @@ class SshLink internal constructor(private val client: SSHClient) {
         }
     }
 
-    /** For a path known to be dead: readers fail at once. */
+    /** For a path known to be dead: readers fail at once, and what was typed but never left the phone is thrown away. */
     fun abort() {
-        thread(isDaemon = true, name = "ssh-abort") { runCatching { client.socket?.close() } }
+        thread(isDaemon = true, name = "ssh-abort") {
+            // Otherwise Android goes on delivering it, and a command could run after the person typed it again.
+            runCatching { client.socket?.setSoLinger(true, 0) }
+            runCatching { client.socket?.close() }
+        }
     }
 
     private companion object {
