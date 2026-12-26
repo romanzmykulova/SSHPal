@@ -528,6 +528,20 @@ class WeakLineTest {
         until("in the other session") { c.state.value == ConnState.Connected && c.session.value == "other" }
     }
 
+    /** The terminal library answers when tmux asks what it is; under load or over a slow line that answer comes late, or twice. */
+    @Test fun theTerminalsOwnAnswersAreNeverTypedIntoAProgram() {
+        val c = work(1)
+        enter(c, "exec cat -v")
+        until("cat") { tmux("display-message", "-p", "-t", "=work:0", "#{pane_current_command}") == "cat" }
+        fun ask() = "\u001b[c\u001b[>c\u001b[>q".toByteArray().let { c.emulator.writeInput(it, 0, it.size) }
+        ask()
+        pause(6_000)
+        ask()
+        type(c, "typed")
+        until("typing arrives") { "typed" in pane(0) }
+        assertFalse(pane(0), "^[" in pane(0))
+    }
+
     /** A new window can hold a command that waits for the person's own Enter. */
     @Test fun theEnterOfAMessageDoesNotRunWhatANewWindowHolds() {
         val c = work(1)

@@ -225,8 +225,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
         }
     }
     LaunchedEffect(serverId) { connection.messages.collect { snackbar.showSnackbar(it.take(200)) } }
-    LaunchedEffect(serverId) { connection.strayed.collect { snackbar.showSnackbar(context.getString(R.string.typed_for_nothing)) } }
-    LaunchedEffect(serverId) { connection.nested.collect { menu = TerminalMenu.Sessions(nested = true) } }
+        LaunchedEffect(serverId) { connection.nested.collect { menu = TerminalMenu.Sessions(nested = true) } }
     val borders = remember(panes) { bordersOf(panes) }
     val divided = borders.isNotEmpty() && menu == null
     LaunchedEffect(divided) {
@@ -241,6 +240,12 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
     }
 
     val typist = remember(serverId) { Typist(connection.emulator, StickyModifiers()) }
+    LaunchedEffect(typist) {
+        connection.strayed.collect {
+            typist.onAside()
+            launch { snackbar.showSnackbar(context.getString(R.string.typed_for_nothing)) }
+        }
+    }
     val guard = remember(typist) { PasteGuard(connection, scope, typist::insert).also { typist.onLines = it::paste } }
     val marks = remember(serverId) { Marks(MouseSelection(connection.emulator)) }
     val hardware = hardwareKeyboard()
@@ -277,8 +282,8 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
     }
     val lines by rememberUpdatedState({ newline() })
     LaunchedEffect(typist) { typist.onNewline = { lines() } }
-    // What was typed in another window lies no longer before the cursor.
-    LaunchedEffect(windows.firstOrNull { it.active }?.id) { typist.onAside() }
+    // What was typed in another window, or into a line that broke, lies no longer before the cursor.
+    LaunchedEffect(here(), session, state == ConnState.Connected) { typist.onAside() }
 
     fun compose(open: Boolean) {
         composer = open

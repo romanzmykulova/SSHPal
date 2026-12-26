@@ -160,7 +160,7 @@ class ServerConnection(
         initialCols = 48,
         defaultForeground = TERMINAL_FOREGROUND,
         defaultBackground = TERMINAL_BACKGROUND,
-        onKeyboardInput = ::send,
+        onKeyboardInput = ::fromTerminal,
         onBell = { _bells.tryEmit(Unit) },
         onResize = { size -> commands.trySend(Command.Work { it.resize(size.columns, size.rows) }) },
         onClipboardCopy = host::copyFromServer,
@@ -268,6 +268,22 @@ class ServerConnection(
             val probe = scope.async { withContext(Dispatchers.IO) { runCatching { current.answers(PROBE_TIMEOUT) }.getOrDefault(false) } }
             val alive = withTimeoutOrNull(PROBE_TIMEOUT) { probe.await() }
             if (alive != true && link === current) current.abort()
+        }
+    }
+
+    /** What terminals say about themselves when tmux asks at the beginning; the kinds given on this terminal, and since when it is open. */
+    private val given = HashSet<String>()
+    @Volatile private var openedAt = NEVER
+
+    /**
+     * Keys, and the terminal library's own answers. tmux waits five seconds for an answer about the terminal and wants
+     * each once; one that comes later, or was meant for the terminal before, it types into the program.
+     */
+    private fun fromTerminal(bytes: ByteArray) {
+        val answers = Tmux.answers(bytes) ?: return send(bytes)
+        for (answer in answers) {
+            val wanted = _session.value == null || SystemClock.elapsedRealtime() - openedAt < ANSWERED_WITHIN && synchronized(given) { given.add(answer.take(3)) }
+            if (wanted) commands.trySend(Command.Input(answer.toByteArray(Charsets.ISO_8859_1)))
         }
     }
 
@@ -728,6 +744,8 @@ class ServerConnection(
             shown = here.place
             _session.value = (plan as? AttachPlan.Tmux)?.session
             choosing = false
+            synchronized(given) { given.clear() }
+            openedAt = SystemClock.elapsedRealtime()
             terminal = channel
             while (commands.tryReceive().isSuccess) Unit
             // A choice made while the terminal opened came too early to close it.
@@ -914,6 +932,9 @@ class ServerConnection(
         private const val PLACE_LIMIT = 8_000L
         private const val NO_SESSION_POLL = 15_000L
         private const val NESTED_WITHIN = 3_000L
+
+        /** A second less than tmux waits, for the way there. */
+        private const val ANSWERED_WITHIN = 4_000L
         private const val NEVER = Long.MIN_VALUE / 2
         private val BACKOFF = longArrayOf(300, 1_000, 2_000, 4_000, 8_000, 15_000, 30_000, 60_000)
 
