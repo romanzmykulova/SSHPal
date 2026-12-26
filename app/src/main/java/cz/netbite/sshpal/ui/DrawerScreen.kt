@@ -170,7 +170,7 @@ fun DrawerScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
                         )
                     }
                 }
-                if (things.isEmpty()) item { Nothing({ write(askText(context)) }, asks = notHere == null) }
+                if (things.isEmpty() && notHere == null) item { Nothing { write(askText(context)) } }
                 items(things, key = { it.target }) { t ->
                     ThingRow(drawer, t, new = (t.target to t.version) in news, onOpen = { open(t) }, onMenu = { menu = DrawerMenu.One(t) })
                 }
@@ -239,14 +239,12 @@ internal fun aboutText(context: Context, t: Thing, comment: String, marked: Bool
     context.getString(R.string.drawer_about, if (t.isLink) t.target else Paths.typed(t.target), comment.trim()) + if (marked) " " + context.getString(R.string.drawer_circled) else ""
 
 @Composable
-private fun Nothing(onAsk: () -> Unit, asks: Boolean) = Column(Modifier.fillMaxWidth().padding(28.dp).testTag("drawer-empty"), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+private fun Nothing(onAsk: () -> Unit) = Column(Modifier.fillMaxWidth().padding(28.dp).testTag("drawer-empty"), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
     Icon(Icons.Outlined.Inbox, null, Modifier.padding(top = 32.dp).size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(stringResource(R.string.drawer_empty), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
     Text(stringResource(R.string.drawer_empty_text), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    if (asks) {
-        Text(stringResource(R.string.drawer_empty_ask), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Button(onAsk, Modifier.testTag("ask-agent")) { Text(stringResource(R.string.drawer_ask)) }
-    }
+    Text(stringResource(R.string.drawer_empty_ask), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Button(onAsk, Modifier.testTag("ask-agent")) { Text(stringResource(R.string.drawer_ask)) }
 }
 
 private fun iconOf(sort: Sort): ImageVector = when (sort) {

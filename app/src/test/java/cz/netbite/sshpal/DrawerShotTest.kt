@@ -327,7 +327,7 @@ class DrawerShotTest {
         tap("comment-ok")
         until("the copy's path is typed behind it") { said("sales-chart-marked") }
         assertTrue(said("Smaller The spot I mean is circled in red here: /tmp/sshpal-"))
-        val copy = Regex("/tmp/sshpal-[0-9]+/sales-chart-marked[-0-9]*[.]png").find(app.settings.draft(server).ifEmpty { rule.onNodeWithTag("composer").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text })!!.value
+        val copy = Regex("/tmp/sshpal-[0-9]+/sales-chart-marked[-0-9]*[.]png").find(rule.onNodeWithTag("composer").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text)!!.value
         assertTrue(android.graphics.BitmapFactory.decodeFile(copy).let { it.width == 900 })
         File(copy).delete()
         assertEquals("the picture itself is as it was", before, chart.readBytes().toList())
