@@ -466,8 +466,9 @@ class ServerConnection(
     }
 
     suspend fun history(): String? {
-        val base = _session.value ?: return null
-        return exec(tmux.history(base))?.takeIf { it.exit == 0 }?.output
+        val here = tmux
+        val base = _session.value?.takeIf { here.place == shown } ?: return null
+        return exec(here.history(base))?.takeIf { it.exit == 0 }?.output
     }
 
     /** Where the window lives, whatever is open by now: a question on the screen may be older than the tmux behind it. */

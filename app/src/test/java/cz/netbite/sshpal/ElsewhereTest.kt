@@ -141,8 +141,9 @@ class ElsewhereTest {
         until("the phone is there") { "$name-phone-t" in run("tmux list-sessions -F '#{session_name}'").second.lines() }
         val (exit, said) = run(tmux.newWindow(name, folder.path, null, false, trap) + tmux.windowsScript(name))
         assertEquals(said, 0, exit)
+        // A window that was made this moment still stands where tmux was started.
+        until("both windows stand in the folder") { tmux.parseWindows(run(tmux.windowsScript(name)).second).map { it.path } == listOf(folder.path, folder.path) }
         val windows = tmux.parseWindows(said)
-        assertEquals(listOf(folder.path, folder.path), windows.map { it.path })
         assertEquals(trap, windows.last().name)
         run(tmux.renameWindow(windows.first().id, "$trap again"))
         assertEquals(0, run(tmux.renameSession(name, "$name-2")).first)
