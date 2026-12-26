@@ -1,5 +1,6 @@
 package cz.netbite.sshpal.ssh
 
+import cz.netbite.sshpal.term.shellQuote
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -7,17 +8,25 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import net.schmizz.concurrent.Event
 import net.schmizz.sshj.SSHClient
+import net.schmizz.sshj.common.Buffer
 import net.schmizz.sshj.connection.ConnectionException
+import net.schmizz.sshj.connection.channel.direct.PTYMode
 import net.schmizz.sshj.connection.channel.direct.Session
+import net.schmizz.sshj.connection.channel.direct.SessionChannel
 import net.schmizz.sshj.connection.channel.direct.SessionFactory
 import net.schmizz.sshj.sftp.SFTPClient
 import net.schmizz.sshj.sftp.SFTPEngine
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
-data class ExecResult(val exit: Int?, val output: String, val timedOut: Boolean = false)
+/** @param instead the words of a server that did not run the script at all, for example because a password has to be changed first */
+data class ExecResult(val exit: Int?, val output: String, val timedOut: Boolean = false, val instead: String = "")
 
 /** One authenticated connection: a terminal channel and short read-only commands beside it. */
 class SshLink internal constructor(private val client: SSHClient) {
@@ -25,9 +34,29 @@ class SshLink internal constructor(private val client: SSHClient) {
     // sshd allows ten channels per connection by default.
     private val permits = Semaphore(4)
 
+    /** Opened before anybody needs them. */
+    private val spare = ConcurrentLinkedQueue<CompletableFuture<QuickSession>>()
+
+    /** The next [count] commands or terminals find their channel open and wait one round trip less. */
+    fun ahead(count: Int) = repeat(count - spare.size) {
+        val next = CompletableFuture<QuickSession>().also(spare::add)
+        thread(isDaemon = true, name = "ssh-ahead") {
+            try { next.complete(open()) } catch (e: Exception) { next.completeExceptionally(e) }
+        }
+    }
+
+    private fun session(): QuickSession {
+        while (true) {
+            val next = spare.poll() ?: return open()
+            // One that did not open says little: the server may have room again.
+            try { next.get().let { if (it.isOpen) return it } } catch (_: ExecutionException) {}
+        }
+    }
+
     /** The library answers with an [IllegalStateException] when the line went down a moment ago; that is a lost line like any other. */
-    private fun session(): Session = try {
-        client.startSession()
+    private fun open(): QuickSession = try {
+        check(isOpen)
+        QuickSession(client).also { it.open() }
     } catch (e: IllegalStateException) {
         throw java.io.IOException(e)
     }
@@ -37,8 +66,11 @@ class SshLink internal constructor(private val client: SSHClient) {
     /**
      * Runs a POSIX sh script and returns what it printed (errors included), without the last line breaks.
      * The script travels over stdin, so the account's login shell never has to parse it.
+     *
+     * @param openly it may stand in the command itself, where every user of the server can read it. That saves a round
+     *   trip: a server takes no input before the command runs. Only for what each login shell reads the same way.
      */
-    suspend fun exec(script: String, timeoutMs: Long = 15_000): ExecResult = permits.withPermit {
+    suspend fun exec(script: String, timeoutMs: Long = 15_000, openly: Boolean = false): ExecResult = permits.withPermit {
         withContext(Dispatchers.IO) {
             val session = session()
             var finished = false
@@ -53,8 +85,15 @@ class SshLink internal constructor(private val client: SSHClient) {
                 }
             }
             try {
-                val command = session.exec("sh -s")
-                command.outputStream.use { it.write("{\n$script\n} </dev/null 2>&1\n".toByteArray()) }
+                val inside = openly && script.none { it in "\n\\!" }
+                val command = session.exec(if (inside) "sh -c " + shellQuote("{ $script; } </dev/null 2>&1") else "sh -s")
+                session.confirm()
+                try {
+                    command.outputStream.use { if (!inside) it.write("{\n$script\n} </dev/null 2>&1\n".toByteArray()) }
+                } catch (e: java.io.IOException) {
+                    // A server that runs nothing hangs up before it has listened. It said why.
+                    if (!isOpen) throw e
+                }
                 val buffer = ByteArray(16 * 1024)
                 while (true) {
                     val n = command.inputStream.read(buffer)
@@ -62,7 +101,9 @@ class SshLink internal constructor(private val client: SSHClient) {
                     if (out.size() < MAX_OUTPUT) out.write(buffer, 0, n)
                 }
                 if (!timedOut) runCatching { command.join(2, TimeUnit.SECONDS) }
-                ExecResult(command.exitStatus, out.toString("UTF-8").trimEnd('\n', '\r'), timedOut)
+                // The script says everything on the first channel, errors too: the second one is the server's own.
+                val instead = if (timedOut || out.size() > 0 || command.exitStatus == 0) "" else runCatching { words(command.errorStream) }.getOrDefault("")
+                ExecResult(command.exitStatus, out.toString("UTF-8").trimEnd('\n', '\r'), timedOut, instead)
             } catch (e: java.io.IOException) {
                 if (timedOut) ExecResult(null, out.toString("UTF-8").trimEnd('\n', '\r'), true) else throw e
             } finally {
@@ -88,7 +129,7 @@ class SshLink internal constructor(private val client: SSHClient) {
     suspend fun openTerminal(command: String, columns: Int, rows: Int): TerminalChannel = withContext(Dispatchers.IO) {
         val session = session()
         session.allocatePTY("xterm-256color", columns, rows, 0, 0, emptyMap())
-        TerminalChannel(session, session.exec(command))
+        TerminalChannel(session, session.exec(command)).also { session.confirm() }
     }
 
     /** Opens file transfer on this connection; a server that answers with something else ends in an [java.io.IOException]. */
@@ -127,9 +168,38 @@ class SshLink internal constructor(private val client: SSHClient) {
         }
     }
 
+    private fun words(from: java.io.InputStream): String {
+        val buffer = ByteArray(MAX_WORDS)
+        var size = 0
+        while (size < MAX_WORDS) size += from.read(buffer, size, MAX_WORDS - size).also { if (it < 0) return String(buffer, 0, size).trim() }
+        return String(buffer, 0, size).trim()
+    }
+
     private companion object {
         const val MAX_OUTPUT = 1024 * 1024
+        const val MAX_WORDS = 4096
     }
+}
+
+/**
+ * The library waits for the server's yes after every request. The server takes them in order anyway: here they are sent
+ * at once, and [confirm] waits for all the answers. They come before the first output, so it costs nothing. Input has to
+ * wait for them: until the command runs, OpenSSH takes none, and the library drops it without a word.
+ */
+private class QuickSession(client: SSHClient) : SessionChannel(client.connection, client.remoteCharset) {
+    private val asked = mutableListOf<Event<ConnectionException>>()
+
+    override fun allocatePTY(term: String, cols: Int, rows: Int, width: Int, height: Int, modes: Map<PTYMode, Int>) {
+        val size = Buffer.PlainBuffer().putString(term).putUInt32(cols.toLong()).putUInt32(rows.toLong()).putUInt32(width.toLong()).putUInt32(height.toLong())
+        asked += sendChannelRequest("pty-req", true, size.putBytes(PTYMode.encode(modes)))
+    }
+
+    override fun exec(command: String): Session.Command {
+        asked += sendChannelRequest("exec", true, Buffer.PlainBuffer().putString(command, remoteCharset))
+        return this
+    }
+
+    fun confirm() = asked.forEach { it.await(conn.timeoutMs.toLong(), TimeUnit.MILLISECONDS) }
 }
 
 class TerminalChannel internal constructor(private val session: Session, private val command: Session.Command) {

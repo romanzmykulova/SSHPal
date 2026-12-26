@@ -176,7 +176,7 @@ class ElsewhereTest {
         for (there in listOf(tmux, tmux.at(TmuxPlace("$box/tmux-$uid/second", uid, null)))) {
             val state = there.parseProbe(run(there.probeScript()).second)
             val plan = there.plan(state, null, null, null, "") as AttachPlan.Tmux
-            assertEquals("", plan.prepare.lines().last { it.isNotBlank() }.takeIf { "new-session" in it }.orEmpty())
+            assertEquals("", plan.prepare.lines().filter { "new-session" in it }.joinToString())
             val name = there.place?.socket ?: "$box/tmux-$uid/default"
             run("tmux -S '$name' kill-server; sleep 0.3")
             // As after a crash: the socket is there and nobody listens.

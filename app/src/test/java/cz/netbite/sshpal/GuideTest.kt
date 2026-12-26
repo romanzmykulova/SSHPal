@@ -172,20 +172,28 @@ class GuideTest {
     private inner class Shell(private val command: String) : Command {
         private lateinit var input: InputStream
         private lateinit var output: OutputStream
+        private lateinit var beside: OutputStream
         private lateinit var exit: ExitCallback
+        private var code = 0
         override fun setInputStream(s: InputStream) { input = s }
         override fun setOutputStream(s: OutputStream) { output = s }
-        override fun setErrorStream(s: OutputStream) = Unit
+        override fun setErrorStream(s: OutputStream) { beside = s }
         override fun setExitCallback(c: ExitCallback) { exit = c }
         override fun destroy(channel: ChannelSession) = Unit
-        override fun start(channel: ChannelSession, env: Environment) { thread(isDaemon = true) { runCatching { serve(env) }; exit.onExit(0) } }
+        override fun start(channel: ChannelSession, env: Environment) { thread(isDaemon = true) { runCatching { serve(env) }; exit.onExit(code) } }
 
         private fun say(text: String) { output.write(text.toByteArray()); output.flush() }
         private fun line() = buildString { while (true) { val c = input.read(); if (c < 0 || c == 10) break; append(c.toChar()) } }
 
         private fun serve(env: Environment) {
             if (!expired) return say(sh(input.bufferedReader().readText().substringAfter("{\n").substringBeforeLast("\n} </dev/null")))
-            if ("TERM" !in env.env) return say("WARNING: Your password has expired.\nPassword change required but no TTY available.\n")
+            if ("TERM" !in env.env) {
+                // Beside the output, as a real sshd does: seen on a new server of Hetzner's.
+                beside.write("You are required to change your password immediately (administrator enforced).\nWARNING: Your password has expired.\nPassword change required but no TTY available.\n".toByteArray())
+                beside.flush()
+                code = 1
+                return
+            }
             say("Changing password for root.\r\nCurrent password: ")
             if (line() != password) return say("\r\npasswd: Authentication token manipulation error\r\n")
             say("\r\nNew password: ")

@@ -367,14 +367,14 @@ class ServerConnection(
         return true
     }
 
-    suspend fun exec(script: String, timeoutMs: Long = 15_000): ExecResult? {
+    suspend fun exec(script: String, timeoutMs: Long = 15_000, openly: Boolean = false): ExecResult? {
         val current = link ?: return null
         val doubt = scope.launch {
             delay(PATIENCE)
             if (SystemClock.elapsedRealtime() - checkedAt > QUIET) proveAlive()
         }
         try {
-            return runCatching { current.exec(script, timeoutMs) }.getOrElse {
+            return runCatching { current.exec(script, timeoutMs, openly) }.getOrElse {
                 if (it is CancellationException) throw it
                 null
             }
@@ -383,8 +383,17 @@ class ServerConnection(
         }
     }
 
+    /** For what is read again and again while a screen shows it. */
+    val together = Together(scope) { exec(it) }
+
     /** Who waits for an answer in this tmux; asked only while a screen shows it. */
-    val agents = Agents({ place, script -> exec(tmux.at(place).script(script))?.takeIf { it.exit == 0 && !it.timedOut }?.output }, { place })
+    val agents = Agents(
+        { place, script -> exec(tmux.at(place).script(script)).whole() },
+        { place },
+        ask = { place, script -> together.ask(tmux.at(place).script(script)).whole() },
+    )
+
+    private fun ExecResult?.whole() = this?.takeIf { it.exit == 0 && !it.timedOut }?.output
 
     /** Grows with everything typed. */
     @Volatile var typed = 0
@@ -395,12 +404,17 @@ class ServerConnection(
 
     // --- tmux -----------------------------------------------------------------------------------
 
-    /** True when the server listed them. */
-    suspend fun refreshWindows(): Boolean {
+    /**
+     * True when the server listed them.
+     * @param aside the question may wait a moment for others
+     * @param wait the terminal opened just now, and its session may not be there yet
+     */
+    suspend fun refreshWindows(aside: Boolean = false, wait: Boolean = false): Boolean {
         val asked = tmux
         val base = _session.value?.takeIf { asked.place == shown } ?: return false
         val turn = turns.get()
-        val result = exec(asked.windowsScript(base)) ?: return false
+        val script = asked.windowsScript(base, wait)
+        val result = (if (aside) together.ask(script) else exec(script, openly = wait)) ?: return false
         val list = if (result.exit == 0) asked.parseWindows(result.output) else emptyList()
         // An answer that comes late is about another session or another tmux.
         if (list.isEmpty() || base != _session.value || asked !== tmux) return false
@@ -416,7 +430,7 @@ class ServerConnection(
     /** Every session on the server; also notices work that ended in the ones not open. */
     suspend fun refreshOverview() {
         val asked = tmux
-        val seen = overview() ?: return
+        val seen = together.ask(asked.overviewScript())?.takeIf { it.exit == 0 }?.let { asked.parseOverview(it.output) } ?: return
         if (asked !== tmux) return
         _sessions.value = seen
         noteWork(seen.sessions.flatMap { it.second }, complete = true)
@@ -685,8 +699,10 @@ class ServerConnection(
                 windowId = ask.window
             }
             val here = tmux
+            // For this question, the terminal and the list of its windows.
+            current.ahead(3)
             val probe = try {
-                current.exec(here.probeScript(), if (here.place == null) PROBE_LIMIT else PLACE_LIMIT)
+                current.exec(here.probeScript(), if (here.place == null) PROBE_LIMIT else PLACE_LIMIT, openly = true)
             } catch (_: java.io.IOException) {
                 return End.Lost
             }
@@ -851,7 +867,7 @@ class ServerConnection(
             // tmux needs a moment to make the phone's session.
             try {
                 repeat(20) {
-                    if (refreshWindows()) return@launch
+                    if (refreshWindows(wait = it == 0)) return@launch
                     delay(100)
                 }
             } finally {

@@ -138,6 +138,7 @@ import cz.netbite.sshpal.term.TmuxSession
 import cz.netbite.sshpal.term.Look
 import cz.netbite.sshpal.term.TmuxPlace
 import cz.netbite.sshpal.term.TmuxWindow
+import cz.netbite.sshpal.term.Together
 import cz.netbite.sshpal.term.bordersOf
 import cz.netbite.sshpal.ui.festive.LocalSeason
 import cz.netbite.sshpal.ui.festive.Season
@@ -146,6 +147,7 @@ import cz.netbite.sshpal.ui.theme.MonoSmall
 import cz.netbite.sshpal.ui.theme.status
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import org.connectbot.terminal.Terminal
 import org.connectbot.terminal.VTermKey
@@ -214,11 +216,11 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
                 monitor.once()
             }
             while (true) {
-                if (connection.state.value == ConnState.Connected) {
-                    connection.refreshWindows()
-                    connection.refreshOverview()
+                if (connection.state.value == ConnState.Connected) coroutineScope {
+                    launch { connection.refreshWindows(aside = true) }
+                    launch { connection.refreshOverview() }
                 }
-                delay(3_000)
+                Together.beat()
             }
         }
     }

@@ -155,7 +155,8 @@ data class Setup(val agent: Agent, val steps: List<SetupStep>, val user: String,
             - It does not exist: you have no such rights; do not try to get around it. Write one shell script to
               `~/for-admin/<short-name>.sh`: the first line a comment that says in one plain sentence what it does and why,
               then only the commands needed, safe to run twice, in plain English letters: the app refuses others, because
-              they can look like something else. Tell the person that it waits there. The app shows it to them
+              they can look like something else. A new server has no list of packages yet: `apt-get update` comes before
+              the first `apt-get install`. Tell the person that it waits there. The app shows it to them
               word by word; when they agree it runs as root, and what it printed is written to
               `~/for-admin/<short-name>.result`. Never put passwords or keys into it.
 

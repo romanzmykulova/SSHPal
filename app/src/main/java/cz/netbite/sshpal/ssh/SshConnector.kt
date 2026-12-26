@@ -10,14 +10,17 @@ import net.schmizz.keepalive.KeepAliveRunner
 import net.schmizz.sshj.DefaultConfig
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.common.Buffer
+import net.schmizz.sshj.common.SSHPacket
 import net.schmizz.sshj.common.SecurityUtils
+import net.schmizz.sshj.transport.compression.DelayedZlibCompression
+import net.schmizz.sshj.transport.compression.NoneCompression
 import net.schmizz.sshj.transport.verification.HostKeyVerifier
 import net.schmizz.sshj.userauth.UserAuthException
 import net.schmizz.sshj.userauth.keyprovider.KeyProvider
 import net.schmizz.sshj.userauth.method.AuthKeyboardInteractive
 import net.schmizz.sshj.userauth.method.AuthNone
-import net.schmizz.sshj.userauth.method.AuthPublickey
 import net.schmizz.sshj.userauth.method.ChallengeResponseProvider
+import net.schmizz.sshj.userauth.method.KeyedAuthMethod
 import net.schmizz.sshj.userauth.password.PasswordUtils
 import net.schmizz.sshj.userauth.password.Resource
 import java.security.MessageDigest
@@ -77,6 +80,8 @@ class SshConnector(private val keepAliveSeconds: Int = 60) {
         val verifier = TofuVerifier(workspace.knownHostKeyFingerprint, onUnknownHost)
         val config = DefaultConfig().apply {
             keepAliveProvider = KeepAliveProvider.KEEP_ALIVE
+            // Screens and questions repeat themselves. Only the kind that begins after the sign-in.
+            setCompressionFactories(DelayedZlibCompression.Factory(), NoneCompression.Factory())
             if (keyFamily != null) {
                 // Preferred, not exclusive: the same list also limits the phone's own key.
                 keyAlgorithms = keyAlgorithms.sortedByDescending { it.name.contains(keyFamily) && !it.name.contains("cert") }
@@ -128,7 +133,7 @@ class SshConnector(private val keepAliveSeconds: Int = 60) {
     /** Null when the server let us in. */
     private fun refusal(client: SSHClient, user: String, keys: KeyProvider?, access: Access): ConnectOutcome? {
         // Without a key an empty attempt still makes the server say what it accepts.
-        val opening = if (keys != null) AuthPublickey(keys) else AuthNone()
+        val opening = if (keys != null) KeyAtOnce(keys) else AuthNone()
         if (runCatchingAuth { client.auth(user, opening) }) return null
         val allowed = client.userAuth.allowedMethods.toList()
         // A server that took the key and wants more has not refused it.
@@ -140,6 +145,11 @@ class SshConnector(private val keepAliveSeconds: Int = 60) {
         if (byPassword && runCatchingAuth { client.authPassword(user, access.password) }) return null
         if (byQuestions && runCatchingAuth { client.auth(user, AuthKeyboardInteractive(Answers(access))) }) return null
         return ConnectOutcome.PasswordWanted(wrong = true, keyRefused)
+    }
+
+    /** Signs at once. The library first asks whether the key would do, which is one more answer to wait for. */
+    private class KeyAtOnce(keys: KeyProvider) : KeyedAuthMethod("publickey", keys) {
+        override fun buildReq(): SSHPacket = putSig(putPubKey(super.buildReq().putBoolean(true)))
     }
 
     private inline fun runCatchingAuth(attempt: () -> Unit): Boolean = try {

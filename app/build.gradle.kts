@@ -18,8 +18,8 @@ android {
         applicationId = "app.vpsbuddy"
         minSdk = 30
         targetSdk = 36
-        versionCode = 19
-        versionName = "1.7.0"
+        versionCode = 20
+        versionName = "1.7.1"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 

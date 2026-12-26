@@ -2,6 +2,7 @@ package cz.netbite.sshpal.guide
 
 import cz.netbite.sshpal.data.WorkspaceEntity
 import cz.netbite.sshpal.ssh.ConnectOutcome
+import cz.netbite.sshpal.ssh.ExecResult
 import cz.netbite.sshpal.ssh.Reach
 import cz.netbite.sshpal.ssh.SshLink
 import kotlinx.coroutines.Dispatchers
@@ -50,7 +51,7 @@ class FirstVisit(
         }
         try {
             val put = AuthorizedKeys.script(publicLine)
-            var said = AuthorizedKeys.read(link.exec(put).output)
+            var said = AuthorizedKeys.read(link.exec(put).said())
             if (said == AuthorizedKeys.Said.PasswordExpired) {
                 if (newPassword == null) return VisitResult.NewPasswordWanted(null)
                 onStep(VisitStep.NewPassword)
@@ -62,7 +63,7 @@ class FirstVisit(
                     is ConnectOutcome.PasswordWanted -> return VisitResult.NewPasswordWanted(words)
                     else -> return told(out)
                 }
-                said = AuthorizedKeys.read(link.exec(put).output)
+                said = AuthorizedKeys.read(link.exec(put).said())
             }
             onStep(VisitStep.PuttingKey)
             when (said) {
@@ -85,7 +86,7 @@ class FirstVisit(
             return if (ignored && (out is ConnectOutcome.PasswordWanted || out == ConnectOutcome.KeyRefused)) VisitResult.KeyIgnored else told(out)
         }
         val said = try {
-            out.link.exec("echo $READY").output
+            out.link.exec("echo $READY").said()
         } catch (e: java.io.IOException) {
             return VisitResult.Unreachable(Reach.Other, e.message.orEmpty())
         } finally {
@@ -98,6 +99,8 @@ class FirstVisit(
             else -> VisitResult.CannotPut(AuthorizedKeys.words(said))
         }
     }
+
+    private fun ExecResult.said() = output.ifBlank { instead }
 
     private fun here(server: WorkspaceEntity) = trusted?.takeIf { it.first == place(server) }?.let { server.copy(knownHostKeyFingerprint = it.second) } ?: server
     private fun place(server: WorkspaceEntity) = "${server.host}:${server.port}"

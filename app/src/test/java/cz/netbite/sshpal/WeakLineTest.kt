@@ -305,6 +305,20 @@ class WeakLineTest {
         link.close()
     }
 
+    /** Red when a step of the start waits for an answer it could do without: 17 round trips once. */
+    @Test fun startsInFewRoundTrips() {
+        work(3).disconnect()
+        door.delayMs = 250
+        val from = System.nanoTime()
+        val c = ServerConnection(1, Tmux("test"), host, scope).also { open += it }
+        c.connect()
+        fun trips(what: String, condition: () -> Boolean) = (time(30, condition)!!.let { (System.nanoTime() - from) / 5e8 }).also { measured("round trips until $what", "%.1f".format(it)) }
+        val screen = trips("the screen shows") { "$" in c.emulator.text() }
+        val windows = trips("the windows show") { c.windows.value.size == 3 }
+        assertTrue("screen after $screen", screen < 8.5)
+        assertTrue("windows after $windows", windows < 9.5)
+    }
+
     /** The message field presses Enter a moment after the text. */
     @Test fun theEnterOfAMessageStaysWithItsWindow() {
         val c = work()
@@ -385,6 +399,22 @@ class WeakLineTest {
         assertTrue(shown != null && shown < 15)
     }
 
+    private var sum = ""
+
+    /** What asks while the terminal is on the screen. */
+    private suspend fun readers(c: ServerConnection) = kotlinx.coroutines.coroutineScope {
+        launch { c.agents.look() }
+        launch { c.refreshWindows(aside = true) }
+        launch { c.refreshOverview() }
+        launch { look(c) }
+        Unit
+    }
+
+    private suspend fun look(c: ServerConnection) {
+        val window = c.windows.value.first { it.active }.id
+        sum = cz.netbite.sshpal.drawer.PaneLook.run { parse(c.together.ask(script(null, window, sum, "abc"), long = true)!!.output, "abc") }!!.sum
+    }
+
     @Test fun countsTheTrafficOfAnHour() {
         val c = work(3)
         fun hour(what: String, every: Long?, ask: suspend () -> Unit) {
@@ -396,7 +426,11 @@ class WeakLineTest {
             val scale = 3600 / ((System.nanoTime() - from) / 1e9)
             measured("$what, per hour: rounds, kB up, kB down", listOf((asked * scale).toInt(), ((door.up.get() - up) * scale / 1024).toInt(), ((door.down.get() - down) * scale / 1024).toInt()))
         }
-        hour("terminal in front", 3_000) { c.refreshWindows(); c.refreshOverview() }
+        hour("terminal in front", 3_000) { readers(c) }
+        enter(c, "while sleep 0.5; do clear; date; seq -f 'line %g of a program that works' 30; done")
+        hour("terminal in front, a program works", 3_000) { readers(c) }
+        hour("the same without the readers", null) {}
+        c.emulator.dispatchCharacter(4, 'c'.code)
         hour("out of sight", null) {}
         hour("out of sight with the alert", 20_000) { c.refreshOverview() }
         hour("monitor in front, machine only", 5_000) { c.exec(cz.netbite.sshpal.monitor.Machine.script(emptyList())); c.sessions() }

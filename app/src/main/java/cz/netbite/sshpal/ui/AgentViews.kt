@@ -72,6 +72,7 @@ import cz.netbite.sshpal.term.Prompts
 import cz.netbite.sshpal.term.Question
 import cz.netbite.sshpal.term.ServerConnection
 import cz.netbite.sshpal.term.TmuxWindow
+import cz.netbite.sshpal.term.Together
 import cz.netbite.sshpal.ui.theme.status
 import cz.netbite.sshpal.ui.theme.MonoSmall
 import kotlinx.coroutines.coroutineScope
@@ -84,7 +85,6 @@ import kotlinx.coroutines.launch
 /** Windows of the open server in which an agent waits for an answer. */
 val LocalWaiting = compositionLocalOf { emptySet<String>() }
 
-private const val PACE = 2_000L
 private const val LIST_PACE = 5_000L
 
 /** A tap that was already on its way when the question changed must not hit the new one's button. */
@@ -102,7 +102,7 @@ fun WithAgents(app: SshPalApp, serverId: Long, content: @Composable () -> Unit) 
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 if (connection.state.value == ConnState.Connected) connection.agents.look()
-                delay(PACE)
+                Together.beat()
             }
         }
     }
@@ -124,8 +124,10 @@ fun WatchAgents(app: SshPalApp) {
                     ids.mapNotNull(app.connections::known).forEach { connection ->
                         launch {
                             while (true) {
-                                connection.refreshOverview()
-                                connection.agents.look()
+                                coroutineScope {
+                                    launch { connection.refreshOverview() }
+                                    launch { connection.agents.look() }
+                                }
                                 delay(LIST_PACE)
                             }
                         }

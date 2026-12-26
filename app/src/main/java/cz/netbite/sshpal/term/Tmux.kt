@@ -124,14 +124,11 @@ class Tmux(private val phoneTag: String, val place: TmuxPlace? = null) {
 
     private fun phoneName(base: String) = "$base-phone-$phoneTag"
 
-    fun probeScript(): String = "$env\n" + """
-        command -v tmux >/dev/null 2>&1 || { echo none; exit 0; }
-        tmux -V
-        date +%s
-        tmux -u list-sessions -F '${SESSION_FORMAT}' 2>/dev/null
-        echo "up ${'$'}(cut -d. -f1 /proc/uptime 2>/dev/null)"
-        exit 0
-    """.trimIndent()
+    private fun probe() = "$env; command -v tmux >/dev/null 2>&1 || { echo none; exit 0; }; tmux -V; date +%s; " +
+        "tmux -u list-sessions -F '$SESSION_FORMAT' 2>/dev/null; echo \"up \$(cut -d. -f1 /proc/uptime 2>/dev/null)\""
+
+    /** In one line, so that it can go openly. */
+    fun probeScript(): String = probe() + "; exit 0"
 
     fun parseProbe(output: String): TmuxState {
         val lines = output.lines().filter { it.isNotBlank() }
@@ -237,11 +234,14 @@ class Tmux(private val phoneTag: String, val place: TmuxPlace? = null) {
         // The shell outlives the terminal for a moment, also when the connection is cut, and tidies up after it.
         // A session that ended a moment ago would come back empty; a terminal has no time limit.
         val run = "tmux has-session -t ${shellQuote(base?.id ?: "=$baseName")} 2>/dev/null || exit 1; " + if (place == null) command else "K=\$T; T=; $command; T=\$K"
-        return AttachPlan.Tmux(baseName, prepare.toString(), terminalCommand("$env; trap : HUP; $run; ${endScrolled(baseName)}"))
+        // Every step beside the terminal is a wait. Whether another tmux is still there has to be asked, though.
+        val steps = if (place == null && prepare.length == env.length + 1) "" else prepare.toString()
+        return AttachPlan.Tmux(baseName, steps, terminalCommand("$env; trap : HUP; $run; ${endScrolled(baseName)}"))
     }
 
-    fun windowsScript(base: String): String =
-        "$env; tmux -u list-windows -t ${shellQuote("=${phoneName(base)}:")} -F '$WINDOW_FORMAT'; " +
+    /** @param wait for the phone's session, which its terminal is just making */
+    fun windowsScript(base: String, wait: Boolean = false): String =
+        "$env; " + (if (wait) "n=0; until tmux has-session -t ${shellQuote("=${phoneName(base)}")} 2>/dev/null || [ \$n = 20 ]; do n=\$((n+1)); sleep 0.1; done; " else "") + "tmux -u list-windows -t ${shellQuote("=${phoneName(base)}:")} -F '$WINDOW_FORMAT'; " +
             "tmux list-panes -t ${shellQuote("=${phoneName(base)}:")} -F '#{pane_id}\t#{pane_left}\t#{pane_top}\t#{pane_width}\t#{pane_height}'"
 
     /** Panes of the open window, from the same answer as the windows. */
@@ -258,7 +258,7 @@ class Tmux(private val phoneTag: String, val place: TmuxPlace? = null) {
     }
 
     /** Every session with every window in it. */
-    fun overviewScript(): String = probeScript().removeSuffix("exit 0").trimEnd() + "\necho '$WINDOWS_FOLLOW'\ntmux -u list-windows -a -F '#{session_id}\t$WINDOW_FORMAT' 2>/dev/null\nexit 0"
+    fun overviewScript(): String = probe() + "\necho '$WINDOWS_FOLLOW'\ntmux -u list-windows -a -F '#{session_id}\t$WINDOW_FORMAT' 2>/dev/null\nexit 0"
 
     fun parseOverview(output: String): Overview {
         val state = parseProbe(output.substringBefore(WINDOWS_FOLLOW))

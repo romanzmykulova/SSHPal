@@ -19,8 +19,8 @@ import cz.netbite.sshpal.term.ConnState
 import cz.netbite.sshpal.term.TmuxPlace
 import cz.netbite.sshpal.term.TmuxSession
 import cz.netbite.sshpal.term.TmuxWindow
+import cz.netbite.sshpal.term.Together
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -86,7 +86,7 @@ class Drawer(private val context: Context, val desk: Desk, private val settings:
         while (true) {
             // Without a connection or file transfer there is nothing to find; the terminal says so itself.
             try { look(window) } catch (_: FileException) {} catch (_: GitException) {}
-            delay(PACE)
+            Together.beat()
         }
     }
 
@@ -98,7 +98,7 @@ class Drawer(private val context: Context, val desk: Desk, private val settings:
         _notHere.value = place?.user?.let { (connection.look.value?.user ?: "root") to it }
         if (place?.user != null) return@withLock
         val nonce = Random.nextLong().toULong().toString(16)
-        val said = connection.exec(PaneLook.script(place, window, sums[spot].orEmpty(), nonce)) ?: return@withLock
+        val said = connection.together.ask(PaneLook.script(place, window, sums[spot].orEmpty(), nonce), long = true) ?: return@withLock
         val seen = PaneLook.parse(said.output, nonce) ?: return@withLock
         // An answer that comes late is about another tmux than the one open now.
         if (connection.place != place) return@withLock
@@ -259,7 +259,6 @@ class Drawer(private val context: Context, val desk: Desk, private val settings:
         /** In the home folder; the agent makes it, not the app. */
         const val FOLDER = "for-me"
         val SHELLS = setOf("bash", "zsh", "sh", "fish", "dash", "ksh", "ash", "-bash", "-zsh", "-sh")
-        private const val PACE = 4_000L
         private const val NOT_AGAIN = 7_000L
         private const val FOLDER_PACE = 12_000L
         private const val SETTLED = 2

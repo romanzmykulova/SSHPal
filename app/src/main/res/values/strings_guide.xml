@@ -52,9 +52,9 @@
     <string name="guide_trust">This is my server</string>
 
     <string name="guide_key_unknown">The server does not know your key</string>
-    <string name="guide_key_unknown_about">Perhaps it was not pasted while ordering, or the user has another name. With the password from your provider the app puts the key there itself.</string>
+    <string name="guide_key_unknown_about">Most often it was added at the provider after the server was made: then it never gets there. Nothing is lost. Type the password from your provider\'s e-mail below, and the app puts the key there itself.\n\nNo such e-mail? On your provider\'s website you can have a new password made for this server; look for “Reset root password”. If you do have a password and it is refused, check the name of the user.</string>
     <string name="guide_password_wrong">The password or the user is wrong</string>
-    <string name="guide_password_wrong_about">Copy the password again, without a space at the end. Several wrong attempts can lock you out for a while.</string>
+    <string name="guide_password_wrong_about">Copy the password again, without a space at the end. If you changed it on the website or signed in elsewhere before, the one from the e-mail no longer counts. Several wrong attempts can lock you out for a while.</string>
     <string name="guide_key_ignored">The key is there, but the server does not accept it</string>
     <string name="guide_key_ignored_about">Your key was added to the user\'s list, and still the server wants a password. Ask your provider whether signing in with an SSH key is switched off. With “I know what I\'m doing” on the first page you can use the server with a password.</string>
     <string name="guide_cannot_put">The key could not be put there</string>

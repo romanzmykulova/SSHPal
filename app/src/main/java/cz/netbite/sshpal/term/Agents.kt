@@ -59,6 +59,8 @@ class Agents(
     private val exec: suspend (TmuxPlace?, String) -> String?,
     private val here: () -> TmuxPlace? = { null },
     private val clock: () -> Long = SystemClock::elapsedRealtime,
+    /** The same for a question that may wait a moment for others. */
+    private val ask: suspend (TmuxPlace?, String) -> String? = exec,
 ) {
     private val _asking = MutableStateFlow<List<AskingPane>>(emptyList())
     val asking: StateFlow<List<AskingPane>> = _asking.asStateFlow()
@@ -75,7 +77,7 @@ class Agents(
         val place = here()
         if (place != knownAt) known = emptyMap()
         knownAt = place
-        val said = exec(place, lookScript(known.mapValues { it.value.sum }.filterValues { it != NO_SUM }))
+        val said = ask(place, lookScript(known.mapValues { it.value.sum }.filterValues { it != NO_SUM }))
         if (said == null || !said.endsWith(END)) return@withLock
         val fresh = HashMap<String, Known>()
         val found = mutableListOf<AskingPane>()
