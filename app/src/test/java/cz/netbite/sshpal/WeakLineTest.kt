@@ -528,6 +528,39 @@ class WeakLineTest {
         until("in the other session") { c.state.value == ConnState.Connected && c.session.value == "other" }
     }
 
+    private fun back(c: ServerConnection) {
+        enter(c, "seq 1 300")
+        until("listed") { "300" in screen() }
+        c.wheel(up = true, column = 5, row = 5, times = 4)
+        until("scrolled") { screen().lines().none { it.trim() == "300" } }
+        pause(1_500)
+        assertTrue(c.scrolled.value)
+    }
+
+    /** The screen asks for the windows every few seconds; an answer from before the typing must not undo it. */
+    @Test fun anOldReadingDoesNotScrollBackAgain() {
+        val c = work(1)
+        back(c)
+        door.delayMs = 400
+        scope.launch { c.refreshWindows() }
+        pause(300)
+        type(c, "x")
+        pause(3_000)
+        assertFalse(c.scrolled.value)
+    }
+
+    /** tmux asks for the size whenever it changes, for example when the phone is turned. */
+    @Test fun theTerminalsOwnWordsDoNotEndReadingBack() {
+        val c = work(1)
+        back(c)
+        val typed = c.typed
+        "\u001b[18t\u001b[14t".toByteArray().let { c.emulator.writeInput(it, 0, it.size) }
+        pause(1_500)
+        assertTrue("nobody typed", c.scrolled.value)
+        assertEquals(typed, c.typed)
+        assertEquals("1", tmux("display-message", "-p", "-t", "=work:0", "#{pane_in_mode}"))
+    }
+
     /** The terminal library answers when tmux asks what it is; under load or over a slow line that answer comes late, or twice. */
     @Test fun theTerminalsOwnAnswersAreNeverTypedIntoAProgram() {
         val c = work(1)

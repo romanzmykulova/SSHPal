@@ -363,9 +363,9 @@ class Tmux(private val phoneTag: String, val place: TmuxPlace? = null) {
         /** Reads through line breaks and cursor moves: in a narrow pane the sentence stands on several lines. */
         fun refusesNesting(output: String): Boolean = NESTED in DRAWING.replace(output, "")
 
-        private val ANSWER = Regex("\u001b\\[[?>][0-9;]*c|\u001bP>\\|[^\u001b]*\u001b\\\\")
+        private val ANSWER = Regex("\u001b\\[[48];[0-9;]*t|\u001b\\[\\?[0-9;]*\\\$y|\u001b\\[0n|\u001bP[01]\\\$r[^\u001b]*\u001b\\\\|\u001b\\[[?>][0-9;]*c|\u001bP>\\|[^\u001b]*\u001b\\\\")
 
-        /** The answers of a terminal to "what are you?", when [bytes] are nothing else. */
+        /** The answers of a terminal to what it is and how large, when [bytes] are nothing else. A key never looks like one. */
         fun answers(bytes: ByteArray): List<String>? {
             if (bytes.size < 4 || bytes[0] != 0x1b.toByte()) return null
             val text = String(bytes, Charsets.ISO_8859_1)

@@ -139,6 +139,9 @@ class ServerConnection(
     /** The pane shows its history instead of the present. */
     val scrolled: StateFlow<Boolean> = _scrolled.asStateFlow()
     private var wheelSettled: Job? = null
+
+    /** Counts the ways back and forth; what was read before the last one says nothing about now. */
+    private val turns = java.util.concurrent.atomic.AtomicInteger()
     private var answer: Job? = null
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -276,13 +279,15 @@ class ServerConnection(
     @Volatile private var openedAt = NEVER
 
     /**
-     * Keys, and the terminal library's own answers. tmux waits five seconds for an answer about the terminal and wants
-     * each once; one that comes later, or was meant for the terminal before, it types into the program.
+     * Keys, and the terminal library's own answers, which are nobody's typing. tmux waits five seconds to hear what the
+     * terminal is and wants that once; when it comes later, or was meant for the terminal before, tmux types it into the
+     * program. It asks for the size again whenever that changes.
      */
     private fun fromTerminal(bytes: ByteArray) {
         val answers = Tmux.answers(bytes) ?: return send(bytes)
         for (answer in answers) {
-            val wanted = _session.value == null || SystemClock.elapsedRealtime() - openedAt < ANSWERED_WITHIN && synchronized(given) { given.add(answer.take(3)) }
+            val once = answer.endsWith('c') || answer.startsWith("\u001bP>")
+            val wanted = _session.value == null || !once || SystemClock.elapsedRealtime() - openedAt < ANSWERED_WITHIN && synchronized(given) { given.add(answer.take(3)) }
             if (wanted) commands.trySend(Command.Input(answer.toByteArray(Charsets.ISO_8859_1)))
         }
     }
@@ -310,6 +315,7 @@ class ServerConnection(
     fun wheel(up: Boolean, column: Int, row: Int, times: Int) {
         val base = _session.value ?: return
         val begins = up && !_scrolled.value
+        if (begins) turns.incrementAndGet()
         if (up) _scrolled.value = true
         val report = "\u001b[<${if (up) 64 else 65};$column;${row}M".repeat(times).toByteArray()
         commands.trySend(Command.Input(report))
@@ -333,8 +339,12 @@ class ServerConnection(
         val base = _session.value ?: return
         // A reading still on its way would bring the old state back.
         wheelSettled?.cancel()
+        turns.incrementAndGet()
         _scrolled.value = false
-        commands.trySend(Command.Work { runBlocking { exec(tmux.backToLive(base), PROBE_TIMEOUT) } })
+        commands.trySend(Command.Work {
+            runBlocking { exec(tmux.backToLive(base), PROBE_TIMEOUT) }
+            turns.incrementAndGet()
+        })
     }
 
     fun paste(text: String) = emulator.pasteText(harmless(text))
@@ -389,6 +399,7 @@ class ServerConnection(
     suspend fun refreshWindows(): Boolean {
         val asked = tmux
         val base = _session.value?.takeIf { asked.place == shown } ?: return false
+        val turn = turns.get()
         val result = exec(asked.windowsScript(base)) ?: return false
         val list = if (result.exit == 0) asked.parseWindows(result.output) else emptyList()
         // An answer that comes late is about another session or another tmux.
@@ -398,7 +409,7 @@ class ServerConnection(
         val active = list.firstOrNull { it.active } ?: return true
         windowId = active.id
         noteWork(list, complete = false)
-        _scrolled.value = active.scrolled
+        if (turn == turns.get()) _scrolled.value = active.scrolled
         return true
     }
 
