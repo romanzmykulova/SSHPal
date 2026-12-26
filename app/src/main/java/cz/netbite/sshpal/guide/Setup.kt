@@ -142,8 +142,12 @@ data class Setup(val agent: Agent, val steps: List<SetupStep>, val user: String,
             When something needs the administrator (installing packages, ports 80 and 443, the firewall), do not try to
             get around it. Write one shell script to `~/for-admin/<short-name>.sh`: the first line a comment that says in
             one plain sentence what it does and why, then only the commands needed, safe to run twice. Tell the person that
-            it waits there. The app shows it to them; when they agree it runs as root, and what it printed is written to
-            `~/for-admin/<short-name>.result`. Never put passwords or keys into it.
+            it waits there. The app shows it to them word by word; when they agree it runs as root, and what it printed is
+            written to `~/for-admin/<short-name>.result`. Never put passwords or keys into it.
+
+            Files made for the person to look at or keep (pictures, pages, documents, tables) go into `~/for-me`: the app
+            shows them on the phone. Make either folder when it is missing, and do not mix them up: `~/for-admin` is what
+            you ask for, `~/for-me` is what you deliver.
         """.trimIndent()
 
         private fun agentScript(a: Agent): String = "#!/bin/sh\n# Installs ${a.label} for the user you see here, and starts signing in. Running it again does no harm.\n" + HEAD + "\n" + $$"""

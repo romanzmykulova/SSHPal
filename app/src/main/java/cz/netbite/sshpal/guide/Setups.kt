@@ -51,6 +51,13 @@ data class SetupState(
     val trouble: String? = null,
 )
 
+/**
+ * Runs [line] as the user who signed in. The open tmux may be another user's: what is typed there runs as him, and he
+ * reads it, so then it gets a session in the own tmux.
+ */
+fun ServerConnection.runAsMyself(line: String) =
+    if (place == null) newWindow("", line, run = true) else newSession("vpsbuddy-${System.currentTimeMillis() / 1000 % 100_000}", "", line, run = true, place = null)
+
 /** Puts agents on servers. The work goes on there by itself; the phone only starts it and looks how far it is. */
 class Setups(context: Context, private val repository: WorkspaceRepository, private val connections: Connections) {
     private val prefs = context.getSharedPreferences("setups", Context.MODE_PRIVATE)
@@ -115,7 +122,7 @@ class Setups(context: Context, private val repository: WorkspaceRepository, priv
         }
         // What an earlier run said must not be read as this one's word.
         connection.exec("rm -f \"\$HOME/${Setup.FOLDER}/${Setup.fileOf(run.script)}.state\"")
-        connection.newWindow("", run.line, run = true)
+        connection.runAsMyself(run.line)
         return true
     }
 

@@ -43,6 +43,7 @@ import cz.netbite.sshpal.guide.Agent
 import cz.netbite.sshpal.guide.ServerLook
 import cz.netbite.sshpal.guide.Setup
 import cz.netbite.sshpal.guide.SetupStep
+import cz.netbite.sshpal.guide.runAsMyself
 import cz.netbite.sshpal.term.ConnState
 import cz.netbite.sshpal.ui.theme.MonoSmall
 import cz.netbite.sshpal.ui.theme.status
@@ -82,7 +83,7 @@ fun SetupScreens(app: SshPalApp, nav: Navigator, route: SetupRoute) {
             onPut = { nav.open(SetupRoute.Choose(id)) },
             onOpen = { agent ->
                 app.setups.dismiss(id)
-                connection.newWindow("", "~/${agent.path}", run = true)
+                connection.runAsMyself("~/${agent.path}")
                 terminal()
             },
             onTerminal = { if (look != null) app.setups.dismiss(id); terminal() },

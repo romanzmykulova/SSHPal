@@ -423,7 +423,7 @@ class ServerConnection(
     }
 
     /** Makes a session and joins it; [text] is typed there and only [run] presses Enter. */
-    fun newSession(name: String, folder: String, text: String? = null, run: Boolean = false) {
+    fun newSession(name: String, folder: String, text: String? = null, run: Boolean = false, place: TmuxPlace? = this.place) {
         go(Want(place, name, start = Start(folder, text, run)))
     }
 

@@ -178,7 +178,9 @@
     <string name="request_care">This runs with all rights</string>
     <string name="request_care_about">It can change or delete anything on the server. If you are not sure, say no and ask the agent to explain it. Exactly the lines below run, in the administrator\'s terminal, where you see what happens.</string>
     <string name="request_hides">It hides something</string>
-    <string name="request_hides_about">There are characters in it that do not show here, so nobody can tell what it does. The app will not run it. Say no and ask the agent to write it again.</string>
+    <string name="request_hides_about">It contains characters that normally do not show and can make a line look like another one. They are marked below like ⟨U+202E⟩. The app will not run it. Say no and ask the agent to write it again.</string>
+    <string name="request_long">Too long to read</string>
+    <string name="request_long_about">This script has %1$d bytes, so the app does not show it and will not run it. Say no and ask the agent for a shorter one, or for several small ones.</string>
     <string name="request_yes">Do it as administrator</string>
     <string name="request_no">No, do not do it</string>
     <string name="request_failed">Nothing ran</string>

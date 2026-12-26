@@ -12,32 +12,42 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Base64
 
 /** A script the agent wrote for the administrator. [text] is what the person reads and, unchanged, what runs. */
-data class Request(val name: String, val text: String) {
-    /** The agent's own first comment; its claim, not a fact. */
-    val why: String get() = text.lines().firstOrNull { it.startsWith("#") && !it.startsWith("#!") }?.trimStart('#', ' ').orEmpty().take(300)
+data class Request(val name: String, val text: String, /** Bytes of a script too long to be read on a phone; its [text] was left on the server. */ val tooLong: Int? = null) {
+    /** The agent's own first comment; its claim, not a fact. What is cut off says so, and stands whole in the script. */
+    val why: String get() = visible(text.lines().firstOrNull { it.startsWith("#") && !it.startsWith("#!") }?.trimStart('#', ' ').orEmpty()).let { if (it.length > 300) it.take(300) + "…" else it }
 
-    /** Something in it would not show, or show as something else: such a script is not offered to run. */
-    val hides: Boolean get() = text.any { c -> (c != '\n' && c != '\t' && c.isISOControl()) || Character.getType(c) in HIDDEN } || text.any { it == '\uFFFD' }
+    /** Something in it would not show, or show as something else: such a script is shown with marks and not offered to run. */
+    val hides: Boolean get() = text.any(::hidden)
+
+    /** All of it, with a mark such as ⟨U+202E⟩ in the place of every sign that would not show. */
+    val shown: String get() = visible(text)
 
     companion object {
         private val HIDDEN = setOf(Character.FORMAT.toInt(), Character.SURROGATE.toInt(), Character.PRIVATE_USE.toInt(), Character.LINE_SEPARATOR.toInt(), Character.PARAGRAPH_SEPARATOR.toInt())
         private val NAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,60}\\.sh")
-        private const val BIGGEST = 16_000
+        private const val BIGGEST = 64_000
 
-        /** Scripts without an answer yet. Reads only. */
+        private fun hidden(c: Char) = (c != '\n' && c != '\t' && c.isISOControl()) || Character.getType(c) in HIDDEN || c == '\uFFFD'
+        fun visible(text: String) = buildString { for (c in text) if (hidden(c)) append("⟨U+%04X⟩".format(c.code)) else append(c) }
+
+        /** Scripts without an answer yet, by name. Reads only; a link is not followed. */
         fun list() = $$"""
             for f in "$HOME"/for-admin/*.sh; do
-              [ -f "$f" ] && [ ! -L "$f" ] && [ "$(wc -c < "$f")" -le $$BIGGEST ] || continue
+              [ -f "$f" ] && [ ! -L "$f" ] && [ -r "$f" ] || continue
               r=${f%.sh}.result; [ -e "$r" ] && [ -z "$(find "$f" -newer "$r" 2>/dev/null)" ] && continue
-              printf 'request\t%s\t%s\n' "$(printf %s "${f##*/}" | base64 | tr -d '\n')" "$(base64 < "$f" | tr -d '\n')"
-            done | head -n 5
+              n=$(wc -c < "$f"); b=$(printf %s "${f##*/}" | base64 | tr -d '\n')
+              if [ "$n" -gt $$BIGGEST ]; then printf 'long\t%s\t%s\n' "$b" "$n"; else printf 'request\t%s\t%s\n' "$b" "$(base64 < "$f" | tr -d '\n')"; fi
+            done | head -n 10
         """.trimIndent()
 
         fun read(output: String): List<Request> = output.lines().mapNotNull { line ->
             val f = line.split('\t')
-            if (f.size != 3 || f[0] != "request") return@mapNotNull null
+            if (f.size != 3) return@mapNotNull null
             fun open(s: String) = runCatching { String(Base64.getDecoder().decode(s), Charsets.UTF_8) }.getOrNull()
-            Request(open(f[1])?.takeIf(NAME::matches) ?: return@mapNotNull null, open(f[2])?.trimEnd('\n')?.takeIf { it.isNotBlank() } ?: return@mapNotNull null)
+            val name = open(f[1])?.takeIf(NAME::matches) ?: return@mapNotNull null
+            if (f[0] == "long") return@mapNotNull f[2].trim().toIntOrNull()?.let { Request(name, "", tooLong = it) }
+            if (f[0] != "request") return@mapNotNull null
+            Request(name, open(f[2])?.trimEnd('\n')?.takeIf { it.isNotBlank() } ?: return@mapNotNull null)
         }
 
         /** Typed into the administrator's terminal: everything shows there and is kept for the agent. */
@@ -93,7 +103,7 @@ class Requests(context: Context, private val connections: Connections, private v
     /** After the person's yes. Returns the administrator's server when it runs there; null when that one cannot be reached. */
     suspend fun agree(serverId: Long, request: Request): Long? {
         val admin = setups.administratorOf(serverId) ?: return null
-        if (request.hides) return null
+        if (request.hides || request.text.isBlank()) return null
         connections.open(admin)
         val state = withTimeoutOrNull(45_000) { connections.get(admin).state.first { it.hasLink || it is ConnState.Failed || it is ConnState.AskSecret } }
         if (state?.hasLink != true) return null
@@ -102,7 +112,7 @@ class Requests(context: Context, private val connections: Connections, private v
         val root = connection.exec("id -u")?.output?.trim() == "0"
         // An earlier run of the same script must not answer for this one.
         connection.exec("rm -f \"\$HOME/${Setup.FOLDER}/${Setup.fileOf(request.text)}.log\"")
-        connection.newWindow("", Request.line(request.text, sudo = !root), run = true)
+        connection.runAsMyself(Request.line(request.text, sudo = !root))
         prefs.edit { putString("errand:$admin", "$serverId\t${request.name}\t${request.text}") }
         errandAt(admin).value = Errand(serverId, request)
         return admin

@@ -60,7 +60,7 @@ fun RequestScreen(app: SshPalApp, nav: Navigator, route: RequestRoute) {
 fun RequestPage(request: Request, busy: Boolean, failed: Boolean, onBack: () -> Unit, onYes: () -> Unit, onNo: () -> Unit) = GuidePage(
     stringResource(R.string.request_title), request.name, onBack,
     bottom = {
-        if (!request.hides) MainButton(stringResource(R.string.request_yes), Modifier.testTag("request-yes"), enabled = !busy, onClick = onYes)
+        if (!request.hides && request.tooLong == null) MainButton(stringResource(R.string.request_yes), Modifier.testTag("request-yes"), enabled = !busy, onClick = onYes)
         QuietButton(stringResource(R.string.request_no), Modifier.testTag("request-no"), onNo)
     },
 ) {
@@ -69,10 +69,14 @@ fun RequestPage(request: Request, busy: Boolean, failed: Boolean, onBack: () -> 
         Text(stringResource(R.string.request_says), style = MaterialTheme.typography.titleSmall)
         Quiet(request.why)
     }
+    if (request.tooLong != null) {
+        NoteCard(stringResource(R.string.request_long), stringResource(R.string.request_long_about, request.tooLong), color = MaterialTheme.status.bad)
+        return@GuidePage
+    }
     if (request.hides) NoteCard(stringResource(R.string.request_hides), stringResource(R.string.request_hides_about), color = MaterialTheme.status.bad)
     else NoteCard(stringResource(R.string.request_care), stringResource(R.string.request_care_about))
     Surface(shape = Rounded, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
-        SelectionContainer { Text(request.text, Modifier.padding(12.dp).testTag("request-text"), style = MonoSmall) }
+        SelectionContainer { Text(request.shown, Modifier.padding(12.dp).testTag("request-text"), style = MonoSmall) }
     }
 }
 
