@@ -133,6 +133,7 @@ class PromptsTest {
         assertNull("the agent went on", read(Asks.CLAUDE + "\n\n❯ \n  ? for shortcuts"))
         assertNull("a pager's own line", read(Asks.CLAUDE + "\n(END)"))
         assertNull("a shell again", read(Asks.CLAUDE + "\nuser@server:~$ "))
+        assertNull("an editor's line", read(Asks.CLAUDE + "\n\"notes.md\" 24L, 812B"))
         assertNull("no help line", read(Asks.CLAUDE.substringBefore(" Esc to")))
         assertNull("no mark", read(Asks.CLAUDE.replace("❯", " ")))
         assertNull("text among the choices", question(Asks.CLAUDE.replace("   3. No", "3 files\n   3. No")))
@@ -163,11 +164,13 @@ class PromptsTest {
     }
 
     @Test fun commandsHoldNothingOfTheScreenUnquoted() {
-        val script = Agents.sendScript("%3", "| it's $(touch x) `y`\n.", 2, 100)
+        val script = Agents.sendScript("%3", "| it's $(touch x) `y`\n.", 80, 2, 100)
         assertTrue(script, "want='| it'\\''s $(touch x) `y`\n.'" in script)
-        assertTrue(runCatching { Agents.sendScript("%3;ls", "", 1, 0) }.isFailure)
-        assertTrue(runCatching { Agents.sendScript("%3", "", 12, 0) }.isFailure)
+        assertTrue(runCatching { Agents.sendScript("%3;ls", "", 80, 1, 0) }.isFailure)
+        assertTrue(runCatching { Agents.sendScript("%3", "", 80, 12, 0) }.isFailure)
         assertTrue("never Enter", "Enter" !in script)
+        assertEquals("#{pane_in_mode}#{?pane_synchronized,1,0}|#{C:a ?? b???c}|#{C:de}", Agents.rowsOf("  a #{ b},žc\n────\nde\nde\n.", 40))
+        assertTrue("tmux takes it", Agents.rowsOf((1..900).joinToString("\n") { "row number $it" }, 80).length < 12_000)
     }
 
     @Test fun countsEveryWindowOnce() {

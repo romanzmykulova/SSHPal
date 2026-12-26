@@ -5,6 +5,7 @@ import cz.netbite.sshpal.term.Agents
 import cz.netbite.sshpal.term.AskingPane
 import cz.netbite.sshpal.term.Outcome
 import cz.netbite.sshpal.term.Tmux
+import cz.netbite.sshpal.term.TmuxPlace
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -80,19 +81,30 @@ class AgentsTest {
 
     /** Runs before the script that sends. */
     private var beforeSending: () -> Unit = {}
+    /** Put before every script; for commands that are missing, or that something else overtakes. */
+    private var shim = ""
     private var skew = 0L
-    private val agents = Agents({ script ->
+    private var here: TmuxPlace? = null
+
+    /** In a folder nobody else may write to; the app touches no other. */
+    private val socket = java.nio.file.Files.createTempDirectory("sshpal-other").resolve("other").toString()
+
+    // Robolectric's clock stands still.
+    private fun now() = System.nanoTime() / 1_000_000
+    private val agents = Agents({ place, script ->
         if ("send-keys" in script) beforeSending()
-        her.sh(Tmux("test").script(script))
-    }, { android.os.SystemClock.elapsedRealtime() + skew })
+        her.sh(Tmux("test", place).script("$shim\n$script")).takeUnless { "this tmux is gone" in it }
+    }, { here }, { now() + skew })
 
     @Before fun setUp() {
         assumeTrue(lab.isNotEmpty())
         her.clean()
-        her.tmux("kill-server")
+        endAll()
     }
 
-    @After fun tearDown() { if (lab.isNotEmpty()) her.tmux("kill-server") }
+    @After fun tearDown() { if (lab.isNotEmpty()) endAll() }
+
+    private fun endAll() { her.tmux("kill-server"); her.tmux("-S", socket, "kill-server") }
 
     private fun start(command: String, width: Int = 90) = her.tmux("new-session", "-d", "-s", "work", "-x", "$width", "-y", "34", command)
 
@@ -148,6 +160,70 @@ class AgentsTest {
         assertEquals("not tried again on the next one", 1, times)
     }
 
+    /** The computer's key arrives after the server compared the screen and before it types. */
+    @Test fun aQuestionThatComesBetweenTheComparisonAndTheKeyGetsNothing() {
+        start(her.agent(Asks.CLAUDE, delete))
+        val shown = asked()
+        shim = """
+            tmux() {
+              case "$*" in *send-keys*) if [ ! -e $lab/home/ask-once ]; then
+                : > $lab/home/ask-once; command tmux send-keys -t =work: 3
+                until command tmux capture-pane -p -t =work: | grep -q 'rm -rf'; do sleep 0.02; done
+              fi;; esac
+              command tmux "$@"
+            }
+        """.trimIndent()
+        assertEquals(Outcome.OtherQuestion, tap(shown, 1))
+        Thread.sleep(300)
+        assertTrue("it did overtake", File(lab, "home/ask-once").exists())
+        assertEquals("only the computer's key", "a0 3", her.got())
+    }
+
+    /** Both have a window @0 with a pane %0, and both ask the very same. */
+    @Test fun theAnswerGoesToTheTmuxOfItsQuestion() {
+        start(her.agent(Asks.CLAUDE, id = "a"))
+        her.tmux("-S", socket, "new-session", "-d", "-s", "work", "-x", "90", "-y", "34", her.agent(Asks.CLAUDE, delete, id = "b"))
+        val uid = her.sh("id -u").toInt()
+        val other = TmuxPlace(socket, uid, null)
+        val usual = asked()
+        here = other
+        val there = until("the other one") { look().firstOrNull { it.asking.question?.place == other } }
+        assertEquals("the same ids", usual.pane to usual.window, there.pane to there.window)
+        assertEquals("the same words", usual.asking.question!!.asked, there.asking.question!!.asked)
+        assertEquals(Outcome.Answered, tap(usual, 2))
+        assertEquals("a0 2", her.got())
+        assertEquals(Outcome.Answered, tap(there, 3))
+        assertEquals("a0 2\nb0 3", her.got())
+        // One that is gone gets nothing, and neither does the one that is left.
+        val next = until("the next one") { look().firstOrNull { "rm -rf" in it.toString() } }
+        here = null
+        her.tmux("-S", socket, "kill-server")
+        File(socket).delete()
+        her.tmux("new-window", "-t", "=work:", her.agent(delete, id = "c"))
+        assertEquals(Outcome.NoConnection, tap(next, 1))
+        Thread.sleep(300)
+        assertEquals("a0 2\nb0 3", her.got())
+    }
+
+    @Test fun aChangedScreenIsSeenWithoutTheUsualTools() {
+        for (missing in listOf("cksum() { return 127; }", "cksum() { return 127; }; md5sum() { return 127; }")) {
+            shim = missing
+            start(her.agent(Asks.CLAUDE, delete))
+            val first = asked()
+            assertEquals("read again and still there", listOf(first), look())
+            her.tmux("send-keys", "-t", "=work:", "1")
+            asked("rm -rf")
+            endAll(); her.clean()
+        }
+    }
+
+    @Test fun aLongWrappedCommandIsAnsweredToo() {
+        val long = Asks.CLAUDE.replace("import json", (1..60).joinToString(" ") { "řádek_$it,#{x}" })
+        start(her.agent(long), width = 50)
+        assertEquals(Outcome.Answered, tap(asked(), 1))
+        assertEquals("a0 1", her.got())
+    }
+
     @Test fun aClockOverTheQuestionDoesNotStopTheAnswer() {
         fun at(s: Int) = "✻ Pondering… (${s}s · ↑ 1.2k tokens)\n" + Asks.CLAUDE
         start(her.agent(at(3), Asks.CLAUDE.replace("python3", "php")))
@@ -176,7 +252,7 @@ class AgentsTest {
         val shown = asked()
         beforeSending = { Thread.sleep(11_000) }
         assertEquals("the server looks at its own clock", Outcome.TooLate, tap(shown, 1))
-        val slow = Agents({ script -> her.sh(Tmux("test").script(script)).also { skew += 20_000 } }, { skew })
+        val slow = Agents({ _, script -> her.sh(Tmux("test").script(script)).also { skew += 20_000 } }, clock = { skew })
         runBlocking { slow.answer(shown.asking.question!!, shown.asking.question!!.choices[0]) }
         assertEquals(Outcome.TooLate, slow.answering.value!!.outcome)
         assertEquals("", her.got())

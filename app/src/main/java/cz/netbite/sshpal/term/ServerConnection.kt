@@ -240,6 +240,7 @@ class ServerConnection(
     }
 
     fun send(bytes: ByteArray) {
+        typed++
         if (_scrolled.value) backToLive()
         commands.trySend { it.write(bytes) }
         // Typing after a quiet while is the moment a dead line would be noticed: ask before the person does.
@@ -290,7 +291,11 @@ class ServerConnection(
     }
 
     /** Who waits for an answer in this tmux; asked only while a screen shows it. */
-    val agents = Agents({ script -> exec(tmux.script(script))?.takeIf { it.exit == 0 && !it.timedOut }?.output })
+    val agents = Agents({ place, script -> exec(tmux.at(place).script(script))?.takeIf { it.exit == 0 && !it.timedOut }?.output }, { place })
+
+    /** Grows with everything typed. */
+    @Volatile var typed = 0
+        private set
 
     /** File transfer beside the terminal; null without a connection. */
     suspend fun openSftp(): SFTPClient? = link?.openSftp()

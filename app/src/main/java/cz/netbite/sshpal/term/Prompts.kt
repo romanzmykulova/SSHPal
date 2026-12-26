@@ -15,6 +15,8 @@ data class Question(
     val asked: List<String>,
     /** What stands over it, without lines that only count seconds. */
     val above: List<String>,
+    /** The tmux in which [pane] is. */
+    val place: TmuxPlace? = null,
 )
 
 /** What the visible lines of a pane say. [question] is null when it asks in a way a single digit cannot answer. */
@@ -31,19 +33,22 @@ object Prompts {
     /** A digit would be typed into the field that is open there. */
     private val TYPES = Regex("""^(?:Type something|.*\band tell Claude what to do next\b).*""")
 
+    /** A key and what it does. No other signs: a pager's or a shell's line under the question must not pass for a part of it. */
+    private const val KEY = "[A-Za-z0-9←→↑↓/+ -]{1,60}"
+
     /** The help line that ends every question; nothing may stand under it. */
     private val HELP = listOf(
-        Regex("""Esc to cancel(?: · [^·]{1,60})*"""),
-        Regex("""Enter to (?:select|confirm)(?: · [^·]{1,60})* · Esc to (?:cancel|exit)(?: · [^·]{1,60})*"""),
-        Regex("""ctrl[-+]g to edit in .{1,200}"""),
+        Regex("""Esc to cancel(?: · $KEY)*"""),
+        Regex("""Enter to (?:select|confirm)(?: · $KEY)* · Esc to (?:cancel|exit)(?: · $KEY)*"""),
+        Regex("""ctrl[-+]g to edit in $KEY(?: · [~/][^·]{1,200})?"""),
         Regex("""Press enter to confirm or esc to cancel(?: or \S+ to open thread)?"""),
-        Regex("""(?:option \d+/\d+ \| )?tab to add notes \| enter to submit (?:answer|all)(?: \| [^|]{1,60})*"""),
+        Regex("""(?:option \d+/\d+ \| )?tab to add notes \| enter to submit (?:answer|all)(?: \| $KEY)*"""),
     )
 
     fun isRule(line: String) = RULE.matches(line)
     fun ticks(line: String) = TICKS.matches(line)
 
-    fun read(pane: String, screen: String): Asking? {
+    fun read(pane: String, screen: String, place: TmuxPlace? = null): Asking? {
         val all = screen.lines().map { it.replace('\u00A0', ' ').trimEnd() }
         val lines = all.dropLastWhile { it.isEmpty() }
         val help = helpFrom(lines) ?: return null
@@ -64,6 +69,7 @@ object Prompts {
                 pane, shown(title.joinToString(" ") { it.trim() }), choices.map { Choice(it.number, shown(it.text), shown(it.more)) },
                 asked = lines.subList(start, lines.size).map { l -> CHOICE.matchEntire(l)?.let { l.replaceFirst(Regex("[❯›]"), " ") } ?: l },
                 above = lines.subList(0, start).filterNot(::ticks),
+                place = place,
             ),
             selected, below,
         )

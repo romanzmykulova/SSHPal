@@ -10,7 +10,15 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** A pane in which an agent asks. */
-data class AskingPane(val pane: String, val window: String, /** The one of its window that takes the keys. */ val active: Boolean, val asking: Asking)
+data class AskingPane(
+    val pane: String,
+    val window: String,
+    /** The one of its window that takes the keys. */
+    val active: Boolean,
+    val asking: Asking,
+    /** Ids repeat from one tmux to the next. */
+    val place: TmuxPlace? = null,
+)
 
 /** The open pane's text; [onlyScreen] when its program keeps no history. */
 class PaneText(val text: String, val width: Int, val onlyScreen: Boolean)
@@ -24,14 +32,14 @@ data class AgentCount(val waiting: Int, val working: Int, val stopped: Int)
 enum class Outcome {
     /** On its way, or sent and not yet seen to do anything. */
     Sending, Sent,
-    /** The question is gone from the screen. */
+    /** The screen shows another question or none. */
     Answered,
     /** The program moved its mark to the choice and wants Enter as well. */
     OnlyMarked,
     /** Sent, and the same question still stands there. */
     Unchanged,
     /** Not sent. */
-    OtherQuestion, Scrolled, Synchronized, TooLate, NoConnection,
+    OtherQuestion, Scrolled, Synchronized, TooLate, TooOld, NoConnection,
     /** The connection broke at the moment of sending. */
     Unknown;
 
@@ -43,8 +51,15 @@ data class Answering(val question: Question, val choice: Choice, val outcome: Ou
 /**
  * Which agents of a server wait for the person, read from the visible lines of their panes, and the way an answer goes
  * back. Nothing here runs by itself: a screen that is open calls [look].
+ *
+ * @param exec runs a script in which `tmux` means the one at the given place
+ * @param here the tmux that is open now; an answer goes to the one its question was read from
  */
-class Agents(private val exec: suspend (String) -> String?, private val clock: () -> Long = SystemClock::elapsedRealtime) {
+class Agents(
+    private val exec: suspend (TmuxPlace?, String) -> String?,
+    private val here: () -> TmuxPlace? = { null },
+    private val clock: () -> Long = SystemClock::elapsedRealtime,
+) {
     private val _asking = MutableStateFlow<List<AskingPane>>(emptyList())
     val asking: StateFlow<List<AskingPane>> = _asking.asStateFlow()
 
@@ -53,10 +68,14 @@ class Agents(private val exec: suspend (String) -> String?, private val clock: (
 
     private class Known(val sum: String, val asking: Asking?)
     private var known = emptyMap<String, Known>()
+    private var knownAt: TmuxPlace? = null
     private val looking = Mutex()
 
     suspend fun look() = looking.withLock {
-        val said = exec(lookScript(known.mapValues { it.value.sum }.filterValues { it != NO_SUM }))
+        val place = here()
+        if (place != knownAt) known = emptyMap()
+        knownAt = place
+        val said = exec(place, lookScript(known.mapValues { it.value.sum }.filterValues { it != NO_SUM }))
         if (said == null || !said.endsWith(END)) return@withLock
         val fresh = HashMap<String, Known>()
         val found = mutableListOf<AskingPane>()
@@ -67,10 +86,10 @@ class Agents(private val exec: suspend (String) -> String?, private val clock: (
             val screen = mutableListOf<String>()
             while (i < lines.size && lines[i].startsWith("|")) screen += lines[i++].drop(1)
             if (f.size != 7 || f[0] != "pane" || !PANE.matches(f[1]) || !WINDOW.matches(f[2])) continue
-            val now = if (screen.isEmpty()) known[f[1]]?.takeIf { it.sum == f[6] } ?: continue else Known(f[6], Prompts.read(f[1], screen.joinToString("\n").removeSuffix(".")))
+            val now = if (screen.isEmpty()) known[f[1]]?.takeIf { it.sum == f[6] } ?: continue else Known(f[6], Prompts.read(f[1], screen.joinToString("\n").removeSuffix("."), place))
             fresh[f[1]] = now
             // While it is scrolled back, or shares its keys with other panes, a digit would go elsewhere.
-            if (now.asking != null) found += AskingPane(f[1], f[2], f[3] == "1", if (f[4] == "0" && f[5] == "0") now.asking else now.asking.copy(question = null))
+            if (now.asking != null) found += AskingPane(f[1], f[2], f[3] == "1", if (f[4] == "0" && f[5] == "0") now.asking else now.asking.copy(question = null), place)
         }
         known = fresh
         _asking.value = found
@@ -80,7 +99,7 @@ class Agents(private val exec: suspend (String) -> String?, private val clock: (
     fun seen() = _answering.update { if (it?.outcome?.busy == true) it else null }
 
     /**
-     * Sends the number of [choice], if [question] still stands in its pane. The server compares and sends in one step:
+     * Sends the number of [choice], if [question] still stands in its pane. tmux itself compares and types in one step:
      * a question that comes between the tap and its arrival gets nothing. Never Enter, which could answer the next one.
      */
     suspend fun answer(question: Question, choice: Choice) {
@@ -100,18 +119,20 @@ class Agents(private val exec: suspend (String) -> String?, private val clock: (
     }
 
     private suspend fun send(question: Question, choice: Choice, tapped: Long): Outcome {
-        val first = exec(screenScript(question.pane)) ?: return Outcome.NoConnection
-        val until = (first.substringBefore('\n').removePrefix("now ").toLongOrNull() ?: return Outcome.OtherQuestion) + PATIENCE / 1000
+        val first = exec(question.place, screenScript(question.pane)) ?: return Outcome.NoConnection
+        val (now, width) = NOW.matchEntire(first.substringBefore('\n'))?.destructured ?: return Outcome.OtherQuestion
+        val until = now.toLong() + PATIENCE / 1000
         var screen = screenOf(first)
         repeat(TRIES) {
             if (clock() - tapped > PATIENCE) return Outcome.TooLate
-            if (Prompts.read(question.pane, screen.removeSuffix("."))?.question != question) return Outcome.OtherQuestion
-            val said = exec(sendScript(question.pane, screen, choice.number, until)) ?: return Outcome.Unknown
+            if (Prompts.read(question.pane, screen.removeSuffix("."), question.place)?.question != question) return Outcome.OtherQuestion
+            val said = exec(question.place, sendScript(question.pane, screen, width.toInt(), choice.number, until)) ?: return Outcome.Unknown
             when (said.substringBefore('\n')) {
                 "sent" -> return Outcome.Sent
                 "late" -> return Outcome.TooLate
                 "scrolled" -> return Outcome.Scrolled
                 "synchronized" -> return Outcome.Synchronized
+                "old" -> return Outcome.TooOld
                 // Something moved since the last reading, a clock for example: look again whether it is still this question.
                 "changed" -> screen = screenOf(said)
                 else -> return Outcome.Unknown
@@ -126,10 +147,11 @@ class Agents(private val exec: suspend (String) -> String?, private val clock: (
         var read = false
         while (clock() < until) {
             delay(200)
-            val said = exec(screenScript(question.pane)) ?: continue
+            val said = exec(question.place, screenScript(question.pane)) ?: continue
             read = true
-            last = Prompts.read(question.pane, screenOf(said).removeSuffix("."))
-            if (last?.question?.asked != question.asked) return Outcome.Answered
+            last = Prompts.read(question.pane, screenOf(said).removeSuffix("."), question.place)
+            // The next question can have the same words, about another command over them.
+            if (last?.question != question) return Outcome.Answered
         }
         return if (!read) Outcome.Unknown else if (last?.selected == choice.number && choice.number != 1) Outcome.OnlyMarked else Outcome.Unchanged
     }
@@ -141,6 +163,7 @@ class Agents(private val exec: suspend (String) -> String?, private val clock: (
         internal val VERSION = Regex("""\d+\.\d+\.\d+""")
         private val PANE = Regex("%[0-9]{1,9}")
         private val WINDOW = Regex("@[0-9]{1,9}")
+        private val NOW = Regex("now ([0-9]{1,15}) ([0-9]{1,5})")
         private const val END = "## end"
         private const val NO_SUM = "none"
         private const val TRIES = 6
@@ -171,10 +194,27 @@ class Agents(private val exec: suspend (String) -> String?, private val clock: (
             echo '$END'
         """.trimIndent()
 
-        fun screenScript(pane: String) = "echo \"now \$(date +%s)\"\n${capture(checked(pane))}\n$SHOW"
+        fun screenScript(pane: String) = "echo \"now \$(date +%s) \$(tmux display-message -p -t ${checked(pane)} '#{pane_width}' 2>/dev/null </dev/null)\"\n${capture(checked(pane))}\n$SHOW"
 
-        /** Compares the whole screen with [screen] and only then types [number]; [until] is on the server's clock. */
-        fun sendScript(pane: String, screen: String, number: Int, until: Long): String {
+        /**
+         * Asks tmux in which row each line of [screen] stands, and whether its keys go to this pane alone. A line the
+         * terminal broke is asked for in pieces of [width]; whatever tmux could read as a sign of its own is any character.
+         */
+        internal fun rowsOf(screen: String, width: Int): String {
+            val rows = screen.removeSuffix(".").lines().flatMap { it.chunked(width.coerceAtLeast(1)) }.map { row ->
+                buildString { row.trim().codePoints().forEach { c -> append(if (c == 32 || c < 128 && Character.isLetterOrDigit(c)) c.toChar() else '?') } }
+            }.filter { row -> row.any(Char::isLetterOrDigit) }.distinct()
+            // tmux takes no command over 16 kB. The question is at the end.
+            var room = 6_000
+            return "#{pane_in_mode}#{?pane_synchronized,1,0}" + rows.takeLastWhile { row -> room -= row.length + 6; room > 0 }.joinToString("") { "|#{C:$it}" }
+        }
+
+        /**
+         * Compares the whole screen with [screen] and only then types [number]; [until] is on the server's clock.
+         * Between that comparison and the key another question can appear. So tmux says before it where the lines stand,
+         * and types only if they stand there still: it reads nothing from the program between those two.
+         */
+        fun sendScript(pane: String, screen: String, width: Int, number: Int, until: Long): String {
             require(number in 1..9)
             val p = checked(pane)
             // Line by line: the screen inside must not be touched by any trimming.
@@ -183,8 +223,15 @@ class Agents(private val exec: suspend (String) -> String?, private val clock: (
                 "s=\$(tmux display-message -p -t $p '#{?pane_in_mode,1,0}#{?pane_synchronized,1,0}' 2>/dev/null </dev/null)",
                 "case \$s in 00) ;; 1?) echo scrolled; exit 0;; 01) echo synchronized; exit 0;; *) echo gone; exit 0;; esac",
                 "[ \"\$(date +%s)\" -le $until ] || { echo late; exit 0; }",
+                "rows=${shellQuote(rowsOf(screen, width))}",
+                "at=\$(tmux display-message -p -t $p \"\$rows\" 2>/dev/null </dev/null)",
                 capture(p),
-                "[ \"\$x\" = \"\$want\" ] && { tmux send-keys -l -t $p $number </dev/null && echo sent; exit 0; }",
+                "if [ \"\$x\" = \"\$want\" ]; then",
+                "case \$at in *[!0-9\\|]*|'') echo gone; exit 0;; *[1-9]*) ;; *) echo old; exit 0;; esac",
+                "r=\$(tmux if-shell -F -t $p \"#{==:\$rows,\$at}\" \"send-keys -l -t $p $number ; display-message -p sent\" 'display-message -p moved' 2>/dev/null </dev/null)",
+                "[ \"\$r\" = moved ] || { echo \"\${r:-unsure}\"; exit 0; }",
+                capture(p),
+                "fi",
                 "echo changed",
                 SHOW,
             ).joinToString("\n")
