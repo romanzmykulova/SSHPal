@@ -25,7 +25,7 @@ data class Moving(val up: Boolean, val name: String, val index: Int, val count: 
 sealed interface Moved {
     data class Up(val folder: String, val names: List<String>, val numbered: List<String>, val forAgent: Boolean) : Moved
     data class Saved(val count: Int) : Moved
-    data class Share(val files: List<File>) : Moved
+    data class Share(val files: List<File>, /** With an app that shows it, instead of one that takes it. */ val open: Boolean = false) : Moved
     data class Failed(val error: Throwable, val name: String, val doneBefore: Int) : Moved
 }
 
@@ -85,7 +85,7 @@ class Transfers(private val context: Context, private val files: ServerFiles, pr
         Moved.Saved(paths.size)
     }
 
-    fun share(paths: List<String>) = start(paths.size) { progress ->
+    fun share(paths: List<String>, open: Boolean = false) = start(paths.size) { progress ->
         val box = File(context.cacheDir, "$SHARED/${System.currentTimeMillis()}")
         withContext(Dispatchers.IO) { tidy() }
         Moved.Share(paths.mapIndexed { i, path ->
@@ -93,7 +93,7 @@ class Transfers(private val context: Context, private val files: ServerFiles, pr
             progress.begin(false, file.name, files.size(path))
             withContext(Dispatchers.IO) { file.outputStream() }.use { files.download(path, it, progress::add) }
             file
-        })
+        }, open)
     }
 
     /** A file that did not arrive whole is not left on the phone. */

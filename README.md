@@ -28,6 +28,9 @@ An Android app for looking after a Linux server from a phone:
 - **Files and changes**, from the terminal's menu. The files of the folder the terminal stands in: read, save, share,
   upload, copy a name by a tap, see what each folder takes on the disk. What git has not committed yet and the last commits, down to the coloured lines. A paperclip at the message
   field uploads a picture or a file and types its path, so that a coding agent can look at it.
+- **Drawer**, the tray in the terminal's bar. Pictures, pages, Markdown, PDF, tables, archives and links that an agent
+  names in the open window land there, newest first: look at them, save or share them, comment on them (on a picture
+  with a ring around the spot). A comment is written into the message field of the window it came from; you send it.
 
 Nothing is installed on the server. The monitor reads with ordinary commands over the same SSH connection, only while
 its screen is open (opening the terminal takes one reading for the badge).
@@ -81,6 +84,24 @@ says, up to running a command. Therefore:
 
 Programs outside tmux cannot be joined; the app names them, and starts `claude --resume` in a folder of an earlier
 conversation. `ElsewhereTest` attacks all of this.
+
+## What lands in the drawer
+
+While the terminal is on the screen, and only then, the app reads what the open window shows (`capture-pane`) and asks
+over SFTP which of the names are files. A name counts when the file is of a kind made for people, was changed in the
+last twelve hours, and, for HTML, Markdown and tables, is not in the last commit of a git repository. Names an agent only
+read or edited, and what the person wrote himself, do not count. What scrolled away is not seen: Claude Code leaves no
+history in tmux. The sure way is a folder, `~/for-me`: the drawer types the request to the agent, and every new file there lands.
+
+What a screen says is written by whoever wrote it, so nothing in the drawer opens, loads or runs by itself:
+
+- `/proc`, `/sys`, `/dev`, `/etc`, keys, `.env`, `.ssh` and names that speak of passwords or tokens never land by themselves,
+  by their name or by where a link really leads. The real path is what is kept, shown and read.
+- Previews are read for pictures up to 8 MB (300 KB on a metered network) and 50 million points, in memory only.
+- A page is shown without scripts, network, files or the app's data. Links show their whole address first; only http and https.
+- Signed in as root with another user's tmux open, nothing is collected: a name there could make root read for its owner.
+
+The phone keeps names, paths and addresses, never contents, and forgets them with the server.
 
 ## Files and git
 

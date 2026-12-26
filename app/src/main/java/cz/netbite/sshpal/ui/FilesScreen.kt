@@ -38,7 +38,9 @@ import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.InsertDriveFile
+import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.Refresh
@@ -133,6 +135,7 @@ class Way(
     val window: (String) -> Unit,
     val upload: (List<android.net.Uri>, String) -> Unit,
     val hasTmux: Boolean,
+    val keep: (String) -> Unit,
 )
 
 @Composable
@@ -156,7 +159,7 @@ fun FilesScreen(app: SshPalApp, nav: Navigator, serverId: Long, places: Places) 
             if (known >= 0) while (stack.size > known + 1) stack.removeAt(stack.lastIndex) else stack.add(next)
         },
         back = ::back,
-        toTerminal = nav::back,
+        toTerminal = nav::toTerminal,
         say = { scope.launch { snackbar.showSnackbar(it) } },
         copy = { text ->
             val safe = Paths.copied(text)
@@ -167,7 +170,7 @@ fun FilesScreen(app: SshPalApp, nav: Navigator, serverId: Long, places: Places) 
         },
         type = { path ->
             if (app.settings.composerOpen) app.settings.saveDraft(serverId, withPath(app.settings.draft(serverId), Paths.typed(path))) else desk.connection.paste(Paths.typed(path) + " ")
-            nav.back()
+            nav.toTerminal()
         },
         window = { folder ->
             desk.folders.use(folder)
@@ -176,10 +179,18 @@ fun FilesScreen(app: SshPalApp, nav: Navigator, serverId: Long, places: Places) 
                 desk.connection.paste("cd " + Paths.typed(folder))
                 app.typedNotice.value = true
             }
-            nav.back()
+            nav.toTerminal()
         },
         upload = { uris, folder -> desk.transfers.upload(uris, folder) },
         hasTmux = hasTmux,
+        keep = { path ->
+            scope.launch {
+                reading({ scope.launch { snackbar.showSnackbar(troubleText(context, it)) } }) {
+                    app.drawers.get(serverId).add(path)
+                    snackbar.showSnackbar(context.getString(R.string.drawer_added))
+                }
+            }
+        },
     )
     BackHandler(stack.size > 1 || (place as? Place.Folder)?.selected?.isNotEmpty() == true) {
         if (place is Place.Folder && place.selected.isNotEmpty()) place.selected.clear() else back()
@@ -451,6 +462,7 @@ private fun FolderScreen(way: Way, place: Place.Folder, state: ConnState) {
                     if (e.kind == Kind.File) {
                         MenuRow(stringResource(R.string.save_to_phone), Icons.Outlined.FileDownload, tag = "save") { close(); save(listOf(e.name)) }
                         MenuRow(stringResource(R.string.share), Icons.Outlined.Share) { close(); share(listOf(e.name)) }
+                        KeepRow { close(); way.keep(full(e.name)) }
                         MenuRow(stringResource(R.string.select_more), Icons.Outlined.Checklist) { close(); if (e.name !in chosen) chosen.add(e.name) }
                     }
                     PathRows(way, full(e.name), close)
@@ -475,6 +487,9 @@ private fun PathRows(way: Way, path: String, close: () -> Unit) {
     MenuRow(stringResource(R.string.copy_path), Icons.Outlined.ContentCopy, Paths.shown(path), detailIsCode = true) { close(); way.copy(path) }
     MenuRow(stringResource(R.string.type_path), Icons.Outlined.Keyboard, stringResource(R.string.type_path_about), tag = "type-path") { close(); way.type(path) }
 }
+
+@Composable
+private fun KeepRow(onClick: () -> Unit) = MenuRow(stringResource(R.string.drawer_keep), Icons.Outlined.Inbox, stringResource(R.string.drawer_keep_about), tag = "keep", onClick = onClick)
 
 /** A tap copies the name, holding offers the whole [path]. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -588,6 +603,7 @@ internal fun EntryRow(e: Entry, size: String? = null, selecting: Boolean = false
 private fun ViewScreen(way: Way, place: Place.View, state: ConnState) {
     val desk = way.desk
     var menu by remember { mutableStateOf(false) }
+    var asText by remember { mutableStateOf(false) }
     val content = place.content
     Loading(place, place.end, missing = content == null) { place.content = Viewer.load(desk.files, place.path, place.end) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> if (uri != null) desk.transfers.save(place.path, uri) }
@@ -597,7 +613,7 @@ private fun ViewScreen(way: Way, place: Place.View, state: ConnState) {
     FilesPage(
         way, Paths.shown(name), content?.let { bytes(it.size) } ?: way.server, state,
         actions = {
-            if (content is Content.Text) WrapButton(desk)
+            if (content is Content.Text && (asText || !Readable.wanted(place.path, content))) WrapButton(desk)
             IconButton({ menu = true }, Modifier.testTag("view-menu")) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
         },
     ) {
@@ -605,6 +621,7 @@ private fun ViewScreen(way: Way, place: Place.View, state: ConnState) {
         when {
             error != null -> TroubleView(error, { place.error = null })
             content == null -> Waiting()
+            content is Content.Text && Readable.wanted(place.path, content) && !asText -> ReadableContent(place.path, content) { asText = true }
             content is Content.Text -> TextContent(place, content, desk.wrap) { place.content = null; place.end = it }
             content is Content.Picture -> PictureContent(content, Paths.shown(name))
             content is Content.Other -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -620,6 +637,8 @@ private fun ViewScreen(way: Way, place: Place.View, state: ConnState) {
         val close = { menu = false }
         MenuRow(stringResource(R.string.save_to_phone), Icons.Outlined.FileDownload, tag = "save") { close(); saveIt() }
         MenuRow(stringResource(R.string.share), Icons.Outlined.Share) { close(); desk.transfers.share(listOf(place.path)) }
+        if (Readable.other(place.path)) MenuRow(stringResource(R.string.drawer_open_with), Icons.Outlined.OpenInNew, stringResource(R.string.drawer_open_with_about), tag = "open-with") { close(); desk.transfers.share(listOf(place.path), open = true) }
+        KeepRow { close(); way.keep(place.path) }
         MenuRow(stringResource(R.string.refresh), Icons.Outlined.Refresh) { close(); place.error = null; place.content = null }
         PathRows(way, place.path, close)
     }

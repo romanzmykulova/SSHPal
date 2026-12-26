@@ -1,0 +1,216 @@
+[48;5;236m❯ [38;5;231mDo these small things, then finish with a [39m    
+  [38;5;231mshort summary that names each file you made [39m  
+  [38;5;231mwith its full path and one with its relative [39m 
+  [38;5;231mpath: 1) write docs/quarterly-sales-report-20[39m 
+  [38;5;231m26-december.html, a tiny page; 2) write [39m      
+  [38;5;231mdocs/summary of sales.md with a table; 3) [39m    
+  [38;5;231mwith python3 and only its standard library [39m   
+  [38;5;231mmake a 60x40 PNG at docs/sales-chart.png and [39m 
+  [38;5;231mthen Read that picture; 4) change index.php [39m  
+  [38;5;231mto print 2; 5) add a line to README.md; 6) [39m   
+  [38;5;231mmake /tmp/drawer-sample/export.csv with bash.[39m 
+  [38;5;231mMention https://example.com/dashboard/quarte[39m  
+  [38;5;231mrly/2026/december?view=full as the place for [39m 
+  [38;5;231mmore.[39m                                         
+
+[49m  [38;5;248mRan [1m1 [0m[38;5;248mshell command
+
+[38;5;114m● [1m[39mUpdate[0m(]8;id=r3e8rs;file:///tmp/drawer-sample/online-shop-example/index.php\index.php]8;;\)
+  [38;5;248m⎿  [39mAdded [1m1 [0mline, removed [1m1 [0mline
+     [38;5;174m[48;5;52m 1 -[38;5;231m<?php echo 1;                   
+[39m[49m     [38;5;114m[48;5;22m 1 +[38;5;251m<?php[38;5;231m [38;5;218mecho[38;5;231m [48;5;28m2[48;5;22m;                   
+
+[38;5;114m[49m● [1m[39mUpdate[0m(]8;id=1wceulf;file:///tmp/drawer-sample/online-shop-example/README.md\README.md]8;;\)
+  [38;5;248m⎿  [39mAdded [1m2 [0mlines
+      [2m1  [0m# Shop
+      [2m2
+[0m      [2m3  [0mExample.
+     [38;5;114m[48;5;22m 4 +[38;5;231m                                
+[39m[49m     [38;5;114m[48;5;22m 5 +[38;5;231mSee https://example.com/dashboar
+[39m[49m     [38;5;114m[48;5;22m   +[38;5;231md/quarterly/2026/december?view=f
+[39m[49m     [38;5;114m[48;5;22m   +[38;5;231mull for more.                   
+
+[38;5;114m[49m● [1m[39mWrite[0m(]8;id=12tk0p9;file:///tmp/drawer-sample/online-shop-example/docs/quarterly-sales-report-2026-december.html\…rterly-sales-report-2026-december.html]8;;\)
+  [38;5;248m⎿  [39mWrote [1m11 [0mlines to [1m]8;id=12tk0p9;file:///tmp/drawer-sample/online-shop-example/docs/quarterly-sales-report-2026-december.html\docs/quarterly-sales]8;;\
+[0m     [1m]8;id=12tk0p9;file:///tmp/drawer-sample/online-shop-example/docs/quarterly-sales-report-2026-december.html\-report-2026-december.html]8;;\
+[0m       [2m1 [0m[38;5;246m<!DOCTYPE [38;5;204mhtml[38;5;246m>
+[39m       [2m2 [0m<html [38;5;148mlang[39m=[38;5;186m"en"[39m>
+       [2m3 [0m<head>
+       [2m4   [0m<meta [38;5;148mcharset[39m=[38;5;186m"utf-8"[39m>
+       [2m5   [0m<title>Quarterly Sales Report
+         - December 2026</title>
+       [2m6 [0m</head>
+       [2m7 [0m<body>
+       [2m8   [0m<h1>Quarterly Sales Report - D
+         ecember 2026</h1>
+     [38;5;248m… +3 lines
+
+[38;5;114m● [1m[39mWrite[0m(]8;id=1ojgca0;file:///tmp/drawer-sample/online-shop-example/docs/summary%20of%20sales.md\docs/summary of sales.md]8;;\)
+  [38;5;248m⎿  [39mWrote [1m10 [0mlines to [1m]8;id=1ojgca0;file:///tmp/drawer-sample/online-shop-example/docs/summary%20of%20sales.md\docs/summary of ]8;;\
+[0m     [1m]8;id=1ojgca0;file:///tmp/drawer-sample/online-shop-example/docs/summary%20of%20sales.md\sales.md]8;;\
+[0m       [2m1 [0m# Summary of Sales
+       [2m2
+[0m       [2m3 [0m| Quarter | Orders | Revenue (US
+         D) |
+       [2m4 [0m|---------|-------:|------------
+         --:|
+       [2m5 [0m| Q1 2026 | 1,240  | 48,300
+            |
+       [2m6 [0m| Q2 2026 | 1,515  | 59,870
+            |
+     [38;5;248m… +4 lines
+
+  Ran [1m2 [0m[38;5;248mshell commands
+
+[38;5;231m● [39mThe sales table I wrote uses made-up figures,
+  since no data was given. I'll label them as
+  placeholders in the file.
+
+[38;5;114m● [1m[39mUpdate[0m(]8;id=1ojgca0;file:///tmp/drawer-sample/online-shop-example/docs/summary%20of%20sales.md\docs/summary of sales.md]8;;\)
+  [38;5;248m⎿  [39mAdded [1m2 [0mlines
+      [2m1  [0m# Summary of Sales
+      [2m2
+[0m     [38;5;114m[48;5;22m 3 +[38;5;231m> The figures below are placehol
+[39m[49m     [38;5;114m[48;5;22m   +[38;5;231mders, not real sales data.      
+[39m[49m     [38;5;114m[48;5;22m 4 +[38;5;231m                                
+[39m[49m      [2m5  [0m| Quarter | Orders | Revenue (US
+         D) |
+      [2m6  [0m|---------|-------:|------------
+         --:|
+      [2m7  [0m| Q1 2026 | 1,240  | 48,300
+            |
+
+[38;5;114m● [1m[39mWrite[0m(]8;id=1kl5x3l;file:///tmp/drawer-sample/scripts/make_chart.py\/tmp/drawer-sample/scrip…/make_chart.py]8;;\)
+  [38;5;248m⎿  [39mWrote [1m50 [0mlines to [1m]8;id=1kl5x3l;file:///tmp/drawer-sample/scripts/make_chart.py\/tmp/drawer-sample/s]8;;\
+[0m     [1m]8;id=1kl5x3l;file:///tmp/drawer-sample/scripts/make_chart.py\cripts/make_chart.py]8;;\
+[0m       [2m1 [0m[38;5;204mimport [39mstruct
+       [2m2 [0m[38;5;204mimport [39msys
+       [2m3 [0m[38;5;204mimport [39mzlib
+       [2m4
+[0m       [2m5 [0mW, H = [38;5;141m60[39m, [38;5;141m40
+[39m       [2m6 [0mout_path = sys.argv[[38;5;141m1[39m]
+       [2m7
+[0m       [2m8 [0m[38;5;246m# Simple bar chart: 4 bars on a
+[39m         [38;5;246mwhite background, RGB pixels.
+[39m       [2m9 [0mWHITE = ([38;5;141m255[39m, [38;5;141m255[39m, [38;5;141m255[39m)
+     [38;5;248m… +41 lines
+
+  Read [1m1 [0m[38;5;248mfile, ran [1m1 [0m[38;5;248mshell command
+
+[38;5;211m∷ [3mAPI Error: an image in the
+  conversation could not be processed
+  and was removed. Double press esc to
+  edit your message, or re-read the file
+  if you still need it.
+
+[0m[38;5;231m● [39mThe image viewer rejected the PNG. The file
+  itself is valid, so I'll check its pixel data
+  from the shell instead.
+
+  [38;5;248mRan [1m1 [0m[38;5;248mshell command
+
+[38;5;231m● [39mThe decode shows a real bug in my generator:
+  the PNG filter byte is appended once per
+  pixel, not once per row, so the image data is
+  malformed. Fixing that.
+
+[38;5;114m● [1m[39mUpdate[0m(]8;id=1kl5x3l;file:///tmp/drawer-sample/scripts/make_chart.py\/tmp/drawer-sample/scri…/make_chart.py]8;;\)
+  [38;5;248m⎿  [39mAdded [1m1 [0mline, removed [1m1 [0mline
+      [2m17
+[0m      [2m18  [0mrows = []
+      [2m19  [0m[38;5;204mfor [39my [38;5;204min [38;5;148mrange[39m(H):
+     [38;5;174m[48;5;52m 20 -[38;5;231m    row = bytearray()          
+[39m[49m     [38;5;114m[48;5;22m 20 +[38;5;231m    row = [38;5;148mbytearray[38;5;231m([[38;5;189m0[38;5;231m])  [38;5;251m# PNG
+[39m[49m     [38;5;114m[48;5;22m    +[38;5;251m filter type for this row: None
+[39m[49m      [2m21[0m      [38;5;204mfor [39mx [38;5;204min [38;5;148mrange[39m(W):
+      [2m22[0m          color = WHITE
+      [2m23[0m          [38;5;204mif [39my == base_y [38;5;204mand [38;5;141m2 [39m<=
+           x <= W - [38;5;141m3[39m:
+
+[38;5;114m● [1m[39mUpdate[0m(]8;id=1kl5x3l;file:///tmp/drawer-sample/scripts/make_chart.py\/tmp/drawer-sample/scri…/make_chart.py]8;;\)
+  [38;5;248m⎿  [39mRemoved [1m1 [0mline
+      [2m28[0m              bx = x0 + i * (bar_
+          w + gap)
+      [2m29[0m              [38;5;204mif [39mbx <= x < bx + b
+          ar_w [38;5;204mand [39mbase_y - h < y < base_
+          y:
+      [2m30[0m                  color = BAR
+     [38;5;174m[48;5;52m 31 -[38;5;231m        row.append(0)  # PNG fi
+[39m[49m     [38;5;174m[48;5;52m    -[38;5;231mlter type: None                
+[39m[49m      [2m31[0m          row.extend(color)
+      [2m32[0m      rows.append([38;5;148mbytes[39m(row))
+      [2m33
+
+  [0m[38;5;248mRan [1m1 [0m[38;5;248mshell command
+
+[38;5;231m● [39mThe PNG is now structurally correct, with 40
+  rows of valid filter bytes and the bar chart
+  drawn as intended. The file changed, so I'll
+  try the Read once more.
+
+  [38;5;248mRead [1m1 [0m[38;5;248mfile, ran [1m1 [0m[38;5;248mshell command
+
+[38;5;231m● [39mAll six items are done. Nothing is committed.
+
+  [1mFiles created or changed:
+  [0m- [38;5;153m/tmp/drawer-sample/online-shop-example/docs/
+    quarterly-sales-report-2026-december.html[39m: a
+    small page with a link to the dashboard.
+  - [38;5;153m/tmp/drawer-sample/online-shop-example/docs/
+    summary of sales.md[39m: a quarterly table. The
+    figures are invented placeholders, and the
+    file says so. You didn't give me real
+    numbers.
+  - [38;5;153m/tmp/drawer-sample/online-shop-example/docs/
+    sales-chart.png[39m: a 60x40 bar chart,
+    generated with stdlib-only python3.
+  - [38;5;153m/tmp/drawer-sample/online-shop-example/index
+    .php[39m: now [38;5;153m<?php echo 2;[39m.
+  - [38;5;153m/tmp/drawer-sample/online-shop-example/READM
+    E.md[39m: added a line pointing to the
+    dashboard.
+  - [38;5;153mdocs/sales-chart.png [39mand
+    [38;5;153m/tmp/drawer-sample/export.csv[39m: the CSV has a
+    header and three sample rows, written with
+    bash.
+  - [38;5;153mdocs/sales-chart.png [39m(relative path): the
+    chart, in the repo's [38;5;153mdocs/ [39mfolder.
+
+  [1mThings to know:
+  [0m- My first PNG was malformed: I wrote the
+    filter byte once per pixel instead of once
+    per row. The image viewer rejected it. I
+    caught this by decoding the file, fixed the
+    generator, and the second Read worked. The
+    generator is at
+    [38;5;153m/tmp/drawer-sample/scripts/make_chart.py[39m,
+    which I kept outside the repo.
+  - Early on I also created some stray
+    directories under [38;5;153m/tmp/drawer-sample [39mby
+    mistake. I removed them, so the only new
+    items there are [38;5;153mexport.csv [39mand [38;5;153mscripts/[39m.
+  - The dashboard link [38;5;153m]8;id=1axj38o;https://example.com/dashboard/quarterly/2026/december?view=full\https://example.com/dashb]8;;\
+[39m    [38;5;153m]8;id=1axj38o;https://example.com/dashboard/quarterly/2026/december?view=full\oard/quarterly/2026/december?view=full]8;;\
+[39m    appears in the README, the HTML page, and
+    the summary.
+
+[38;5;248m✻ Sautéed for 34s · done 11:23 PM
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[38;5;244m────────────────────────────────────────────────
+[39m❯ [2mcommit this
+[0m[38;5;244m────────────────────────────────────────────────
+  [38;5;220m⏵⏵ auto mode on [38;5;248m(shift+tab to cycle)

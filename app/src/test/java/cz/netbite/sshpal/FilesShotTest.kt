@@ -216,6 +216,8 @@ class FilesShotTest {
         rule.onNodeWithText("Copy the path").performClick()
         settle(5000)
         tap("entry:README.md")
+        until("formatted") { there("markdown") }
+        tap("as-text")
         until("text") { there("text") }
         settle(300)
         shot("74-text-$theme")

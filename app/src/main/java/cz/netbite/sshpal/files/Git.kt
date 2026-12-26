@@ -99,6 +99,15 @@ class Git(private val exec: suspend (script: String, timeoutMs: Long) -> ExecRes
         return CommitFiles(said["message"].orEmpty().trim(), files.first, files.second)
     }
 
+    /** Which of [names] in [folder] are in the last commit: those are somebody's sources. Empty without a repository. */
+    suspend fun committed(folder: String, names: List<String>): Set<String> = try {
+        val list = names.joinToString(" ") { "\"\$pre\"" + shellQuote(it) }
+        run(folder, "case \$P in \"\$top\") pre=;; *) pre=\${P#\"\${top%/}\"/}/;; esac\nmark known; g ls-tree -z --name-only --full-tree \"\$base\" -- $list 2>>\"\$S/err\"")["known"].orEmpty()
+            .split('\u0000').filter { it.isNotEmpty() }.map { it.substringAfterLast('/') }.toSet()
+    } catch (e: GitException) {
+        if (e.why == GitTrouble.NoRepository || e.why == GitTrouble.NoGit) emptySet() else throw e
+    }
+
     /**
      * One file's diff in a commit, or not committed yet when [id] is null, from [start] on.
      * Throws nothing special when the file changed between two parts: [DiffPart.stamp] tells.

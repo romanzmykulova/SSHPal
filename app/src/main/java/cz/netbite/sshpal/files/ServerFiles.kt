@@ -50,6 +50,9 @@ enum class FileTrouble {
 
 class FileException(val why: FileTrouble, val detail: String = "", cause: Throwable? = null) : IOException("$why $detail", cause)
 
+/** A file or folder as it is behind every link; [real] is where that is. */
+data class Found(val real: String, val kind: Kind, val size: Long, val changed: Long, val uid: Int, val othersWrite: Boolean)
+
 /** The beginning or the end of a file. */
 class Piece(val bytes: ByteArray, val size: Long, val from: Long) {
     val whole: Boolean get() = from == 0L && bytes.size >= size
@@ -97,6 +100,26 @@ class ServerFiles(private val connection: ServerConnection, private val scope: C
     }
 
     suspend fun isFolder(path: String): Boolean = use { it.stat(path).type == FileMode.Type.DIRECTORY }
+
+    /** What of [paths] is there. A path that is not, or may not be seen, is simply missing. */
+    suspend fun find(paths: Collection<String>): Map<String, Found> = use { sftp ->
+        coroutineScope {
+            paths.distinct().withIndex().groupBy { it.index % 16 }.values.map { share ->
+                async(Dispatchers.IO) {
+                    share.mapNotNull { (_, path) ->
+                        ensureActive()
+                        try {
+                            val a = sftp.stat(path)
+                            path to Found(sftp.canonicalize(path), kind(a), a.size, a.mtime, a.uid, a.mode.permissionsMask and 2 != 0)
+                        } catch (e: SFTPException) {
+                            if (e.statusCode !in ANSWERS) throw e
+                            null
+                        }
+                    }
+                }
+            }.awaitAll().flatten().toMap()
+        }
+    }
 
     /** Whether git keeps something here or in a folder above. */
     suspend fun inRepository(folder: String): Boolean = use { sftp ->

@@ -47,6 +47,7 @@ sealed interface Route {
     data class Monitor(val server: Long) : Route
     data class EditServer(val server: Long?) : Route
     class Files(val server: Long, first: Place) : Route { val places = Places(first) }
+    data class Drawer(val server: Long) : Route
     data class AddCheck(val server: Long, val template: Template? = null) : Route
     data class EditCheck(val server: Long, val check: Long?) : Route
 }
@@ -60,6 +61,12 @@ class Navigator {
 
     fun back() {
         if (stack.size > 1) stack.removeAt(stack.lastIndex)
+    }
+
+    /** From files and the drawer, however deep. */
+    fun toTerminal() {
+        val at = stack.indexOfLast { it is Route.Terminal }
+        if (at < 0) back() else while (stack.size > at + 1) stack.removeAt(stack.lastIndex)
     }
 
     /** Terminal and monitor of a server are two sides of one place: going back leaves both. */
@@ -85,6 +92,7 @@ fun AppRoot(app: SshPalApp, nav: Navigator) {
                 is Route.Monitor -> MonitorScreen(app, nav, route.server)
                 is Route.EditServer -> EditServerScreen(app, nav, route.server)
                 is Route.Files -> FilesScreen(app, nav, route.server, route.places)
+                is Route.Drawer -> DrawerScreen(app, nav, route.server)
                 is Route.AddCheck -> AddCheckScreen(app, nav, route.server, route.template)
                 is Route.EditCheck -> EditCheckScreen(app, nav, route.server, route.check)
             }
