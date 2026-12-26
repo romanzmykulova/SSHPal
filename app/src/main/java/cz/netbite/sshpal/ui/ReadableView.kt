@@ -18,6 +18,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -257,7 +258,7 @@ fun LinkDialog(address: String, onClose: () -> Unit) {
         },
         confirmButton = { if (real != null) Button({ onClose(); openWeb(context, real) }, Modifier.testTag("link-open")) { Text(stringResource(R.string.link_open)) } },
         dismissButton = {
-            Row {
+            FlowRow(horizontalArrangement = Arrangement.End) {
                 TextButton({ onClose(); copyPrivately(context, real ?: address) }) { Text(stringResource(R.string.link_copy)) }
                 TextButton(onClose) { Text(stringResource(R.string.cancel)) }
             }

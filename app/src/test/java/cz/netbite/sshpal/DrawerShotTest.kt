@@ -247,6 +247,7 @@ class DrawerShotTest {
         connect()
         val c = app.connections.get(server)
         val field = c.javaClass.getDeclaredField("tmux").apply { isAccessible = true }
+        until("its own screen landed") { names().size == 5 }
         rule.runOnUiThread { drawer.clear() }
         val before = drawer.things.value
         field.set(c, (field.get(c) as cz.netbite.sshpal.term.Tmux).at(cz.netbite.sshpal.term.TmuxPlace("/tmp/tmux-7/default", 7, "eva")))
