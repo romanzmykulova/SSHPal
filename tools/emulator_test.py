@@ -56,7 +56,8 @@ def matches(n, text=None, desc=None, tag=None, contains=None):
     a = n.attrib
     if text is not None and a.get("text") != text: return False
     if desc is not None and a.get("content-desc") != desc: return False
-    if tag is not None and a.get("resource-id", "").split("/")[-1] != tag: return False
+    # A tag may be a path itself.
+    if tag is not None and a.get("resource-id", "") != tag and not a.get("resource-id", "").endswith(":id/" + tag): return False
     if contains is not None and contains not in a.get("text", "") and contains not in a.get("content-desc", ""): return False
     return True
 
