@@ -293,6 +293,14 @@ class SetupTest {
         assertEquals("nor what an earlier attempt printed", null, SignIn.read(Agent.Claude, SignIn.heading(Agent.Claude) + "\n$claude\n" + SignIn.heading(Agent.Claude) + "\n", 48).page)
     }
 
+    /** What Grok Build really printed on the throwaway machine, December 2026. */
+    @Test fun saysWhenAWayHasToBeChosenFirst() {
+        val ways = "Choose a sign-in method\n▶ Sign in with Grok Build\n  Sign in with Grok\nSelect ↑/↓ | Continue Enter | Cancel Esc\n"
+        assertEquals(SignIn(null, null, choose = true), seen(Agent.Grok, ways))
+        assertEquals("then its page counts", SignIn("https://accounts.x.ai/device", "ABCD-EFGH"), seen(Agent.Grok, ways + "https://accounts.x.ai/device\nCode: ABCD-EFGH\n"))
+        assertFalse(seen(Agent.Claude, "Opening browser to sign in…\n").choose)
+    }
+
     @Test fun joinsAnAddressTheProgramBrokeItself() {
         val whole = "https://claude.ai/oauth/authorize?code=true&client_id=EXAMPLE&response_type=code&state=" + "x".repeat(40)
         assertEquals(whole, seen(Agent.Claude, whole.chunked(48).joinToString("\n") + "\n\nPaste code here").page)

@@ -40,6 +40,11 @@ for agent in Claude Codex Antigravity Grok; do
     done
     # The page and the code come a moment after the heading.
     sleep 20
+    # Some ask first in which way: the one marked already, only to see the page that comes then.
+    if buddy "tmux -u capture-pane -p -t main" | grep -qi 'sign-in method'; then
+      say notice "$agent, round $round, asks first: $(buddy "tmux -u capture-pane -p -t main" | sed -n '/^== Signing in/,$p' | grep . | head -n 12)"
+      buddy "tmux send-keys -t main Enter"; sleep 15
+    fi
     buddy "tmux -u capture-pane -p -J -S -3000 -t main" > "$pane"
     state=$(buddy "cat $file.state")
     if [ "$state" = "at SignIn" ]; then say notice "$agent, round $round, $(($(date +%s) - began)) s: $(sed -n '/^== Signing in/,$p' "$pane" | grep . | head -n 25)"

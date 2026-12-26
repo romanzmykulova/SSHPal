@@ -154,6 +154,7 @@
     <string name="sign_in_about">With your own account, on %1$s\'s own page. VPSBuddy never sees your password.</string>
     <string name="sign_in_codex">First switch on “device code login” in ChatGPT, under Settings, Security.</string>
     <string name="sign_in_no_page">The page appears here as soon as %1$s prints it above.</string>
+    <string name="sign_in_choose">%1$s asks above how you want to sign in. Choose with ↑ and ↓ for the account you have, then press Enter. Its page appears here after that.</string>
     <string name="sign_in_open">Open the sign-in page</string>
     <string name="sign_in_paste">Paste the code</string>
     <string name="sign_in_copy_open">Copy the code and open the page</string>

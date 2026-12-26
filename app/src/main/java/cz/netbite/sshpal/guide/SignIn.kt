@@ -4,11 +4,17 @@ import java.net.URI
 import java.net.URLDecoder
 
 /** What an agent printed for the person who signs in: the maker's page and, with some, a code to enter there. */
-data class SignIn(val page: String?, val code: String?) {
+data class SignIn(
+    val page: String?, val code: String?,
+    /** It first asks in which way, and only the person knows which account he has. */
+    val choose: Boolean = false,
+) {
     companion object {
         private val ADDRESS = Regex("https://[!-~&&[^\"'<>`\\\\^{|}]]+")
         private val REST = Regex("\\s{0,4}[A-Za-z0-9%&=_.~/?#+:-]+\\s*")
         private val CODE = Regex("(?<![A-Za-z0-9/=_-])[A-Z0-9]{4,5}-[A-Z0-9]{4,6}(?![A-Za-z0-9_-])")
+
+        private val WAYS = Regex("(?i)\\b(choose|select)\\b.*\\bsign-?in method\\b")
 
         /** Printed by the setup script right before; older text of the window does not count. */
         fun heading(agent: Agent) = "== Signing in to ${agent.label}"
@@ -33,7 +39,8 @@ data class SignIn(val page: String?, val code: String?) {
                 }.toList()
             }
             val code = if (agent.codeComesBack) null else lines.map { ADDRESS.replace(it, " ") }.flatMap { l -> CODE.findAll(l).map { it.value } }.lastOrNull()
-            return SignIn(pages.lastOrNull { isMakers(agent, it) }, code)
+            val page = pages.lastOrNull { isMakers(agent, it) }
+            return SignIn(page, code, choose = page == null && lines.any(WAYS::containsMatchIn))
         }
 
         /** Only the maker's own sign-in pages: a server could print any address, also one that looks alike. */

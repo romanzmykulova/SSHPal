@@ -174,7 +174,7 @@ private fun SignInPanel(agent: Agent, seen: SignIn?, said: Int?, onOpen: (String
     if (agent == Agent.Codex) Text(stringResource(R.string.sign_in_codex), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.status.warn)
     val page = seen?.page
     val code = seen?.code
-    if (page == null) Words(stringResource(R.string.sign_in_no_page, agent.label))
+    if (page == null) Words(stringResource(if (seen?.choose == true) R.string.sign_in_choose else R.string.sign_in_no_page, agent.label))
     if (!agent.codeComesBack && code != null) Surface(shape = Rounded, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
         SelectionContainer {
             Text(code, Modifier.padding(10.dp).testTag("sign-in-code"), style = TextStyle(fontFamily = Mono, fontSize = 24.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, letterSpacing = 1.5.sp))

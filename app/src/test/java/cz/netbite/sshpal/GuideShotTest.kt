@@ -159,6 +159,7 @@ class GuideShotTest {
         panel("g22-stopped", SetupState(run, Progress(SetupStep.Install, Stop.Download, false)))
         panel("g23-sign-in", SetupState(run, Progress(SetupStep.SignIn, null, false), SignIn("https://claude.ai/oauth/authorize", null)), R.string.sign_in_no_code)
         panel("g24-sign-in-code", SetupState(run.copy(agent = Agent.Codex), Progress(SetupStep.SignIn, null, false), SignIn("https://auth.openai.com/codex/device", "K7QM-2XRDT")))
+        panel("g24-sign-in-choose", SetupState(run.copy(agent = Agent.Grok), Progress(SetupStep.SignIn, null, false), SignIn(null, null, choose = true)))
         panel("g25-jobs", SetupState(run.copy(phase = Run.Phase.Jobs)))
         val ask = Request("web-server.sh", "# Installs the web server nginx, so that your page shows on the normal address.\napt-get update\napt-get install -y nginx\ninstall -d -o buddy /var/www/buddy")
         under("g30-waiting") { WaitingPanel(ask) {} }
