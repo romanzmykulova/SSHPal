@@ -28,8 +28,6 @@
     <string name="locked">VPSBuddy is locked</string>
     <string name="unlock">Unlock</string>
     <string name="unlock_title">Unlock VPSBuddy</string>
-    <string name="no_servers">No server yet</string>
-    <string name="no_servers_text">Add a Linux server you can reach over SSH. You need its address, a user name, and a key or a password. The app can make the key for you.</string>
     <string name="add_server">Add server</string>
     <string name="edit_server">Server</string>
     <string name="state_connected">Connected</string>

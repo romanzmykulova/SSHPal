@@ -1,0 +1,119 @@
+package cz.netbite.sshpal.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import cz.netbite.sshpal.R
+import cz.netbite.sshpal.SshPalApp
+import cz.netbite.sshpal.guide.Errand
+import cz.netbite.sshpal.guide.Request
+import cz.netbite.sshpal.term.ServerConnection
+import cz.netbite.sshpal.ui.theme.MonoSmall
+import cz.netbite.sshpal.ui.theme.status
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** What an agent asks the administrator for, word by word, before it may run. */
+data class RequestRoute(val server: Long, val request: Request) : Route
+
+@Composable
+fun RequestScreen(app: SshPalApp, nav: Navigator, route: RequestRoute) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    RequestPage(
+        route.request, busy, failed, nav::back,
+        onYes = {
+            busy = true
+            failed = false
+            scope.launch {
+                val admin = app.requests.agree(route.server, route.request)
+                if (admin != null) nav.show(Route.Terminal(admin)) else { busy = false; failed = true }
+            }
+        },
+        onNo = { busy = true; scope.launch { app.requests.refuse(route.server, route.request); nav.back() } },
+    )
+}
+
+@Composable
+fun RequestPage(request: Request, busy: Boolean, failed: Boolean, onBack: () -> Unit, onYes: () -> Unit, onNo: () -> Unit) = GuidePage(
+    stringResource(R.string.request_title), request.name, onBack,
+    bottom = {
+        if (!request.hides) MainButton(stringResource(R.string.request_yes), Modifier.testTag("request-yes"), enabled = !busy, onClick = onYes)
+        QuietButton(stringResource(R.string.request_no), Modifier.testTag("request-no"), onNo)
+    },
+) {
+    if (failed) NoteCard(stringResource(R.string.request_failed), stringResource(R.string.request_failed_about), color = MaterialTheme.status.bad)
+    if (request.why.isNotBlank()) {
+        Text(stringResource(R.string.request_says), style = MaterialTheme.typography.titleSmall)
+        Quiet(request.why)
+    }
+    if (request.hides) NoteCard(stringResource(R.string.request_hides), stringResource(R.string.request_hides_about), color = MaterialTheme.status.bad)
+    else NoteCard(stringResource(R.string.request_care), stringResource(R.string.request_care_about))
+    Surface(shape = Rounded, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
+        SelectionContainer { Text(request.text, Modifier.padding(12.dp).testTag("request-text"), style = MonoSmall) }
+    }
+}
+
+/** Under the terminal: what waits for a yes at the agent's server, and how an agreed one went at the administrator's. */
+@Composable
+fun RequestsUnderTerminal(app: SshPalApp, nav: Navigator, serverId: Long, connection: ServerConnection) {
+    val waiting by app.requests.waiting(serverId).collectAsStateWithLifecycle()
+    val errand by app.requests.errand(serverId).collectAsStateWithLifecycle()
+    val link by connection.state.collectAsStateWithLifecycle()
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(serverId) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                if (connection.state.value.hasLink) {
+                    app.requests.look(serverId)
+                    app.requests.check(serverId)
+                }
+                delay(if (errand != null) 2_000 else 8_000)
+            }
+        }
+    }
+    if (!link.hasLink) return
+    errand?.let { e -> ErrandPanel(e) { app.requests.done(serverId); nav.show(Route.Terminal(e.agentsServer)) } }
+        ?: waiting.firstOrNull()?.let { r -> WaitingPanel(r) { nav.open(RequestRoute(serverId, r)) } }
+}
+
+@Composable
+fun WaitingPanel(request: Request, onOpen: () -> Unit) = UnderPanel(stringResource(R.string.request_title), null) {
+    Words(request.why.ifBlank { request.name })
+    Button(onOpen, Modifier.testTag("request-open")) { Text(stringResource(R.string.request_look)) }
+}
+
+@Composable
+fun ErrandPanel(errand: Errand, onBack: () -> Unit) = UnderPanel(
+    when (errand.exit) {
+        null -> stringResource(R.string.errand_runs)
+        0 -> stringResource(R.string.errand_done)
+        else -> stringResource(R.string.errand_failed)
+    },
+    null, if ((errand.exit ?: 0) == 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.status.warn,
+) {
+    Words(stringResource(if (errand.exit == null) R.string.errand_runs_about else R.string.errand_done_about))
+    if (errand.exit != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onBack, Modifier.testTag("errand-back")) { Text(stringResource(R.string.errand_back)) } }
+}

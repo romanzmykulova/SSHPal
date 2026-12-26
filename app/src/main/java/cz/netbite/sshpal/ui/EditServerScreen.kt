@@ -83,11 +83,13 @@ fun EditServerScreen(app: SshPalApp, nav: Navigator, id: Long?) {
             EditServerForm(
                 original, hasKey, publicKey,
                 Modifier.padding(padding),
+                onGuide = { nav.open(GuideRoute.Start) },
                 onCopy = { copyPrivately(context, it) },
                 onShare = { shareText(context, it) },
             ) { server, privateKey, passphrase, newPublic ->
                 scope.launch {
                     val saved = app.repository.save(server)
+                    if (original == null) app.setups.added(saved)
                     if (privateKey != null) {
                         withContext(Dispatchers.IO) {
                             app.repository.keys.savePrivateKey(saved, privateKey, passphrase)
@@ -111,6 +113,7 @@ fun EditServerScreen(app: SshPalApp, nav: Navigator, id: Long?) {
             scope.launch {
                 original?.let {
                     app.connections.forget(it.id)
+                    app.setups.forget(it.id)
                     app.repository.delete(it)
                 }
                 nav.show(Route.Servers)
@@ -129,6 +132,7 @@ fun EditServerForm(
     modifier: Modifier = Modifier,
     onCopy: (String) -> Unit = {},
     onShare: (String) -> Unit = {},
+    onGuide: () -> Unit = {},
     onSave: (WorkspaceEntity, privateKey: String?, passphrase: String?, publicKey: String?) -> Unit,
 ) {
     val context = LocalContext.current
@@ -158,6 +162,7 @@ fun EditServerForm(
         modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (original == null) TextButton(onGuide, Modifier.testTag("guide")) { Text(stringResource(R.string.guide_step_by_step)) }
         PlainField(host, { host = it }, stringResource(R.string.address), Modifier.testTag("host"), placeholder = "server.example.com")
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PlainField(user, { user = it }, stringResource(R.string.user), Modifier.weight(1f).testTag("user"), placeholder = "root")

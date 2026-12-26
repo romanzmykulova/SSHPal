@@ -1,0 +1,174 @@
+package cz.netbite.sshpal.guide
+
+import java.security.MessageDigest
+
+/** One thing setup does, for the list the person says yes to. */
+enum class SetupStep { Tools, User, KeepRunning, Note, Install, SignIn }
+
+/** Why a step stopped, as the script reports it. */
+enum class Stop { Packages, User, Key, Download, Installer, Memory, Missing, SignIn, Interrupted, Other }
+
+/** How far the script is, by its own word. */
+data class Progress(val step: SetupStep?, val stop: Stop?, val done: Boolean) {
+    companion object {
+        /** @param text the answer to [Setup.ask]; null: it has not begun */
+        fun read(text: String): Progress? {
+            val lines = text.trim().lines()
+            val words = lines.first().split(' ').takeIf { it.size in 1..3 } ?: return null
+            val step = SetupStep.entries.firstOrNull { it.name == words.getOrNull(1) }
+            return when (words[0]) {
+                "at" -> step?.let { Progress(it, Stop.Interrupted.takeIf { "idle" in lines.drop(1) }, false) }
+                "stopped" -> Progress(step, Stop.entries.firstOrNull { it.name == words.getOrNull(2) } ?: Stop.Other, false)
+                "done" -> Progress(null, null, true)
+                else -> null
+            }
+        }
+    }
+}
+
+/**
+ * What setup does, as two scripts: [admin] prepares the server as its administrator and is missing when there is nothing
+ * to prepare; [agent] runs as the user the agent will work as, and alone fetches anything of the maker's. What the person
+ * reads on the screen is exactly what runs.
+ */
+data class Setup(val agent: Agent, val steps: List<SetupStep>, val user: String, val ownUser: Boolean, val admin: String?, val asAgent: String) {
+
+    val shown: String get() = listOfNotNull(admin, asAgent).joinToString("\n\n")
+
+    companion object {
+        /** Holds the scripts and how far they are; in the home folder of whoever runs them. */
+        const val FOLDER = ".vpsbuddy"
+
+        /** @param publicLine opens the agent's own user for this phone */
+        fun plan(look: ServerLook, agent: Agent, ownUser: Boolean, publicLine: String?): Setup {
+            val own = ownUser && look.admin != Admin.None && publicLine != null
+            val tools = !look.tmux || !look.curl
+            val steps = buildList {
+                if (tools) add(SetupStep.Tools)
+                if (own) { add(SetupStep.User); add(SetupStep.KeepRunning); add(SetupStep.Note) }
+                add(SetupStep.Install)
+                add(SetupStep.SignIn)
+            }
+            return Setup(
+                agent, steps, if (own) look.ownUser else look.user, own,
+                if (tools || own) adminScript(tools, look.ownUser.takeIf { own }, publicLine) else null, agentScript(agent),
+            )
+        }
+
+        /** The name carries the content: another script never takes the place of one that was read. */
+        fun fileOf(script: String) = "setup-" + MessageDigest.getInstance("SHA-256").digest(script.toByteArray()).take(6).joinToString("") { "%02x".format(it) } + ".sh"
+
+        /** Puts [script] on the server without running it. */
+        fun bring(script: String): String {
+            val file = fileOf(script)
+            // The quoted word cannot appear in a script made here.
+            return "umask 077; mkdir -p \"\$HOME/$FOLDER\" && cat > \"\$HOME/$FOLDER/$file\" <<'VPSBUDDY-END' && echo brought\n$script\nVPSBUDDY-END"
+        }
+
+        /** The one line typed into the terminal. */
+        fun line(script: String, sudo: Boolean) = (if (sudo) "sudo " else "") + "sh ~/$FOLDER/${fileOf(script)}"
+
+        /** Prints how far a script is, without changing anything. */
+        fun ask(script: String) = fileOf(script).let { "cat \"\$HOME/$FOLDER/$it.state\" 2>/dev/null && command -v pgrep >/dev/null 2>&1 && { pgrep -f $it >/dev/null || echo idle; }; :" }
+
+        private val HEAD = $$"""
+            state=$0.state
+            at() { echo "at $1" > "$state"; printf '\n== %s\n' "$2"; }
+            stopped() { echo "stopped $1 $2" > "$state"; printf '\n!! %s\nThe app says what you can do.\n' "$3"; exit 1; }
+        """.trimIndent()
+
+        private fun adminScript(tools: Boolean, user: String?, publicLine: String?): String = buildString {
+            append("#!/bin/sh\n# Prepares this server as its administrator. Running it again does no harm.\n\n")
+            append(
+                $$"""
+                # Works on by itself when the phone loses the connection; what it says is shown here and kept in a file.
+                if [ "$1" != go ]; then
+                  : > "$0.log"; chmod 600 "$0.log"
+                  setsid sh "$0" go > "$0.log" 2>&1 < /dev/null &
+                  tail -n +1 -f --pid=$! "$0.log"; exit
+                fi
+                """.trimIndent(),
+            )
+            append("\n").append(HEAD).append("\n")
+            append(": > \"\$state\"; chmod 644 \"\$state\"\n")
+            if (tools) append(
+                "\n" + $$"""
+                at Tools "Installing tmux, which keeps your work going when the phone is off, and curl, which downloads"
+                export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
+                # A new server is often busy updating itself: wait for it.
+                n=0
+                until apt-get update; do n=$((n + 1)); [ $n -lt 10 ] || { echo "Going on with the list that is there."; break; }; sleep 15; done
+                apt-get -o DPkg::Lock::Timeout=600 install -y tmux curl ca-certificates || stopped Tools Packages "The packages could not be installed."
+                """.trimIndent() + "\n",
+            )
+            if (user != null) {
+                append(
+                    "\n" + $$"""
+                    u=$$user
+                    at User "Making the user $u for the agent"
+                    has=$(getent passwd "$u" | cut -d: -f5 | cut -d, -f1)
+                    if ! getent passwd "$u" >/dev/null; then
+                      useradd -m -s /bin/bash -c '$${ServerLook.MARK}' -p '*' "$u" || stopped User User "The user $u could not be made."
+                    elif [ "$has" != '$${ServerLook.MARK}' ]; then stopped User User "A user $u is here already and is not the agent's."; fi
+                    # Everything in its folder is done as that user, never as the administrator.
+                    as_user() { runuser -u "$u" -- env -i HOME="$(getent passwd "$u" | cut -d: -f6)" PATH=/usr/local/bin:/usr/bin:/bin sh -s; }
+                    cd /
+                    as_user <<'KEY' || stopped User Key "The key of your phone could not be added."
+                    """.trimIndent() + "\n" + AuthorizedKeys.script(publicLine!!) + "\nKEY\n",
+                )
+                append(
+                    "\n" + $$"""
+                    at KeepRunning "Letting its work go on after you leave, also after a restart"
+                    if command -v loginctl >/dev/null 2>&1; then loginctl enable-linger "$u" || echo "This system does not offer it. Going on."; fi
+
+                    at Note "Leaving the agent a note about what it may do here"
+                    as_user <<'NOTE'
+                    [ -e "$HOME/AGENTS.md" ] || [ -e "$HOME/CLAUDE.md" ] || cat > "$HOME/AGENTS.md" <<'TEXT'
+                    """.trimIndent() + "\n" + NOTE + "\nTEXT\nNOTE\n",
+                )
+            }
+            append("\necho done > \"\$state\"\nprintf '\\nThe server is prepared.\\n'")
+        }
+
+        /** Read by all four agents from the folder they are started in. */
+        val NOTE = """
+            # About this server
+            You work as an ordinary user without administrator rights (no sudo). The person you work for may never have
+            used a terminal: explain in plain words, and ask before anything that costs money or cannot be undone.
+
+            Programs, files and services of your own go into this home folder; ports from 1024 up are open to you, and
+            `systemctl --user` keeps a service running.
+
+            When something needs the administrator (installing packages, ports 80 and 443, the firewall), do not try to
+            get around it. Write one shell script to `~/for-admin/<short-name>.sh`: the first line a comment that says in
+            one plain sentence what it does and why, then only the commands needed, safe to run twice. Tell the person that
+            it waits there. The app shows it to them; when they agree it runs as root, and what it printed is written to
+            `~/for-admin/<short-name>.result`. Never put passwords or keys into it.
+        """.trimIndent()
+
+        private fun agentScript(a: Agent): String = "#!/bin/sh\n# Installs ${a.label} for the user you see here, and starts signing in. Running it again does no harm.\n" + HEAD + "\n" + $$"""
+            p=$HOME/$${a.path}
+
+            at Install "Installing $${a.label} from $${a.maker}"
+            if [ -x "$p" ]; then echo "It is here already."; else
+              f=$(mktemp) || stopped Install Other "There is no room for a temporary file."
+              curl -fsSL --proto '=https' --retry 3 -o "$f" $${a.installer} || stopped Install Download "$${a.maker}'s installer could not be downloaded."
+              $${a.shell} "$f"; r=$?; rm -f "$f"
+              [ $r != 137 ] || stopped Install Memory "The server ran out of memory."
+              [ $r = 0 ] || stopped Install Installer "$${a.maker}'s installer stopped."
+              [ -x "$p" ] || stopped Install Missing "The installer finished, but $${a.label} is not where it should be."
+            fi
+
+            at SignIn "Signing in to $${a.label}, with your own account"
+            $${signIn(a)} || stopped SignIn SignIn "Nobody signed in."
+
+            echo done > "$state"
+            cd && exec "$p"
+        """.trimIndent()
+
+        private fun signIn(a: Agent): String {
+            val check = if (a.signedIn.isNotEmpty()) "\"\$p\" ${a.signedIn} >/dev/null 2>&1" else "[ -s \"\$HOME/.${a.program}/auth.json\" ]"
+            return "$check || \"\$p\" ${a.login}"
+        }
+    }
+}
