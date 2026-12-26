@@ -534,6 +534,48 @@ def _():
     tap(tag="to-terminal"); find(tag="terminal")
 
 
+
+@step("what an agent made lands in the drawer; a page in it runs nothing and asks nobody")
+def _():
+    import http.server, threading
+    heard = []
+    class Ear(http.server.BaseHTTPRequestHandler):
+        def do_GET(self): heard.append(self.path); self.send_response(204); self.end_headers()
+        def log_message(self, *a): pass
+    ear = http.server.ThreadingHTTPServer(("0.0.0.0", 0), Ear)
+    threading.Thread(target=ear.serve_forever, daemon=True).start()
+    made = f"{LAB}/home/made"; os.makedirs(made, exist_ok=True)
+    base = f"http://10.0.2.2:{ear.server_address[1]}"
+    with open(f"{made}/report.html", "w") as f:
+        f.write(f"<h1 id=a>Report of December</h1><script>document.getElementById('a').textContent='SCRIPT RAN'; new Image().src='{base}/script'</script>"
+                f"<img src='{base}/img'><link rel=stylesheet href='{base}/css'><iframe src='{base}/frame'></iframe><meta http-equiv=refresh content='0;url={base}/refresh'>")
+    with open(f"{made}/plan.md", "w") as f: f.write("# Plan\n\nCheck the **import**.\n")
+    with open(f"{made}/said", "w") as f: f.write("\u25cf Made made/report.html and made/plan.md\n")
+    time.sleep(2.5)
+    tmux("new-window", "-t", f"={phone()}:", "-n", "Agent", "-c", f"{LAB}/home", "bash -c 'clear; cat made/said; exec -a claude sleep 900'")
+    try:
+        find(seconds=40, contains="new things"); shot("drawer-landed")
+        tap(tag="drawer"); find(tag="thing:report.html"); time.sleep(1); shot("drawer")
+        tap(tag="thing:plan.md"); find(tag="markdown"); find(contains="Check the import"); shot("drawer-markdown")
+        shell("input keyevent 4"); time.sleep(0.8)
+        tap(tag="thing:report.html"); find(contains="Report of December"); time.sleep(4); shot("drawer-page")
+        assert not there(contains="SCRIPT RAN"), "the page ran a script"
+        assert not heard, f"the page asked for {heard}"
+        # The ear itself works, or the silence says nothing.
+        shell(f"echo -e 'GET /known HTTP/1.0\\r\\n\\r' | nc -w 2 10.0.2.2 {ear.server_address[1]}")
+        assert heard == ["/known"], f"the test cannot hear: {heard}"
+        shell("input keyevent 4"); time.sleep(0.8)
+        tap(tag="more:plan.md"); tap(tag="thing-comment"); tap(tag="comment"); type_text("shorter please"); time.sleep(0.5)
+        shell("input keyevent 4"); time.sleep(0.6)
+        tap(text="Write it"); find(contains="shorter please"); time.sleep(1); shot("drawer-comment")
+        assert "shorter" not in pane(), "sent by itself"
+        # Takes the message away again and closes its field.
+        n = find(tag="composer"); x, y = middle(n); shell(f"input tap {x} {y}"); shell("input keyevent 123"); shell("input keyevent " + " ".join(["67"] * 120)); time.sleep(0.5)
+        tap(desc="Write a message")
+    finally:
+        ear.shutdown(); tmux("kill-window", "-t", "=work:Agent"); time.sleep(1)
+
+
 @step("a file for the agent is uploaded and its path is typed, not sent")
 def _():
     folder = f"/tmp/sshpal-{os.getuid()}"

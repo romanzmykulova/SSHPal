@@ -5,8 +5,8 @@ import java.net.URLDecoder
 /** What one pane shows, as `capture-pane -e -J` prints it. */
 data class Seen(val text: String, val width: Int, val folder: String, val home: String, val shell: Boolean)
 
-/** How a path was named: an agent wrote the file, spoke of it, or only looked at it or changed it. */
-enum class Named { Made, Said, Looked }
+/** How a path was named: an agent wrote the file, or spoke of it. What it only looked at does not count: that is mostly its own screenshots. */
+enum class Named { Made, Said }
 
 /** [files] may or may not exist: the server decides. [edited] were changed in place, so they are sources. */
 data class Hints(val files: Map<String, Named>, val links: List<String>, val edited: Set<String>)
@@ -18,6 +18,7 @@ data class Hints(val files: Map<String, Named>, val links: List<String>, val edi
 object Finder {
     private const val LIMIT = 150
     private const val LONGEST = 2000
+    private const val MARGIN = 4
 
     private data class Mark(val from: Int, val to: Int, val target: String)
     private class Line(val text: String, val marks: List<Mark>)
@@ -31,10 +32,11 @@ object Finder {
     private val RESULT = Regex("""^\s*[⎿└]""")
     private val NUMBERED = Regex("""^\s*\d+\s+[+-]?(\s|$)|^\s*[+-]\s?\S.*$|^\s*\d+\s*[│|]""")
     private const val PART = """[^\s"'`<>|*?()\[\]{},;:…=/]"""
+    private const val STEP = """[^\s"'`<>|*?()\[\]{},;:…=]"""
     private const val BEFORE = """(?<![^\s"'`<>|*?()\[\]{},;:=])"""
-    private val AFTER = """\.(?:${Sort.ENDINGS})(?![\p{L}\p{N}_/-])"""
-    private val PATH = Regex("$BEFORE(?:$PART|/)*?$PART$AFTER", RegexOption.IGNORE_CASE)
-    private val SPACED = Regex("$BEFORE$PART*/(?:$PART|/)*(?: $PART+){1,5}$AFTER", RegexOption.IGNORE_CASE)
+    private val AFTER = """\.(?:${Sort.ENDINGS})(?![\p{L}\p{N}_/-]|\.[\p{L}\p{N}])"""
+    private val PATH = Regex("$BEFORE$STEP*?$PART$AFTER", RegexOption.IGNORE_CASE)
+    private val SPACED = Regex("$BEFORE$STEP*/$STEP*(?: $PART+){1,5}$AFTER", RegexOption.IGNORE_CASE)
     private val WEB = Regex("""https?://[^\s"'`<>|\\^{}…]+""", RegexOption.IGNORE_CASE)
 
     /** Notes every repository has; an agent that changes one makes nothing for the person. */
@@ -49,14 +51,9 @@ object Finder {
         fun file(raw: String, how: Block) {
             val path = absolute(raw, seen) ?: return
             if (how == Block.Edited) { edited += path; return }
-            val named = when (how) {
-                Block.Wrote -> Named.Made
-                Block.Speech -> Named.Said
-                else -> Named.Looked
-            }
+            val named = if (how == Block.Wrote) Named.Made else Named.Said
             val sort = Sort.of(path)
             if (sort == Sort.Other || Off.limits(path)) return
-            if (named == Named.Looked && (sort.alsoSource || sort == Sort.Archive)) return
             if (sort == Sort.Text && named != Named.Made && HOUSEKEEPING.matches(path.substringAfterLast('/'))) return
             // A listing in a shell names everything there is; a program that made something says where.
             if (seen.shell && '/' !in raw) return
@@ -95,7 +92,7 @@ object Finder {
         while (i < lines.size) {
             val line = lines[i]
             val how = blocks[i]
-            if (how == Block.Person || how == Block.Content) { i++; continue }
+            if (how == Block.Person || how == Block.Content || how == Block.Looked) { i++; continue }
             for (mark in line.marks) {
                 val target = mark.target
                 if (target.startsWith("file://", true)) decoded(target)?.let { file(it, how) }
@@ -110,11 +107,8 @@ object Finder {
                 SPACED.findAll(plain).forEach { file(it.value, how) }
             }
             if (how == Block.Speech && !seen.shell) WEB.findAll(own).forEach { m ->
-                val next = lines.getOrNull(i + 1)?.text?.trimStart()?.takeWhile { !it.isWhitespace() }.orEmpty()
-                val atEdge = m.range.last == own.trimEnd().lastIndex && own.trimEnd().length >= seen.width - 1 && next.isNotEmpty()
-                // Whether the next word belongs to it nobody can say; a wrong address is worse than a missed one.
-                if (!atEdge) web(m.value)?.let(links::add)
-                else if (next.any { it in "/?=&%#" || it.isDigit() }) web(m.value + next)?.let(links::add)
+                val whole = if (m.range.last < own.trimEnd().lastIndex) m.value else goesOn(m.value, lines, blocks, i, seen.width)
+                whole?.let(::web)?.let(links::add)
             }
             i++
         }
@@ -146,6 +140,26 @@ object Finder {
             out += text
         }
         return out
+    }
+
+    /**
+     * An address that ends where its line ends may go on in the next ones, and no server can be asked which it is. Null
+     * when nobody can tell: a wrong address is worse than a missed one.
+     */
+    private fun goesOn(begin: String, lines: List<Line>, blocks: List<Block>, at: Int, width: Int): String? {
+        var address = begin
+        for (n in at..at + 40) {
+            val length = lines[n].text.trimEnd().length
+            // Some programs keep a small margin.
+            if (length < width - MARGIN && !address.endsWith("-")) return address
+            val next = lines.getOrNull(n + 1)?.text?.trim().orEmpty()
+            if (next.isEmpty() || blocks[n + 1] != blocks[at] || SPEECH.containsMatchIn(lines[n + 1].text)) return address
+            val word = next.takeWhile { !it.isWhitespace() }
+            if (!address.endsWith("-") && word.trimEnd('.', ',', ';', ':', ')').none { it in "/?=&%#-_." || it.isDigit() }) return null
+            address += word
+            if (word.length < next.length) return address
+        }
+        return null
     }
 
     private fun read(raw: String): Line {

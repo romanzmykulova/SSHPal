@@ -7,8 +7,8 @@
     </plurals>
     <string name="drawer_fresh">New</string>
     <string name="drawer_empty">Nothing here yet</string>
-    <string name="drawer_empty_text">Pictures, pages, documents and links that an agent names in the open window appear here while you look at the terminal. The app cannot see what has scrolled away.</string>
-    <string name="drawer_empty_ask">The surest way: tell the agent to put files for you into one folder. Whatever is new there appears here too.</string>
+    <string name="drawer_empty_text">What an agent names in the open window appears here: pictures, pages, documents, links. What has scrolled away is not seen.</string>
+    <string name="drawer_empty_ask">Surest is one folder for you: whatever the agent puts there appears here too.</string>
     <string name="drawer_ask">Ask the agent for files</string>
     <string name="drawer_ask_about">Writes the request into the message field. You send it.</string>
     <string name="drawer_ask_text">Please put every file that is meant for me (pictures, HTML, Markdown, PDF, tables) into the folder %1$s, make it if it is missing, and tell me the full path of each one.</string>

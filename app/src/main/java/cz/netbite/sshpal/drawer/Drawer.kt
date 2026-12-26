@@ -66,7 +66,6 @@ class Drawer(private val context: Context, val desk: Desk, private val settings:
     val notHere: StateFlow<Pair<String, String>?> = _notHere.asStateFlow()
 
     private val lock = Mutex()
-    private var home: String? = null
     private var sums = HashMap<String, String>()
 
     /** When a path was last asked for, on the phone's clock. */
@@ -99,7 +98,7 @@ class Drawer(private val context: Context, val desk: Desk, private val settings:
         val said = connection.exec(PaneLook.script(place, window, sums[window].orEmpty(), nonce)) ?: return@withLock
         val seen = PaneLook.parse(said.output, nonce) ?: return@withLock
         if (connection.place != place) return@withLock
-        val home = home ?: desk.files.home().also { home = it }
+        val home = seen.home
         val label = connection.windows.value.firstOrNull { it.id == window }?.label.orEmpty().take(80)
         val fresh = seen.panes
         val clock = System.nanoTime() / 1_000_000
@@ -152,8 +151,11 @@ class Drawer(private val context: Context, val desk: Desk, private val settings:
     private suspend fun agreed(home: String, seen: PanesSeen): List<Thing> {
         val clock = System.nanoTime() / 1_000_000
         if (folderAt != 0L && clock - folderAt < FOLDER_PACE) return emptyList()
-        val folder = Paths.join(home, FOLDER)
-        val it = desk.files.find(listOf(folder))[folder]
+        val named = Paths.join(home, FOLDER)
+        val there = desk.files.find(listOf(home, named))
+        val it = there[named]
+        // The home folder may lie behind a link, the agreed one may not.
+        val folder = Paths.join(there[home]?.real ?: return emptyList(), FOLDER)
         // Every other look reads it anyway: a file changed in place does not change its folder.
         val due = it != null && (it.changed != folderChanged || clock - folderAt > 4 * FOLDER_PACE)
         folderAt = clock

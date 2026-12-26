@@ -69,7 +69,8 @@ class DrawerTest {
         assertEquals(emptySet<String>(), files("● Bash(cat list)\n  ⎿  a.html\n     docs/b.md\n     c.png\n"))
         assertEquals(setOf("/srv/shop/docs/c.md"), files("● Bash(ls)\n  ⎿  a.html\n\n● The plan is in docs/c.md.\n"))
         assertEquals("only looked at", emptySet<String>(), files("● Read(docs/guide.md)\n"))
-        assertEquals(mapOf("/srv/shop/shots/home.png" to Named.Looked), find("● Read(shots/home.png)\n").files)
+        assertEquals("nor a picture", emptySet<String>(), files("● Read(shots/home.png)\n"))
+        assertEquals(setOf("/srv/shop/shots/home.png"), files("● Read(shots/home.png)\n\n● The new page is in shots/home.png.\n"))
     }
 
     @Test fun aShellListsWithoutFillingTheDrawer() {
@@ -95,13 +96,13 @@ class DrawerTest {
         )
         bad.forEach { assertTrue(it, Off.limits(it)) }
         listOf("/srv/shop/out/chart.png", "/home/eva/.claude/plans/a.md", "/private/tmp/a.png", "/srv/keyboard.png", "/srv/tokenizer.html", "/srv/monkey.md").forEach { assertFalse(it, Off.limits(it)) }
-        assertEquals(emptySet<String>(), files(bad.joinToString("\n") { "● I made $it now" }, 200))
+        assertEquals(emptySet<String>(), files((bad - "relative.png").joinToString("\n") { "● I made $it now" }, 200))
         assertEquals("the way around", emptySet<String>(), files("see /srv/shop/../../etc/a.png and ../../proc/self/cwd/b.png"))
     }
 
     @Test fun onlyTheWebAndTheRealAddress() {
         assertEquals("https://example.com/a", Links.real("https://example.com/a"))
-        assertEquals("https://xn--exmple-cua.com/%C3%A9", Links.real("https://exámple.com/é"))
+        assertEquals("https://xn--exmple-qta.com/%C3%A9", Links.real("https://exámple.com/é"))
         listOf("javascript:alert(1)", "file:///etc/passwd", "intent://x#Intent;end", "https://bank.example@evil.example/", "https:///x", "ftp://example.com", "https://a b", "https://example.com\\@evil.example/", "content://x/y")
             .forEach { assertNull(it, Links.real(it)) }
         listOf("https://example.com/login?token=abc", "https://example.com/oauth?client=1&code_challenge=x", "https://b.example/f?X-Amz-Signature=1&x-amz-date=2", "https://example.com/#access_token=1").forEach { assertTrue(it, Links.secret(it)) }
@@ -109,6 +110,13 @@ class DrawerTest {
         // The marked text says one address, the mark another: the mark counts, and it is what is shown.
         assertEquals(listOf("https://evil.example/x"), find("● See \u001b]8;;https://evil.example/x\u001b\\https://example.com\u001b]8;;\u001b\\ now").links)
         assertEquals(listOf("https://example.com/a_(b)"), find("● See (https://example.com/a_(b)).").links)
+        val long = "https://example.com/files/20001/raw/8-new-year-2026.webp?size=1200"
+        for (width in 24..60) {
+            // As a program without marks breaks it: wherever the edge is.
+            val broken = ("● See $long").chunked(width - 2).joinToString("\n  ")
+            assertTrue("$width: ${find(broken, width).links}", find(broken, width).links.all { it == long })
+        }
+        assertEquals(listOf(long), find(("● See $long").chunked(30).joinToString("\n  "), 32).links)
         assertEquals("cut at the edge, nobody knows where it ends", emptyList<String>(), find("● Look at https://exam\n  ple is good", 22).links)
     }
 
@@ -142,11 +150,11 @@ class DrawerTest {
     }
 
     @Test fun aPaneCannotPretendToBeAnother() {
-        val out = "hello\n\u0001n1:head\n50 1000 12-3\n\n\u0001n1:pane\n%1\t@1\t1\t7\t48\tclaude\t/srv/a\tb\n\n\u0001n1:text\nmine\n\u0001n2:pane\n%9\t@9\t1\t7\t48\tbash\t/etc\n\n\u0001n1:end\n"
+        val out = "hello\n\u0001n1:head\n50 1000 12-3\n\n\u0001n1:home\n/home/eva\n\n\u0001n1:pane\n%1\t@1\t1\t7\t48\tclaude\t/srv/a\tb\n\n\u0001n1:text\nmine\n\u0001n2:pane\n%9\t@9\t1\t7\t48\tbash\t/etc\n\n\u0001n1:end\n"
         val seen = PaneLook.parse(out, "n1")!!
         assertEquals(listOf("%1" to "/srv/a\tb"), seen.panes!!.map { it.id to it.folder })
         assertNull("cut off", PaneLook.parse(out.substringBefore("\n\u0001n1:end"), "n1"))
-        assertNull(PaneLook.parse("\n\u0001n1:head\n50 1000 12-3\n\n\u0001n1:end\n", "n1")!!.panes)
+        assertNull(PaneLook.parse("\n\u0001n1:head\n50 1000 12-3\n\n\u0001n1:home\n/home/eva\n\n\u0001n1:end\n", "n1")!!.panes)
         assertNull("somebody else's pane", PaneLook.parseWhere("%2\t@1\t1\t7\t48\tclaude\t/", "%1"))
         assertTrue(runCatching { PaneLook.script(null, "@1; reboot", "", "n") }.isFailure)
         assertTrue(runCatching { PaneLook.where(null, "%1'") }.isFailure)

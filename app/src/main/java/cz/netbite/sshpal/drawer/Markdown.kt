@@ -19,8 +19,7 @@ object Markdown {
     private val ITEM = Regex("""^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$""")
     private val BOX = Regex("""^\[([ xX])]\s+(.*)$""")
     private val FENCE = Regex("""^\s*(`{3,}|~{3,})(.*)$""")
-    private val RULE = Regex("""^ {0,3}([-*_])(\s*\1){2,}\s*$""")
-    private val DIVIDER = Regex("""^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$""")
+    private val DASHES = Regex("""^:?-+:?$""")
     private val BITS = Regex(
         """\\([\\`*_{}\[\]()#+.!|~>-])|(`+)(.+?)\2(?!`)|!\[([^\]]{0,500})]\(([^)\s]{0,2000})[^)]{0,500}\)|\[([^\]]{1,500})]\(<?([^)>\s]{0,2000})>?(?:\s+"[^"]{0,500}")?\)|<(https?://[^>\s]{1,2000})>|(https?://[^\s<>)\]]{1,2000})|\*\*(?=\S)([^*]{1,2000}?)\*\*|(?<!\w)__(?=\S)([^_]{1,2000}?)__(?!\w)|\*(?=\S)([^*]{1,2000}?)\*|(?<!\w)_(?=\S)([^_]{1,2000}?)_(?!\w)|~~(?=\S)([^~]{1,2000}?)~~""",
     )
@@ -47,7 +46,7 @@ object Markdown {
                 }
                 line.isBlank() -> close()
                 heading != null -> { close(); out += Part.Heading(heading.groupValues[1].length, bits(heading.groupValues[2])) }
-                RULE.matches(line) -> { close(); out += Part.Rule }
+                rule(line) -> { close(); out += Part.Rule }
                 line.trimStart().startsWith(">") -> {
                     close()
                     val quote = mutableListOf<String>()
@@ -55,7 +54,7 @@ object Markdown {
                     out += Part.Quote(bits(quote.joinToString(" ").trim()))
                     continue
                 }
-                '|' in line && lines.getOrNull(i + 1)?.let { '|' in it && DIVIDER.matches(it) } == true -> {
+                '|' in line && lines.getOrNull(i + 1)?.let { '|' in it && cells(it).all(DASHES::matches) } == true -> {
                     close()
                     val rows = mutableListOf(cells(line))
                     i += 2
@@ -80,6 +79,9 @@ object Markdown {
         close()
         return out
     }
+
+    // No pattern with a group that repeats: on a line made for it, it would exhaust the stack.
+    private fun rule(line: String) = line.filterNot { it.isWhitespace() }.let { it.length >= 3 && it[0] in "-*_" && it.all { c -> c == it[0] } }
 
     private fun cells(line: String) = line.trim().removePrefix("|").removeSuffix("|").split(Regex("""(?<!\\)\|""")).map { it.trim().replace("\\|", "|") }
 

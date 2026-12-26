@@ -2,7 +2,7 @@ VPSBuddy collects nothing about you. It has no account, no advertising, no stati
 
 # What stays on your phone
 
-The servers you save, your saved commands and checks, the settings and an unfinished message. Private keys are encrypted with a key held by the Android keystore. None of it goes into Android's backups.
+The servers you save, your saved commands and checks, the settings, an unfinished message, and the names, paths and addresses in the drawer, never the contents of those files. Private keys are encrypted with a key held by the Android keystore. None of it goes into Android's backups.
 
 If the app crashes, it writes the technical cause into a file inside its own storage. The file is not sent anywhere.
 
@@ -18,7 +18,7 @@ Files you upload go to your server, files you save go where you choose. A file y
 
 # What the app does on your servers
 
-It installs nothing. The monitor reads with ordinary commands while its screen is open. If you switch on the notification for an agent that stops, the app also asks tmux about its windows every 20 seconds while you use another app, over the connection you left open. In tmux the app adds a session of its own next to yours and removes it again. Files are uploaded only when you pick them, and never over existing ones; those for an agent go into a folder that only your user can open, and stay there until you or the server clear it. To read git repositories it uses a small temporary folder on the server and removes it at once.
+It installs nothing. The monitor reads with ordinary commands while its screen is open. If you switch on the notification for an agent that stops, the app also asks tmux about its windows every 20 seconds while you use another app, over the connection you left open. While the terminal is on the screen, the app reads the text of the open window and looks which files named in it exist, for the drawer. In tmux the app adds a session of its own next to yours and removes it again. Files are uploaded only when you pick them, and never over existing ones; those for an agent go into a folder that only your user can open, and stay there until you or the server clear it. To read git repositories it uses a small temporary folder on the server and removes it at once.
 
 # Permissions
 

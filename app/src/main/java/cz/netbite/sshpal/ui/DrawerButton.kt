@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -83,6 +84,9 @@ fun DrawerIcon(news: Int, landings: Int, onOpen: () -> Unit) {
             }.clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.primary),
         )
         Icon(Icons.Outlined.Inbox, null, tint = if (news > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-        if (news > 0) Badge(Modifier.align(Alignment.Center).offset(12.dp, (-10).dp)) { Text(if (news > 99) "99+" else "$news") }
+        if (news > 0) Badge(Modifier.align(Alignment.Center).offset(12.dp, (-10).dp)) {
+            // It has the bar's height and no more, however large the person's text is.
+            Text(if (news > 99) "99+" else "$news", fontSize = with(LocalDensity.current) { 11.dp.toSp() }, lineHeight = with(LocalDensity.current) { 14.dp.toSp() })
+        }
     }
 }

@@ -16,7 +16,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ApplicationProvider
@@ -104,7 +104,7 @@ class DrawerShotTest {
         }
     }
 
-    private fun there(tag: String) = runCatching { rule.onNodeWithTag(tag).assertExists() }.isSuccess
+    private fun there(tag: String) = runCatching { rule.onNodeWithTag(tag, useUnmergedTree = tag.startsWith("preview:")).assertExists() }.isSuccess
     private fun said(text: String) = runCatching { rule.onNodeWithText(text, substring = true).assertExists() }.isSuccess
     private fun tap(tag: String) { until(tag) { there(tag) }; rule.onNodeWithTag(tag).performClick(); settle(400) }
 
@@ -132,6 +132,12 @@ class DrawerShotTest {
             }
         }
         return door.localPort
+    }
+
+    /** Not `performTextInput`: a field with the focus in a dialog never lets Compose come to rest here, any of the app's dialogs. */
+    private fun write(tag: String, text: String) {
+        rule.onNodeWithTag(tag).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetText) { it(androidx.compose.ui.text.AnnotatedString(text)) }
+        settle(300)
     }
 
     private fun picture(file: File, sky: Long = 0xFF2B5D8A) {
@@ -268,7 +274,7 @@ class DrawerShotTest {
             tap("more:$on")
             tap("thing-comment")
             until("dialog") { there("comment") }
-            rule.onNodeWithTag("comment").performTextInput(text)
+            write("comment", text)
             settle(300)
             if (text.startsWith("The sun")) shot("d5-comment")
             tap("comment-ok")
@@ -294,7 +300,7 @@ class DrawerShotTest {
         run("tmux kill-window -t work:Sales")
         tap("more:plan.md")
         tap("thing-comment")
-        rule.onNodeWithTag("comment").performTextInput("Shorter, please")
+        write("comment", "Shorter, please")
         tap("comment-ok")
         until("gone") { said("is gone") }
         assertTrue("Shorter" !in run("tmux capture-pane -p -t work:Other"))
@@ -317,7 +323,7 @@ class DrawerShotTest {
         shot("d8-ring")
         tap("mark-ok")
         until("back in the dialog") { there("comment") }
-        rule.onNodeWithTag("comment").performTextInput("Smaller")
+        write("comment", "Smaller")
         tap("comment-ok")
         until("the copy's path is typed behind it") { said("sales-chart-marked") }
         assertTrue(said("Smaller The spot I mean is circled in red here: /tmp/sshpal-"))
@@ -376,7 +382,7 @@ class DrawerShotTest {
         settle(400)
         rule.onNodeWithTag("things").performScrollToNode(hasTestTag("thing:example.com"))
         tap("thing:example.com")
-        until("address") { said("https://example.com/dashboard?week=51") }
+        until("address") { there("link-address") }
         assertEquals("nothing opened by itself", null, shadowOf(rule.activity).peekNextStartedActivity()?.data?.takeIf { it.scheme == "https" })
         shot("d4-link-$theme")
         tap("link-open")
