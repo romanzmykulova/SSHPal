@@ -345,7 +345,8 @@ class DrawerShotTest {
         until("back in the dialog") { there("comment") }
         write("comment", "Smaller")
         tap("comment-ok")
-        until("the copy's path is typed behind it") { said("sales-chart-marked") }
+        // The name alone stands in the line about the upload, too, and earlier.
+        until("the copy's path is typed behind it") { said("circled in red here: /tmp/sshpal-") }
         assertTrue(said("Smaller The spot I mean is circled in red here: /tmp/sshpal-"))
         val copy = Regex("/tmp/sshpal-[0-9]+/sales-chart-marked[-0-9]*[.]png").find(rule.onNodeWithTag("composer").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text)!!.value
         assertTrue(android.graphics.BitmapFactory.decodeFile(copy).let { it.width == 900 })
