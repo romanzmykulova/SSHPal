@@ -8,6 +8,9 @@ import androidx.core.view.WindowInsetsCompat
 import cz.netbite.sshpal.data.AppDatabase
 import cz.netbite.sshpal.data.KeyVault
 import cz.netbite.sshpal.data.WorkspaceRepository
+import cz.netbite.sshpal.guide.Guide
+import cz.netbite.sshpal.guide.Requests
+import cz.netbite.sshpal.guide.Setups
 import cz.netbite.sshpal.files.Desks
 import cz.netbite.sshpal.monitor.Monitors
 import cz.netbite.sshpal.ssh.SshConnector
@@ -36,6 +39,9 @@ open class SshPalApp : Application() {
     val repository by lazy { WorkspaceRepository(AppDatabase.get(this).workspaceDao()) { openVault() } }
     val settings by lazy { Settings(this) }
     val connections by lazy { Connections(this, repository, SshConnector(), settings, scope) }
+    val guide by lazy { Guide(this, repository, scope) }
+    val setups by lazy { Setups(this, repository, connections) }
+    val requests by lazy { Requests(this, connections, setups) }
     val monitors by lazy { Monitors(repository, connections) }
     val desks by lazy { Desks(this, connections) }
     val lock by lazy { AppLock(settings) }
