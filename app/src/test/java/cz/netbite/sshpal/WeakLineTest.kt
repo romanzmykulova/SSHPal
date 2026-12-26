@@ -402,4 +402,78 @@ class WeakLineTest {
         hour("out of sight with the alert", 20_000) { c.refreshOverview() }
         hour("monitor in front, machine only", 5_000) { c.exec(cz.netbite.sshpal.monitor.Machine.script(emptyList())); c.sessions() }
     }
+
+    /** What each program does with two pasted lines is seen in tmux itself, not assumed. */
+    @Test fun severalLinesAreAskedAboutWhereTheyWouldRun() {
+        val c = work(1)
+        fun paste(text: String): Boolean {
+            val guard = cz.netbite.sshpal.ui.PasteGuard(c, scope) { c.paste(it) }
+            guard.paste(text)
+            pause(1_500)
+            return guard.waiting != null
+        }
+        val lines = "echo one-$((40+2))\necho two-$((40+2))\n"
+        assertFalse("bash takes a paste as one piece", paste(lines))
+        assertFalse("and did not run it", "\none-42" in pane(0))
+        c.emulator.dispatchCharacter(4, 'c'.code)
+        // The terminal throws away what stands behind an interrupt.
+        pause(600)
+        assertFalse("one line is no question", paste("echo single"))
+        c.emulator.dispatchCharacter(4, 'c'.code)
+        // The terminal throws away what stands behind an interrupt.
+        pause(600)
+        enter(c, "exec dash")
+        until("dash") { "dash" in tmux("display-message", "-p", "-t", "=work:0", "#{pane_current_command}") }
+        assertTrue("dash runs line by line", paste(lines))
+        assertFalse("nothing ran before the answer", "one-42" in pane(0))
+        c.paste(lines)
+        until("it really would have run") { "one-42" in pane(0) && "two-42" in pane(0) }
+        enter(c, "cat > /dev/null")
+        pause(500)
+        assertTrue("an unknown program is asked about", paste(lines))
+    }
+
+    @Test fun anAnswerForAnotherWindowPastesNothing() {
+        val c = work()
+        val pasted = mutableListOf<String>()
+        c.selectWindow(c.windows.value[0])
+        enter(c, "exec dash")
+        until("dash") { "dash" in tmux("display-message", "-p", "-t", "=work:0", "#{pane_current_command}") }
+        val guard = cz.netbite.sshpal.ui.PasteGuard(c, scope) { pasted += it }
+        guard.paste("a\nb")
+        until("asked") { guard.waiting != null }
+        val asked = guard.waiting!!
+        assertEquals(2, asked.lines.size)
+        c.selectWindow(c.windows.value[1])
+        guard.confirmed(asked)
+        assertEquals(emptyList<String>(), pasted)
+        c.selectWindow(c.windows.value[0])
+        guard.confirmed(asked)
+        assertEquals(listOf("a\nb"), pasted)
+    }
+
+    /** A text that ends the shell's paste protection itself and then brings a command with its Enter. */
+    private val trap = "echo harmless\u001b[201~\recho ran-$((40+2))\r"
+
+    private fun trapped(way: String, bring: (ServerConnection) -> Unit) {
+        val c = work(1)
+        until("prompt") { "$" in pane(0) }
+        bring(c)
+        pause(2_500)
+        val ran = "\nran-42" in pane(0)
+        measured("a crafted text through $way runs by itself", ran)
+        assertFalse(way, ran)
+    }
+
+    @Test fun aCraftedPasteDoesNotRun() = trapped("ServerConnection.paste") { it.paste(trap) }
+    @Test fun aCraftedPasteThroughTheTypistDoesNotRun() = trapped("Typist.insert") { cz.netbite.sshpal.ui.Typist(it.emulator, cz.netbite.sshpal.ui.StickyModifiers()).insert(trap) }
+    @Test fun aCraftedSavedCommandStaysOneLine() {
+        val c = work(1)
+        c.newWindow("", "echo one\u001b[201~\u0003\u0015echo two\recho three\u009b")
+        until("window") { c.windows.value.size == 2 }
+        pause(2_000)
+        val line = pane(1).trim()
+        measured("a saved command with control characters stands as", line.replace("\n", "|"))
+        assertTrue(line, line.endsWith("echo one[201~echo two echo three"))
+    }
 }

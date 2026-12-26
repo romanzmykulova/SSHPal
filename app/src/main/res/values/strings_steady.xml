@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="typed_without_enter">Window changed: Enter was not pressed for your message.</string>
+    <plurals name="paste_lines_title">
+        <item quantity="one">Paste %d line?</item>
+        <item quantity="other">Paste %d lines?</item>
+    </plurals>
+    <string name="paste_lines_text">The program here may run each line at once. The first one is:\n\n%s</string>
 </resources>

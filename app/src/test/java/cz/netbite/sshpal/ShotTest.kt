@@ -121,7 +121,7 @@ class ShotTest {
     private fun show(nav: Navigator) = rule.activity.runOnUiThread { rule.activity.setContent { SshPalTheme(season) { AppRoot(app, nav) } } }
 
     private fun seed(): Long = runBlocking {
-        val id = app.repository.save(WorkspaceEntity(name = "Studio box", host = "127.0.0.1", port = port, username = System.getProperty("user.name")!!, defaultCwd = ""))
+        val id = app.repository.save(WorkspaceEntity(name = "Studio box", host = "127.0.0.1", port = Door.onTheWayTo(port), username = System.getProperty("user.name")!!, defaultCwd = ""))
         app.repository.keys.savePrivateKey(id, File(lab, "client").readText(), null)
         app.repository.dao.saveCommand(SavedCommandEntity(workspaceId = id, label = "Free space", command = "df -h"))
         app.repository.dao.saveCommand(SavedCommandEntity(workspaceId = id, label = "Follow the web log", command = "tail -f /var/log/nginx/error.log"))

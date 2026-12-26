@@ -86,4 +86,9 @@ class Door(private val port: Int, @Volatile var delayMs: Long = 0) {
         runCatching { socket.close() }
         pairs.forEach { it.silent = false; runCatching { it.phone.close() }; runCatching { it.server.close() } }
     }
+
+    companion object {
+        /** SSHPAL_LAB_DELAY=60 puts a line of 60 ms each way before the server of the screen tests. */
+        fun onTheWayTo(port: Int): Int = System.getenv("SSHPAL_LAB_DELAY")?.toLongOrNull()?.let { Door(port, it).localPort } ?: port
+    }
 }
