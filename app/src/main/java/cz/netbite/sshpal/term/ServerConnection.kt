@@ -855,8 +855,11 @@ class ServerConnection(
                 is Command.Input -> if (astray == null) runCatching { channel.write(command.bytes) }
                 is Command.Work -> runCatching { command.run(channel) }
                 is Command.Arrived -> if (astray === command.after) astray = null
-                is Command.Move -> if (runCatching { ready(); command.run() }.getOrDefault(false)) astray = null
-                else {
+                is Command.Move -> if (runCatching { ready(); command.run() }.getOrDefault(false)) {
+                    astray = null
+                    // While it waited here, somebody may have read the place before it.
+                    launch { refreshWindows() }
+                } else {
                     astray = command
                     // Belongs to the writer: when the terminal ends, this list never comes and nobody may wait for it.
                     launch {

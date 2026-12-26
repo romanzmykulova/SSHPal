@@ -115,6 +115,19 @@ class RealServerTest {
         assertTrue(wrong == VisitResult.PasswordWanted(wrong = true))
     }
 
+    /** Before it, on the server: `chage -d 0 root`, and `PermitRootLogin prohibit-password` for sshd. */
+    @Test fun e_theKeyOpensAndThePasswordHasRunOut() = runBlocking {
+        val newer = File(real, "newer-password").takeIf { it.exists() }?.readText()?.trim()
+        assumeTrue("the server has to be prepared for it", newer != null)
+        val visit = FirstVisit({ s, pem, pass, t, q -> SshConnector().connect(s, pem, null, t, pass, q) }, { true }, { q, _ -> error("asked: $q") }, { said("step $it") })
+        val pem = File(real, "id_ed25519").readText()
+        for ((old, new) in listOf(null to null, file("new-password") to null, file("new-password") to newer)) {
+            val out = visit.go(entry, pem, file("id_ed25519.pub"), old, new)
+            said("old ${old != null}, new ${new != null}: ${(out as? VisitResult.Done)?.let { "Done" } ?: out}")
+            assertEquals(new != null, out is VisitResult.Done)
+        }
+    }
+
     @Test fun b_theGuideFromRootToTheAgentsOwnUser() {
         val id = runBlocking {
             app.repository.save(entry).also {

@@ -43,11 +43,16 @@ class FirstVisit(
     /** What the person accepted, kept over the attempts of this visit: address to fingerprint. */
     private var trusted: Pair<String, String>? = null
 
+    /** The key gets as far as the question for a new password. Some servers take no password at the door, only there. */
+    private var keyOpens = false
+
     suspend fun go(server: WorkspaceEntity, pem: String, publicLine: String, password: String?, newPassword: String? = null): VisitResult {
         onStep(VisitStep.Reaching)
         if (password == null) return withKey(server, pem, newPassword = null, ignored = false)
 
-        var link = when (val out = reach(server, null, password)) {
+        val key = pem.takeIf { keyOpens }
+        var words: String? = null
+        var link = when (val out = reach(server, key, password)) {
             is ConnectOutcome.Success -> out.link
             else -> return told(out)
         }
@@ -57,10 +62,10 @@ class FirstVisit(
             if (said == AuthorizedKeys.Said.PasswordExpired) {
                 if (newPassword == null) return VisitResult.NewPasswordWanted(null)
                 onStep(VisitStep.NewPassword)
-                val words = changePassword(link, password, newPassword)
+                words = changePassword(link, password, newPassword)
                 link.close()
                 // Only signing in with it proves that the new one counts.
-                link = when (val out = reach(server, null, newPassword)) {
+                link = when (val out = reach(server, key, newPassword)) {
                     is ConnectOutcome.Success -> out.link
                     is ConnectOutcome.PasswordWanted -> return VisitResult.NewPasswordWanted(words)
                     else -> return told(out)
@@ -69,7 +74,7 @@ class FirstVisit(
             }
             onStep(VisitStep.PuttingKey)
             when (said) {
-                AuthorizedKeys.Said.PasswordExpired -> return VisitResult.NewPasswordWanted(null)
+                AuthorizedKeys.Said.PasswordExpired -> return VisitResult.NewPasswordWanted(words)
                 is AuthorizedKeys.Said.Failed -> return VisitResult.CannotPut(said.words)
                 else -> Unit
             }
@@ -97,7 +102,7 @@ class FirstVisit(
         return when {
             said.lines().any { it == READY } -> VisitResult.Done(here(server))
             // The key opened, but the old password is needed to replace it.
-            AuthorizedKeys.expired(said) -> VisitResult.PasswordWanted(wrong = false, keyOpened = true)
+            AuthorizedKeys.expired(said) -> VisitResult.PasswordWanted(wrong = false, keyOpened = true).also { keyOpens = true }
             else -> VisitResult.CannotPut(AuthorizedKeys.words(said))
         }
     }

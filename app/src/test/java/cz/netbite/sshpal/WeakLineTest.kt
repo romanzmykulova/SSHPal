@@ -322,6 +322,21 @@ class WeakLineTest {
         }
     }
 
+    /** The tap waits in the queue behind the scrolling, and a list asked for after it still names the old place. */
+    @Test fun aListReadWhileTheTapWaitsIsCorrected() {
+        val c = work(2)
+        val to = c.windows.value.last { !it.active }
+        repeat(80) { enter(c, "echo line") }
+        pause(1_000)
+        door.delayMs = 250
+        c.wheel(up = true, column = 5, row = 5, times = 3)
+        c.selectWindow(to)
+        scope.launch { c.refreshWindows() }
+        pause(6_000)
+        assertEquals("the server is there", to.id, tmux("list-windows", "-t", "=work-phone-test:", "-F", "#{window_active} #{window_id}").lines().first { it.startsWith("1") }.drop(2))
+        assertEquals("and so is the phone", to.id, c.windows.value.first { it.active }.id)
+    }
+
     /** Red when a step of the start waits for an answer it could do without: 17 round trips once. */
     @Test fun startsInFewRoundTrips() {
         work(3).disconnect()

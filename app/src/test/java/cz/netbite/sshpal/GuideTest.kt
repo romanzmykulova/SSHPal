@@ -148,6 +148,7 @@ class GuideTest {
     private var password = "from the e-mail"
     private var expired = false
     private var takesKeys = true
+    private var takesPasswords = true
     private val attempts = mutableListOf<String>()
     private var trusts = 0
 
@@ -156,7 +157,7 @@ class GuideTest {
             host = "127.0.0.1"
             port = 0
             keyPairProvider = SimpleGeneratorHostKeyProvider(Files.createTempDirectory("host").resolve("key")).apply { algorithm = "RSA" }
-            setPasswordAuthenticator { _, given, _ -> attempts += "password"; given == password }
+            setPasswordAuthenticator { _, given, _ -> attempts += "password"; takesPasswords && given == password }
             setPublickeyAuthenticator { _, key, _ ->
                 attempts += "key"
                 takesKeys && keys.exists() && keys.readLines().any { it.startsWith(PublicKeyEntry.toString(key)) }
@@ -247,6 +248,20 @@ class GuideTest {
         assertTrue(visit(server, password) is VisitResult.Done)
         expired = true
         assertEquals(VisitResult.PasswordWanted(wrong = false, keyOpened = true), visit(server, null))
+    }
+
+    /** Like `PermitRootLogin prohibit-password`: the password counts only where the new one is asked for. */
+    @Test fun changesThePasswordBehindTheKeyWhereTheDoorTakesNone() {
+        val server = start()
+        val visitor = visitor()
+        assertTrue(visit(server, password, with = visitor) is VisitResult.Done)
+        expired = true
+        takesPasswords = false
+        assertTrue(visit(server, null, with = visitor) is VisitResult.PasswordWanted)
+        assertEquals(VisitResult.NewPasswordWanted(null), visit(server, password, with = visitor))
+        val done = visit(server, password, "a much better one", visitor)
+        assertTrue("$done", done is VisitResult.Done)
+        assertEquals("a much better one", password)
     }
 
     @Test fun neverClaimsAKeyThatDoesNotOpen() {

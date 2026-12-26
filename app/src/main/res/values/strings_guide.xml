@@ -52,9 +52,9 @@
     <string name="guide_trust">This is my server</string>
 
     <string name="guide_key_unknown">The server does not know your key</string>
-    <string name="guide_key_unknown_about">Most often it was added at the provider after the server was made: then it never gets there. Nothing is lost. Type the password from your provider\'s e-mail below, and the app puts the key there itself.\n\nNo such e-mail? Then the server was most likely ordered with another key and takes no password at all. While it is still empty, the simplest way is to delete it on your provider\'s website and to order it again with the key from this app in the form.</string>
+    <string name="guide_key_unknown_about">Most often it was added at the provider after the server was made: then it never gets there. Nothing is lost. Type the password below, the one from your provider\'s e-mail or the one you chose while ordering, and the app puts the key there itself.\n\nNo password at all? Look first whether your provider names another user than the one below. If not, the server was most likely ordered with another key. While it is still empty, the simplest way is to delete it on your provider\'s website and to order it again with the key from this app in the form.</string>
     <string name="guide_key_opened">Your key works, one thing is missing</string>
-    <string name="guide_key_opened_about">This server wants its first password changed before it lets anybody in. Type the password from your provider\'s e-mail below. Then you choose a new one.</string>
+    <string name="guide_key_opened_about">This server wants its first password changed before it lets anybody in. Type the password it came with, mostly from your provider\'s e-mail. Then you choose a new one.</string>
     <string name="guide_password_wrong">The password or the user is wrong</string>
     <string name="guide_password_wrong_about">Copy the password again, without a space at the end. If you changed it on the website or signed in elsewhere before, the one from the e-mail no longer counts. Several wrong attempts can lock you out for a while.</string>
     <string name="guide_key_ignored">The key is there, but the server does not accept it</string>
