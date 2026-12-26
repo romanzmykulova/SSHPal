@@ -33,7 +33,9 @@ for agent in Claude Codex Antigravity Grok; do
   for round in 1 2; do
     file=.vpsbuddy/$agent.sh; pane=$out/$agent-$round.txt
     buddy "mkdir -p .vpsbuddy; cat > $file; rm -f $file.state" < "$scripts/$agent.sh"
-    buddy "tmux kill-server 2>/dev/null; tmux -u new-session -d -s main -x 60 -y 40; tmux send-keys -t main 'sh ~/$file' Enter"
+    # A tmux that is still ending takes the new session with it, so it is asked for until it stands and shows a prompt.
+    buddy "tmux kill-server 2>/dev/null; for i in 1 2 3 4 5 6 7 8 9 10; do sleep 1; tmux has-session -t main 2>/dev/null || tmux -u new-session -d -s main -x 60 -y 40 || continue
+      sleep 1; tmux capture-pane -p -t main | grep -q . && break; done; tmux send-keys -t main 'sh ~/$file' Enter"
     began=$(date +%s); state=
     while [ $(($(date +%s) - began)) -lt 300 ]; do
       state=$(buddy "cat $file.state 2>/dev/null"); case $state in "at SignIn"|stopped*|done) break;; esac; sleep 2
