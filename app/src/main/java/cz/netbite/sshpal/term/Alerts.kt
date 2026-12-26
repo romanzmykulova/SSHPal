@@ -126,7 +126,7 @@ class Alerts(private val context: Context, private val app: SshPalApp) {
             if (intent?.action != OPEN) return null
             val connection = app.connections.known(intent.getLongExtra(SERVER, 0))?.takeIf { it.state.value.isLive } ?: return null
             val session = connection.sessionsSeen.value?.sessions?.firstOrNull { it.first.name == intent.getStringExtra(SESSION) } ?: return connection.serverId
-            connection.switchSession(session.first.name, session.second.firstOrNull { it.id == intent.getStringExtra(WINDOW) })
+            connection.switchSession(session.first.name, place = session.first.place, window = session.second.firstOrNull { it.id == intent.getStringExtra(WINDOW) })
             return connection.serverId
         }
     }
