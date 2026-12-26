@@ -29,6 +29,7 @@ import cz.netbite.sshpal.ui.theme.SshPalTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -298,6 +299,17 @@ class PathShotTest {
     }
 
     /** A shell without bracketed paste runs a pasted line at its line break, and a name can end the brackets of one that has it. */
+    /** Seen on a real Android: a folder chosen a moment ago was called missing, because it has none inside. */
+    @Test fun aFolderWithoutFoldersIsNotCalledMissing() {
+        openTerminal()
+        newWindow()
+        type("$sites/quietshop/docs")
+        until("known") { said("This folder is there") }
+        assertFalse(said("No such folder"))
+        type("$sites/quietshop/dogs")
+        until("missing") { said("No such folder") }
+    }
+
     /** Seen on a real Android: what was typed was added to the server's own folder, "/tmpquietsh". */
     @Test fun typingTakesThePlaceOfTheProposal() {
         val id = openTerminal()

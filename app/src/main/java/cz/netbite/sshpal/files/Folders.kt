@@ -79,6 +79,13 @@ class Folders(
 
     private fun exists(path: String) = Paths.parent(path)?.let { inside[it] }?.contains(Paths.name(path)) == true
 
+    /** Whether the server named the folder [text] means; false also when nobody knows. */
+    fun isThere(text: String): Boolean {
+        if (!FolderSearch.isPath(text)) return false
+        val path = FolderSearch.absolute(text, home)?.trimEnd('/')?.ifEmpty { "/" } ?: return false
+        return path == "/" || path == home || exists(path) || path in all
+    }
+
     private fun ask(folder: String) {
         val from = files ?: return
         val now = SystemClock.elapsedRealtime()

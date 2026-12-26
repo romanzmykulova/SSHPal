@@ -169,6 +169,7 @@ internal fun FolderNote(folders: Folders, text: String, nothing: Boolean) {
         folders.looking -> R.string.folders_looking
         !nothing -> return
         text.isEmpty() -> R.string.folders_hint
+        folders.isThere(text) -> R.string.folders_last
         else -> R.string.folders_none
     }
     Text(stringResource(note), Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 14.dp, vertical = 12.dp).testTag("folder-note"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
