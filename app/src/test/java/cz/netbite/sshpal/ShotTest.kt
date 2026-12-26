@@ -313,6 +313,11 @@ class ShotTest {
             shot("$name-$theme")
         }
         draw("65-elsewhere", look)
+        rule.activity.runOnUiThread {
+            rule.activity.setContent { SshPalTheme(season) { cz.netbite.sshpal.ui.NoSessionPanel(ConnState.NoSession("work", false, choose = true), server, look.copy(outside = listOf(), talks = listOf(), places = listOf(cz.netbite.sshpal.term.Found(null, listOf(session("main", 600, 2)), 20_000)))) { _, _ -> } } }
+        }
+        settle(500)
+        shot("67-choose-$theme")
         draw("66-nothing-anywhere", look.copy(places = listOf(), outside = listOf(), talks = listOf(), locked = listOf("deploy")))
     }
 

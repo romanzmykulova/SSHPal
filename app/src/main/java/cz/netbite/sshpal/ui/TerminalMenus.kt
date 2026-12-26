@@ -104,7 +104,7 @@ sealed interface TerminalMenu {
     data class RenameWindow(val window: TmuxWindow) : TerminalMenu
     data class CloseSplit(val window: TmuxWindow) : TerminalMenu
     data class CloseWindow(val window: TmuxWindow) : TerminalMenu
-    data class RenameSession(val name: String) : TerminalMenu
+    data class RenameSession(val session: TmuxSession) : TerminalMenu
     data class EndSession(val session: TmuxSession, val all: List<TmuxSession>) : TerminalMenu
     data object Commands : TerminalMenu
     data class Command(val command: SavedCommandEntity?) : TerminalMenu
@@ -254,11 +254,11 @@ fun TerminalMenus(
             val here = s.name == session
             val done = { if (menu.listed) show(TerminalMenu.Sessions()) else close() }
             MenuTitle(s.name)
-            if (!here) MenuRow(stringResource(R.string.open_session), Icons.Outlined.Terminal) { close(); hide(s.name, false); connection.switchSession(s.name) }
-            MenuRow(stringResource(R.string.rename), Icons.Outlined.Edit) { show(TerminalMenu.RenameSession(s.name)) }
+            if (!here) MenuRow(stringResource(R.string.open_session), Icons.Outlined.Terminal) { close(); hide(s.name, false); connection.switchSession(s.name, place = s.place) }
+            MenuRow(stringResource(R.string.rename), Icons.Outlined.Edit) { show(TerminalMenu.RenameSession(s)) }
             val pinned = app.settings.pinnedHere(connection) == s.name
             MenuRow(stringResource(if (pinned) R.string.session_unpin else R.string.session_pin), Icons.Outlined.PushPin) {
-                app.settings.pinSession(connection.serverId, s.name.takeIf { !pinned }, connection.place)
+                app.settings.pinSession(connection.serverId, s.name.takeIf { !pinned }, s.place)
                 done()
             }
             if (!here && tabs) {
@@ -285,7 +285,7 @@ fun TerminalMenus(
                 MenuSection(stringResource(R.string.sessions))
                 others.forEach { (s, inside) ->
                     MenuRow(stringResource(R.string.join_named, s.name), Icons.Outlined.Terminal, inside.joinToString(" · ") { it.label }, tag = "join:${s.name}") {
-                        close(); hide(s.name, false); connection.switchSession(s.name)
+                        close(); hide(s.name, false); connection.switchSession(s.name, place = s.place)
                     }
                 }
                 MenuRow(stringResource(R.string.new_session), Icons.Default.Add, stringResource(R.string.new_session_about)) { show(TerminalMenu.NewSession) }
@@ -352,12 +352,12 @@ fun TerminalMenus(
             )
             SessionList(
                 seen, session, app.settings.pinnedHere(connection), hidden.takeIf { tabs }, finished,
-                onOpen = { s, w -> close(); hide(s.name, false); connection.switchSession(s.name, w) },
+                onOpen = { s, w -> close(); hide(s.name, false); connection.switchSession(s.name, w, s.place) },
                 onMenu = { show(TerminalMenu.Session(it, listed = true)) },
             )
             look?.let {
                 ElsewhereView(
-                    it, connection.place, Modifier.padding(horizontal = 20.dp).padding(top = 10.dp),
+                    it, connection.place, true, Modifier.padding(horizontal = 20.dp).padding(top = 10.dp),
                     onJoin = { place, s -> close(); connection.switchSession(s.name, place = place) },
                 ) { where ->
                     close()
@@ -381,8 +381,8 @@ fun TerminalMenus(
                 }
             }
         }
-        is TerminalMenu.RenameSession -> NameDialog(stringResource(R.string.rename), menu.name, stringResource(R.string.save), close) {
-            if (it != menu.name) connection.renameSession(menu.name, Tmux.sessionName(it))
+        is TerminalMenu.RenameSession -> NameDialog(stringResource(R.string.rename), menu.session.name, stringResource(R.string.save), close) {
+            if (it != menu.session.name) connection.renameSession(menu.session, Tmux.sessionName(it))
         }
         is TerminalMenu.EndSession -> ConfirmDialog(
             stringResource(R.string.end_session_title, menu.session.name),

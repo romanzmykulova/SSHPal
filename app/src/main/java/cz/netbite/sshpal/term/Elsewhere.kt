@@ -2,7 +2,7 @@ package cz.netbite.sshpal.term
 
 /**
  * A tmux server that a plain `tmux` of the login user does not reach: another socket of the same user, or another
- * user's tmux when the login user is root. [user] is set only for the latter.
+ * user's tmux when the login user is root. [user] is set only for the latter, and only for people to read.
  */
 data class TmuxPlace(val socket: String, val uid: Int, val user: String?)
 
@@ -31,15 +31,23 @@ data class Look(
 }
 
 /**
- * Finds every tmux of the server. Whoever connects to a tmux does what its server says, up to running a command. So:
- * a tmux of another user is only ever touched as that user, never as root, and a socket counts only when every folder
- * above it belongs to its owner or to root, so that nobody else can put another one in its place.
+ * Finds the tmux servers of a machine.
+ *
+ * Whoever connects to a tmux does what its server says, up to running a command, and everything a tmux, a process or a
+ * folder is called may have been chosen by somebody hostile. Therefore:
+ * - The tmux of another user is only ever touched as that user. It counts only in his own folder, `/tmp/tmux-<uid>`.
+ * - An own socket counts in the own folder of that kind, or when a process of the login user, in the same view of the
+ *   file system, names it and the tmux it names holds it open. That a socket belongs to root does not say who listens.
+ * - Every folder above a socket belongs to its owner or to root, so that nobody else can put another one in its place.
+ * - What others wrote is marked line by line or left out when it has control characters; ids are checked in [Tmux].
  */
 object Elsewhere {
-    private const val SAFE_PATH = "^/[A-Za-z0-9_./@:+-]+$"
     private const val GONE = "this tmux is gone"
 
-    /** `safe socket uid` and `as uid name command…`; the latter hands over the terminal and nothing of root's environment. */
+    /**
+     * `safe socket uid`, and `as uid command…`, which hands over the terminal and nothing of root's environment.
+     * The name and the group come from the user list, never from what was found.
+     */
     private val HELPERS = $$"""
         safe() (
           f=$1 u=$2
@@ -52,72 +60,112 @@ object Elsewhere {
             case $2 in [1357]???) ;; *[2367]|*[2367]?) exit 1;; esac
           done
         )
+        person() { { getent passwd "$1" 2>/dev/null || awk -F: -v u="$1" '$3==u' /etc/passwd; } | head -n 1; }
         as() {
-          u_=$1; n_=$2; shift 2
+          u_=$1; shift
           if [ "$u_" = "$(id -u)" ]; then command "$@"; return; fi
-          h_=$({ getent passwd "$u_" 2>/dev/null || awk -F: -v u="$u_" '$3==u' /etc/passwd; } | head -n 1 | cut -d: -f6)
-          if setpriv --help 2>&1 | grep -q -e --init-groups; then set -- setpriv --reuid="$u_" --regid="$(id -g "$n_")" --init-groups "$@"
+          [ "$(id -u)" = 0 ] || return 1
+          e_=$(person "$u_"); n_=${e_%%:*}; g_=$(printf '%s\n' "$e_" | cut -d: -f4); h_=$(printf '%s\n' "$e_" | cut -d: -f6)
+          case $n_ in ''|-*) return 1;; esac
+          case $g_ in ''|*[!0-9]*) return 1;; esac
+          [ "$(id -u "$n_" 2>/dev/null)" = "$u_" ] || return 1
+          if setpriv --help 2>&1 | grep -q -e --init-groups; then set -- setpriv --reuid="$u_" --regid="$g_" --init-groups "$@"
           elif command -v runuser >/dev/null 2>&1; then set -- runuser -u "$n_" -- "$@"
           else set -- su -s /bin/sh "$n_" -c 'exec "$@"' sh "$@"; fi
           env -i HOME="${h_:-/}" PATH="$PATH" TERM="${TERM:-xterm-256color}" COLORTERM=truecolor LANG="${LANG:-C.UTF-8}" "$@"
         }
+        T=; timeout 5 true 2>/dev/null && T="timeout 5"
     """.trimIndent()
 
-    /** Put before every command, it makes `tmux` mean the one at [place]. Checked every time: a folder can be gone by now. */
+    /**
+     * Put before every command, it makes `tmux` mean the one at [place]. Checked every time: a folder can be gone by
+     * now. `T` limits the time of every call; whoever opens a terminal has to empty it.
+     */
     fun prelude(place: TmuxPlace): String {
         val socket = shellQuote(place.socket)
-        val rootOnly = if (place.user == null) "" else "[ \"\$(id -u)\" = 0 ] && "
-        return HELPERS + "\n" + rootOnly + "safe $socket ${place.uid} || { echo ${shellQuote("${place.socket}: $GONE")}; exit 1; }\n" +
-            "tmux() { as ${place.uid} ${shellQuote(place.user.orEmpty())} tmux -S $socket \"\$@\"; }"
+        val who = if (place.user == null) "[ \"\$(id -u)\" = ${place.uid} ]" else "[ \"\$(id -u)\" = 0 ] && [ ${place.uid} != 0 ]"
+        return "$HELPERS\n{ $who && safe $socket ${place.uid}; } || { printf '%s\\n' ${shellQuote("${place.socket}: $GONE")}; exit 1; }\n" +
+            "tmux() { as ${place.uid} \$T tmux -S $socket \"\$@\"; }"
     }
 
-    /** Reads only. What a tmux answers is marked line by line, so that none can pretend to be another one. */
+    /** Reads only. The part another user could slow down comes last: what was said until then counts. */
     fun script(): String = "${Tmux.ENV}\n$HELPERS\n" + $$"""
-        t=$(printf '\t')
-        uid=$(id -u); echo "me$t$(id -un)"; echo "now$t$(date +%s)"
         T=; timeout 3 true 2>/dev/null && T="timeout 3"
+        uid=$(id -u); ns=$(readlink /proc/self/ns/mnt 2>/dev/null)
+        say() { printf '%s' "$1"; shift; for x_; do printf '\t%s' "$x_"; done; printf '\n'; }
+        plain() { case $1 in ''|*[[:cntrl:]]*) return 1;; esac; }
+        # A program with the rights of its caller only: a setuid one runs with an environment and a name of somebody else's choice.
+        mine() {
+          [ "$(sed -n 's/^Uid:[^0-9]*//p' "/proc/$1/status" 2>/dev/null | tr '\t' ' ')" = "$uid $uid $uid $uid" ] && [ "$(readlink "/proc/$1/ns/mnt" 2>/dev/null)" = "$ns" ]
+        }
+        listens() { [ ! -r /proc/net/unix ] || awk -v s="$1" '$4 == "00010000" && $8 == s { f = 1 } END { exit !f }' /proc/net/unix; }
+        holds() {
+          for i_ in $(awk -v s="$2" '$4 == "00010000" && $8 == s { print $7 }' /proc/net/unix 2>/dev/null); do
+            ls -l "/proc/$1/fd" 2>/dev/null | grep -qF "socket:[$i_]" && return 0
+          done
+          return 1
+        }
+        show() {
+          listens "$1" && safe "$1" "$2" || return 0
+          say at "$1" "$2" "$3"
+          (as "$2" $T tmux -S "$1" -u list-sessions -F "$$FORMAT") </dev/null 2>/dev/null | $T head -c 60000 | sed 's/^/=/'
+          printf '\n'
+        }
+        say me "$(id -un)" "$uid"; say now "$(date +%s)"
         d=$($T tmux display-message -p '#{socket_path}' 2>/dev/null)
         [ -n "$d" ] || d=$($T tmux list-sessions 2>&1 | sed -n 's/^no server running on //p; s/^error connecting to \(.*\) (.*/\1/p' | head -n 1)
         [ -n "$d" ] || d=${TMUX_TMPDIR:-/tmp}/tmux-$uid/default
-        echo "usual$t$d"
-        {
-          echo "$d"
-          awk '$4 == "00010000" && $8 ~ /\/tmux-[0-9]+\/[^\/]+$/ { print $8 }' /proc/net/unix
-          cat /proc/[0-9]*/environ | tr '\0' '\n' | sed -n 's/^TMUX=\(\/.*\),[0-9]*,[0-9]*$/\1/p'
-          for f in "${TMUX_TMPDIR:-/tmp}"/tmux-*/* /tmp/tmux-*/*; do echo "$f"; done
-        } 2>/dev/null | grep -E '$$SAFE_PATH' | grep -v '/\.\.*/' | sort -u | head -n 60 | while read -r s; do
-          o=$(stat -c '%u %U' -- "$s" 2>/dev/null); u=${o%% *}; n=${o#* }
-          if [ -z "$o" ] || { [ "$u" != "$uid" ] && [ "$uid" != 0 ]; }; then
-            [ "$uid" = 0 ] && continue
-            u=${s%/*}; u=${u##*/tmux-}; case $u in ''|*[!0-9]*|"$uid") continue;; esac
-            grep -qF " $s" /proc/net/unix 2>/dev/null && echo "locked$t$({ getent passwd "$u" 2>/dev/null || awk -F: -v u="$u" '$3==u' /etc/passwd; } | head -n 1 | cut -d: -f1)"
-            continue
-          fi
-          safe "$s" "$u" || continue
-          [ "$u" = "$uid" ] || [ "$n" != UNKNOWN ] || continue
-          echo "at$t$s$t$u$t$n"
-          (as "$u" "$n" $T tmux -S "$s" -u list-sessions -F "$$FORMAT") </dev/null 2>/dev/null | head -n 200 | sed 's/^/=/'
-        done
+        plain "$d" && say usual "$d"
         for p in /proc/[0-9]*; do
           { read -r c < "$p/comm"; } 2>/dev/null || continue
           case $c in claude|codex) ;; *) continue;; esac
-          [ "$(stat -c %u "$p" 2>/dev/null)" = "$uid" ] || continue
+          mine "${p#/proc/}" || continue
           tr '\0' '\n' < "$p/environ" 2>/dev/null | grep -q '^TMUX=' && continue
           set -- $(sed 's/.*) //' "$p/stat" 2>/dev/null); [ "${5:-0}" != 0 ] || continue
-          echo "outside$t$c$t$(readlink "$p/cwd" | head -n 1)"
-        done
+          w=$(readlink "$p/cwd" 2>/dev/null); plain "$w" && say outside "$c" "$w"
+        done | head -n 20
         ls -t "$HOME"/.claude/projects/*/*.jsonl 2>/dev/null | grep -v '/agent-[^/]*$' | head -n 40 | while read -r f; do
           w=$(head -c 200000 "$f" | grep -o '"cwd":"/[^"\\]*"' | head -n 1 | cut -d'"' -f4)
-          [ -d "$w" ] && echo "talk$t$(stat -c %Y -- "$f")$t$w"
+          plain "$w" && [ -d "$w" ] && say talk "$(stat -c %Y -- "$f")" "$w"
         done | awk -F'\t' '!seen[$3]++' | head -n 5
+        {
+          printf '%s\n' "$d"
+          for f in "${TMUX_TMPDIR:-/tmp}/tmux-$uid"/* "/tmp/tmux-$uid"/*; do [ -S "$f" ] && printf '%s\n' "$f"; done | head -n 20
+          grep -ls 'TMUX=/' /proc/[0-9]*/environ 2>/dev/null | head -n 400 | while read -r f; do
+            p=${f#/proc/}; p=${p%/environ}; mine "$p" || continue
+            v=$(tr '\0' '\n' < "$f" 2>/dev/null | sed -n 's/^TMUX=//p' | head -n 1)
+            v=${v%,*}; q=${v##*,}; s=${v%,*}
+            case $q in ''|*[!0-9]*) continue;; esac
+            plain "$s" && printf '%s %s\n' "$s" "$q"
+          done | sort -u | while read -r s q; do mine "$q" && holds "$q" "$s" && printf '%s\n' "$s"; done | head -n 20
+        } 2>/dev/null | grep -E '^/[A-Za-z0-9_./@:+-]+$' | awk '!seen[$0]++' | while read -r s; do show "$s" "$uid" ''; done
+        if [ "$uid" = 0 ]; then
+          for f in /tmp/tmux-[1-9]*; do
+            u=${f#/tmp/tmux-}; case $u in *[!0-9]*) continue;; esac
+            n=$(person "$u" | cut -d: -f1); plain "$n" || continue
+            k=0
+            for s in "$f"/*; do
+              printf '%s\n' "$s" | grep -qE '^/[A-Za-z0-9_./@:+-]+$' && [ -S "$s" ] || continue
+              k=$((k+1)); [ $k -le 5 ] || break
+              show "$s" "$u" "$n"
+            done
+          done
+        else
+          awk '$4 == "00010000" && $8 ~ /^\/tmp\/tmux-[0-9]+\/[^\/]+$/ { split($8, a, "/"); print substr(a[3], 6) }' /proc/net/unix 2>/dev/null | sort -u | head -n 20 | while read -r u; do
+            [ "$u" = "$uid" ] && continue
+            n=$(person "$u" | cut -d: -f1); plain "$n" && say locked "$n"
+          done
+        fi
         exit 0
     """.trimIndent()
 
     /** As the app always asks, and since when the server runs. */
     private const val FORMAT = Tmux.SESSION_FORMAT + "\t#{start_time}"
 
-    fun parse(output: String, own: (TmuxState) -> List<TmuxSession>, session: (String) -> TmuxSession?): Look? {
+    /** [sessions] reads the answer of the tmux at a place. */
+    fun parse(output: String, sessions: (TmuxPlace?, List<String>, Long) -> List<TmuxSession>): Look? {
         var user: String? = null
+        var me = -1
         var usual = ""
         var now = 0L
         val places = LinkedHashMap<TmuxPlace?, MutableList<String>>()
@@ -125,19 +173,25 @@ object Elsewhere {
         val outside = LinkedHashSet<Outside>()
         val talks = mutableListOf<Talk>()
         var current: MutableList<String>? = null
-        for (line in output.lines()) {
+        // Not lines(): that also breaks at a carriage return, which a tmux may put into its answer.
+        for (line in output.split('\n')) {
             if (line.startsWith("=")) {
                 current?.add(line.drop(1))
                 continue
             }
             val f = line.split('\t')
             when (f[0]) {
-                "me" -> user = f.getOrNull(1)
+                "me" -> if (user == null && f.size == 3) { user = f[1]; me = f[2].toIntOrNull() ?: -1 }
                 "now" -> now = f.getOrNull(1)?.toLongOrNull() ?: 0
                 "usual" -> usual = f.getOrNull(1).orEmpty()
-                "at" -> f.getOrNull(2)?.toIntOrNull()?.let { uid ->
-                    val place = if (f[1] == usual) null else TmuxPlace(f[1], uid, f.getOrNull(3)?.takeIf { it != user })
-                    current = places.getOrPut(place) { mutableListOf() }
+                "at" -> {
+                    val uid = f.getOrNull(2)?.toIntOrNull()?.takeIf { f.size == 4 && it >= 0 }
+                    current = when {
+                        uid == null -> null
+                        uid == me -> places.getOrPut(if (f[1] == usual) null else TmuxPlace(f[1], uid, null)) { mutableListOf() }
+                        me == 0 && f[3].isNotEmpty() -> places.getOrPut(TmuxPlace(f[1], uid, f[3])) { mutableListOf() }
+                        else -> null
+                    }
                 }
                 "locked" -> f.getOrNull(1)?.takeIf { it.isNotBlank() }?.let(locked::add)
                 "outside" -> if (f.size == 3) outside += Outside(f[1], f[2])
@@ -145,8 +199,8 @@ object Elsewhere {
             }
         }
         val found = places.mapNotNull { (place, lines) ->
-            val sessions = own(TmuxState(99.0, lines.mapNotNull(session), now))
-            if (sessions.isEmpty()) null else Found(place, sessions, lines.firstNotNullOfOrNull { it.split('\t').getOrNull(7)?.toLongOrNull() })
+            val own = sessions(place, lines, now)
+            if (own.isEmpty()) null else Found(place, own, lines.firstNotNullOfOrNull { it.split('\t').getOrNull(7)?.toLongOrNull() })
         }
         return user?.let { Look(it, usual, now, found, locked.toList(), outside.toList(), talks) }
     }
