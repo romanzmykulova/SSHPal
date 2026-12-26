@@ -58,6 +58,13 @@ fun stateOf(w: TmuxWindow, finished: Boolean, waiting: Set<String>) = when {
 @Composable
 fun stateOf(w: TmuxWindow, finished: Boolean) = stateOf(w, finished, LocalWaiting.current)
 
+/** What a whole session is worth looking at for: the state of its most urgent window. */
+fun stateOf(windows: List<TmuxWindow>, finished: Set<String>, waiting: Set<String>): TabState =
+    windows.minOfOrNull { stateOf(it, it.id in finished, waiting) } ?: TabState.Rest
+
+@Composable
+fun stateOf(windows: List<TmuxWindow>, finished: Set<String>) = stateOf(windows, finished, LocalWaiting.current)
+
 /** The window for which a session's tab stands: the most urgent one, of finished ones the latest, else the open one. */
 fun Tab.Session.urgent(finished: Set<String>, waiting: Set<String>): TmuxWindow? =
     windows.minWithOrNull(compareBy({ stateOf(it, it.id in finished, waiting) }, { -finished.indexOf(it.id) }, { !it.active }))
@@ -81,7 +88,7 @@ fun arranged(tabs: List<Tab>, finished: Set<String>, waiting: Set<String>): List
 fun seated(held: List<Tab>, tabs: List<Tab>): List<Tab> {
     val keys = tabs.map { it.key }.toSet()
     val seats = held.withIndex().associate { (i, t) -> t.key to i }
-    fun related(a: Tab, b: Tab) = a is Tab.Session && b is Tab.Window && a.windows.any { it.id == b.window.id }
+    fun related(a: Tab, b: Tab) = a is Tab.Session && b is Tab.Window && a.windows.any { it.id == b.window.id && it.place == b.window.place }
     fun seat(t: Tab) = seats[t.key] ?: held.indexOfFirst { related(it, t) || related(t, it) }.takeIf { it >= 0 } ?: Int.MAX_VALUE
     return (tabs + held.filter { it.key !in keys }).sortedBy(::seat)
 }

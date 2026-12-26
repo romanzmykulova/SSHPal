@@ -14,15 +14,21 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.up
+import cz.netbite.sshpal.term.Agents
+import cz.netbite.sshpal.term.Asking
+import cz.netbite.sshpal.term.AskingPane
 import cz.netbite.sshpal.term.Overview
+import cz.netbite.sshpal.term.TmuxPlace
 import cz.netbite.sshpal.term.TmuxSession
 import cz.netbite.sshpal.term.TmuxWindow
 import cz.netbite.sshpal.ui.LocalWaiting
 import cz.netbite.sshpal.ui.Tab
+import cz.netbite.sshpal.ui.TabState
 import cz.netbite.sshpal.ui.WindowTabs
 import cz.netbite.sshpal.ui.arranged
 import cz.netbite.sshpal.ui.rememberTabRow
 import cz.netbite.sshpal.ui.seated
+import cz.netbite.sshpal.ui.stateOf
 import cz.netbite.sshpal.ui.tabsOf
 import cz.netbite.sshpal.ui.theme.SshPalTheme
 import org.junit.Assert.assertEquals
@@ -50,6 +56,23 @@ class AgentTabsTest {
         assertEquals("waiting, then finished with the latest first", "@7 $3 @3 @2 $2 @1 @6", keys(arranged(tabs, linkedSetOf("@3", "@9"), setOf("@7"))))
         assertEquals("a session is as urgent as its most urgent window", "$2 @2 @1 @3 @6 @7 $3", keys(arranged(tabs, emptySet(), setOf("@5"))))
         assertEquals("one that asks has not finished", "@3 @2 $2 @1 @6 @7 $3", keys(arranged(tabs, setOf("@3"), setOf("@3"))))
+    }
+
+    @Test fun aSessionTellsItsStateAsAWhole() {
+        val inside = listOf(w(1), w(2, "⠂ works"), w(3))
+        assertEquals(TabState.Working, stateOf(inside, emptySet(), emptySet()))
+        assertEquals(TabState.Finished, stateOf(inside, setOf("@3"), emptySet()))
+        assertEquals(TabState.Waiting, stateOf(inside, setOf("@3"), setOf("@1")))
+        assertEquals(TabState.Rest, stateOf(emptyList(), setOf("@3"), setOf("@1")))
+    }
+
+    @Test fun equalIdsOfTwoTmuxesAreTwoTabs() {
+        val other = TmuxPlace("/tmp/tmux-1000/other", 1000, null)
+        val both = listOf(Tab.Window(w(1)), Tab.Window(w(1).copy(place = other)))
+        assertEquals(2, both.map { it.key }.toSet().size)
+        val asks = listOf(AskingPane("%1", "@1", true, Asking(null, 1, 0), other))
+        assertEquals("the one that asks lives elsewhere", emptySet<String>(), Agents.waiting(listOf(w(1)), asks))
+        assertEquals(setOf("@1"), Agents.waiting(listOf(w(1).copy(place = other)), asks))
     }
 
     @Test fun changingTheSessionLeavesEveryTabOnItsSeat() {

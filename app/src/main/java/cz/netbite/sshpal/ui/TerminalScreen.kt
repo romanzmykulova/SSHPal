@@ -492,13 +492,16 @@ fun TerminalTopBar(
     }
 }
 
+/** Ids repeat from one tmux to the next, and two equal keys would end the app. */
+private fun keyOf(place: TmuxPlace?, id: String) = if (place == null) id else "${place.socket}:$id"
+
 sealed interface Tab {
     val key: String
 
-    data class Window(val window: TmuxWindow, override val key: String = window.id) : Tab
+    data class Window(val window: TmuxWindow, override val key: String = keyOf(window.place, window.id)) : Tab
 
     /** Another running session, folded into one tab. */
-    data class Session(val session: TmuxSession, val windows: List<TmuxWindow>, override val key: String = session.id) : Tab {
+    data class Session(val session: TmuxSession, val windows: List<TmuxWindow>, override val key: String = keyOf(session.place, session.id)) : Tab {
         /** Sessions tmux named itself are called 0, 1, 2: then the work in them says more. */
         val label: String
             get() = (windows.singleOrNull() ?: windows.firstOrNull { it.active }.takeIf { session.name.all(Char::isDigit) })?.label ?: session.name

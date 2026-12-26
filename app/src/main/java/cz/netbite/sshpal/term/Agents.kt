@@ -243,12 +243,12 @@ class Agents(
         private val TITLE = Regex("""^\[ [!.] ] Action Required\b.*""")
 
         fun waiting(windows: List<TmuxWindow>, asking: List<AskingPane>): Set<String> =
-            asking.map { it.window }.toSet() + windows.filter { TITLE.matches(it.title) && !it.isShell }.map { it.id }
+            windows.filter { w -> asking.any { it.window == w.id && it.place == w.place } || TITLE.matches(w.title) && !w.isShell }.map { it.id }.toSet()
 
         fun count(seen: Overview?, asking: List<AskingPane>, finished: Set<String>): AgentCount {
             val windows = seen?.sessions.orEmpty().flatMap { it.second }.distinctBy { it.id }
             val ids = windows.map { it.id }.toSet()
-            val waiting = waiting(windows, asking) intersect ids
+            val waiting = waiting(windows, asking)
             return AgentCount(waiting.size, windows.count { it.working && it.id !in waiting }, ((finished intersect ids) - waiting).size)
         }
     }

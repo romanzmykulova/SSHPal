@@ -97,8 +97,7 @@ fun WithAgents(app: SshPalApp, serverId: Long, content: @Composable () -> Unit) 
     val asking by connection.agents.asking.collectAsState()
     val seen by connection.sessionsSeen.collectAsState()
     val windows by connection.windows.collectAsState()
-    val place = connection.place
-    val waiting = remember(asking, seen, windows, place) { Agents.waiting(windows + seen?.sessions.orEmpty().flatMap { it.second }, asking.filter { it.place == place }) }
+    val waiting = remember(asking, seen, windows) { Agents.waiting(windows + seen?.sessions.orEmpty().flatMap { it.second }, asking) }
     CompositionLocalProvider(LocalWaiting provides waiting, content = content)
 }
 
@@ -134,8 +133,7 @@ fun AgentLine(app: SshPalApp, serverId: Long) {
     val asking by connection.agents.asking.collectAsState()
     val seen by connection.sessionsSeen.collectAsState()
     val finished by connection.finished.collectAsState()
-    val place = connection.place
-    AgentLine(remember(asking, seen, finished, place) { Agents.count(seen, asking.filter { it.place == place }, finished) })
+    AgentLine(remember(asking, seen, finished) { Agents.count(seen, asking, finished) })
 }
 
 @Composable
@@ -178,11 +176,11 @@ fun AnswerSpace(connection: ServerConnection, terminal: @Composable () -> Unit) 
     val scope = rememberCoroutineScope()
     var away by remember(connection) { mutableStateOf<Question?>(null) }
 
-    val open = windows.firstOrNull { it.active }?.id
-    val here = asking.firstOrNull { it.window == open && it.active && it.place == connection.place }?.takeIf { state == ConnState.Connected && !scrolled }
+    val open = windows.firstOrNull { it.active }
+    val here = asking.firstOrNull { it.window == open?.id && it.active && it.place == open.place }?.takeIf { state == ConnState.Connected && !scrolled }
     val question = here?.asking?.question?.takeIf { it != away }
     // The result belongs to the pane it was given in.
-    val result = answering?.takeIf { a -> state == ConnState.Connected && a.question.place == connection.place && asking.none { it.active && it.window == open && it.pane != a.question.pane } }
+    val result = answering?.takeIf { a -> state == ConnState.Connected && open != null && a.question.place == open.place && asking.none { it.active && it.window == open.id && it.place == open.place && it.pane != a.question.pane } }
     LaunchedEffect(result) {
         if (result == null || result.outcome.busy) return@LaunchedEffect
         delay(if (result.outcome == Outcome.Answered) 2_500 else 8_000)

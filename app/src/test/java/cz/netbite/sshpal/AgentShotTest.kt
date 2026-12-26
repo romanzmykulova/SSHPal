@@ -19,6 +19,7 @@ import com.github.takahirom.roborazzi.captureScreenRoboImage
 import cz.netbite.sshpal.data.WorkspaceEntity
 import cz.netbite.sshpal.term.ConnState
 import cz.netbite.sshpal.term.ServerConnection
+import cz.netbite.sshpal.term.TmuxPlace
 import cz.netbite.sshpal.ui.AppRoot
 import cz.netbite.sshpal.ui.Navigator
 import cz.netbite.sshpal.ui.Route
@@ -158,6 +159,29 @@ class AgentShotTest {
         settle(500)
         shot("62-agent-late")
         assertEquals("a0 3", her.got())
+    }
+
+    /** Through the app's own connection: the person changes to another tmux with the same ids and the same question. */
+    @Test fun aTapFromBeforeTheChangeOfTmuxStaysThere() {
+        val socket = java.nio.file.Files.createTempDirectory("sshpal-other").resolve("other").toString()
+        val uid = her.sh("id -u").toInt()
+        try {
+            val (c) = open(her.agent(claude, delete, id = "a"))
+            her.tmux("-S", socket, "new-session", "-d", "-s", "work", "-x", "48", "-y", "40", her.agent(claude, delete, id = "b"))
+            until("the first") { c.agents.asking.value.any { it.asking.question != null } }
+            val shown = c.agents.asking.value.single()
+            val other = TmuxPlace(socket, uid, null)
+            c.switchSession("work", place = other)
+            until("the other") { c.agents.asking.value.singleOrNull()?.takeIf { it.asking.question != null }?.place == other && there("answer:1") }
+            assertEquals("the same ids", shown.pane to shown.window, c.agents.asking.value.single().let { it.pane to it.window })
+            runBlocking { c.agents.answer(shown.asking.question!!, shown.asking.question!!.choices[2]) }
+            assertEquals("a0 3", her.got())
+            until("settled") { enabled("answer:1") }
+            rule.onNodeWithTag("answer:1").performClick()
+            until("the button answers what is on the screen") { her.got() == "a0 3\nb0 1" }
+        } finally {
+            her.tmux("-S", socket, "kill-server")
+        }
     }
 
     @Test @Config(qualifiers = "w384dp-h832dp-notnight-xhdpi") fun lightWithSeveralSessions() {
