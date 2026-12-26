@@ -353,7 +353,8 @@ class SetupTest {
         for (a in Agent.entries) for (round in 1..2) {
             val seen = SignIn.read(a, File(from, "$a-$round.txt").readText(), 60)
             assertNotNull("$a, round $round: no page of the maker", seen.page)
-            if (!a.codeComesBack) assertNotNull("$a, round $round: no code", seen.code)
+            // The page for accounts that were Cursor's needs none: the terminal waits until somebody signed in there.
+            if (!a.codeComesBack && "://cursor.com/" !in seen.page!!) assertNotNull("$a, round $round: no code", seen.code)
         }
     }
 }
