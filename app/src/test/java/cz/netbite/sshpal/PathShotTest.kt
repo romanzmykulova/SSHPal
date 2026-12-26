@@ -296,6 +296,23 @@ class PathShotTest {
     }
 
     /** A shell without bracketed paste runs a pasted line at its line break, and a name can end the brackets of one that has it. */
+    /** Seen on a real Android: what was typed was added to the server's own folder, "/tmpquietsh". */
+    @Test fun typingTakesThePlaceOfTheProposal() {
+        val id = openTerminal()
+        runBlocking { app.repository.dao.update(app.repository.byId(id)!!.copy(defaultCwd = "/tmp")) }
+        settle(800)
+        newWindow()
+        fun stands() = rule.onNodeWithTag("path").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text
+        assertEquals("/tmp", stands())
+        rule.onNodeWithTag("path").performClick()
+        settle(600)
+        rule.onNodeWithTag("path").performTextInput("qui")
+        settle(300)
+        assertEquals("qui", stands())
+        rule.onNodeWithTag("path").performTextInput("et")
+        assertEquals("only the first time", "quiet", stands())
+    }
+
     @Test fun aCopiedNameNeverRunsWhereItIsPasted() {
         val id = openTerminal(session = true)
         val c = app.connections.get(id)

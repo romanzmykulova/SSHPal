@@ -584,11 +584,16 @@ def _():
     tmux("select-window", "-t", f"={phone()}:quiet"); before = numbers()
     left = lambda n: int(re.findall(r"\d+", find(tag=n).attrib["bounds"])[0])
     index = {l.split()[1]: l.split()[0] for l in before.splitlines()}
-    asks, quiet = f"window:{index['asks']}", f"window:{index['quiet']}"
-    until("it came first", lambda: left(asks) < left(quiet)); shot("tabs-first")
-    assert numbers() == before, "tmux was changed"
-    tap(tag=asks); find(tag="answer:1")
-    tmux("kill-window", "-t", f"={phone()}:asks"); tmux("kill-window", "-t", f"={phone()}:quiet"); time.sleep(3)
+    asks = f"window:{index['asks']}"
+    try:
+        # The row is longer than the screen, so it is compared with a tab that stood first until now.
+        until("it came first", lambda: left(asks) < left("window:0")); shot("tabs-first")
+        assert numbers() == before, "tmux was changed"
+        tap(tag=asks); find(tag="answer:1")
+    finally:
+        # Whatever is typed later would go to a program that only sleeps.
+        for name in ("asks", "quiet"): tmux("kill-window", "-t", f"=work:{name}")
+        tmux("select-window", "-t", f"={phone()}:0"); time.sleep(4)
 
 
 @step("the size follows rotation")
@@ -691,13 +696,13 @@ def _():
     sites = f"{LAB}/home/sites"
     os.makedirs(f"{sites}/quietshop", exist_ok=True)
     with open(f"{sites}/quietshop/film.bin", "wb") as f: f.write(b"x" * 9_000_000)
-    tmux("new-window", "-t", "=work:", "-c", sites)
-    until("there", lambda: sites in tmux("list-windows", "-t", "=work", "-F", "#{window_active} #{pane_current_path}"))
-    time.sleep(1); tap(desc="More"); time.sleep(0.6); tap(tag="files")
+    tmux("new-window", "-t", f"={phone()}:", "-c", sites)
+    until("there", lambda: tmux("display-message", "-p", "-t", f"={phone()}:", "#{pane_current_path}") == sites)
+    time.sleep(4); tap(desc="More"); time.sleep(0.6); tap(tag="files")
     find(tag="entry:quietshop"); find(contains="8.6 MB"); shot("folder-sizes")
     tap(tag="copy:quietshop"); find(contains="Copied: quietshop"); shot("name-copied")
     tap(tag="to-terminal")
-    tmux("kill-window", "-t", "=work:$")
+    tmux("kill-window", "-t", f"={phone()}:"); tmux("select-window", "-t", f"={phone()}:0"); time.sleep(4)
 
 
 @step("changes nobody committed are read without touching the repository")
@@ -758,7 +763,8 @@ def _():
 @step("a file for the agent is uploaded and its path is typed, not sent")
 def _():
     folder = f"/tmp/sshpal-{os.getuid()}"
-    adb("push", f"{OUT}/diff.png", "/sdcard/Download/sshpal-shot.png", check=True)
+    source = f"{OUT}/diff.png" if os.path.exists(f"{OUT}/diff.png") else f"{OUT}/terminal.png"
+    adb("push", source, "/sdcard/Download/sshpal-shot.png", check=True)
     tap(tag="terminal"); type_text("clear"); shell("input keyevent 66"); tap(desc="Hide keyboard")
     tap(desc="More"); time.sleep(0.6); tap(tag="attach-menu"); shot("attach")
     tap(tag="pick-files")
@@ -768,16 +774,24 @@ def _():
     until("typed", lambda: f"{folder}/sshpal-shot.png" in pane(), 30)
     shot("attached")
     assert os.stat(folder).st_mode & 0o777 == 0o700, "others can look into the folder"
-    with open(f"{OUT}/diff.png", "rb") as a, open(f"{folder}/sshpal-shot.png", "rb") as b: assert a.read() == b.read()
+    with open(source, "rb") as a, open(f"{folder}/sshpal-shot.png", "rb") as b: assert a.read() == b.read()
     assert not os.path.exists(f"{LAB}/home/shop/sshpal-shot.png")
     # Ctrl+U: the next steps want an empty line.
     tmux("send-keys", "-t", f"={phone()}:", "C-u")
 
 
-@step("the monitor reads the machine")
+def to_monitor():
+    if there(tag="monitor"): return
+    x, y = middle(next(n for n in nodes() if n.attrib.get("content-desc", "").startswith("Monitor"))); shell(f"input tap {x} {y}")
+    find(tag="monitor"); time.sleep(5)
+    assert "mInputShown=true" not in shell("dumpsys input_method"), "the keyboard lies over the monitor"
+
+
+@step("the monitor reads the machine, and no keyboard covers it")
 def _():
-    nodes_ = [n for n in nodes() if n.attrib.get("content-desc", "").startswith("Monitor")]
-    x, y = middle(nodes_[0]); shell(f"input tap {x} {y}")
+    # Left with the keyboard open, as it happens while typing.
+    tap(tag="terminal"); time.sleep(1.5)
+    to_monitor()
     find(text="Memory"); time.sleep(14)
     shot("monitor")
     for _ in range(4):
@@ -791,8 +805,7 @@ def _():
 
 @step("the monitor names the services that matter and watches them when told to")
 def _():
-    if not there(tag="monitor"): tap(contains="Monitor")
-    find(tag="monitor"); time.sleep(5)
+    to_monitor()
     reveal("watch-all"); find(contains="Found on this server"); shot("services-found")
     tap(tag="watch-all")
     until("decided", lambda: not there(tag="watch-all")); shot("services-watched")
@@ -801,6 +814,7 @@ def _():
 
 @step("a check from a template and one of one's own")
 def _():
+    to_monitor()
     tap(tag="add-check")
     tap(text="Linux server")
     tap(tag="add")
@@ -827,6 +841,7 @@ def _():
 
 @step("a monitor's action is typed and not run")
 def _():
+    to_monitor()
     subprocess.run(["sudo", "systemd-run", "--unit=sshpal-demo", "false"], capture_output=True); time.sleep(7)
     for _ in range(8):
         if there(contains="sshpal-demo"): break

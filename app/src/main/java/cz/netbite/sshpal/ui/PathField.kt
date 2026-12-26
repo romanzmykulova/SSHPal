@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +58,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cz.netbite.sshpal.R
 import cz.netbite.sshpal.files.Folders
 import cz.netbite.sshpal.ui.theme.MonoBody
+import kotlinx.coroutines.delay
 
 private const val MOST = 20
 
@@ -80,6 +82,14 @@ fun PathField(
     val view = remember { BringIntoViewRequester() }
     val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
     LaunchedEffect(used, keyboard) { if (used) view.bringIntoView() }
+    val now by rememberUpdatedState(value)
+    // What stands there already is only a proposal: the first letter takes its place, a second touch puts the cursor into it.
+    LaunchedEffect(used) {
+        if (!used || value.isEmpty()) return@LaunchedEffect
+        // The touch that opens the field sets the cursor a moment later.
+        delay(120)
+        if (now == value) typed = TextFieldValue(value, TextRange(0, value.length))
+    }
 
     Column(modifier.fillMaxWidth().bringIntoViewRequester(view), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(

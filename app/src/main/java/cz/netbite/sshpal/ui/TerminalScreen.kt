@@ -103,6 +103,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -154,6 +155,7 @@ import kotlin.math.abs
 @Composable
 fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
     val context = LocalContext.current
+    val host = LocalView.current
     val connection = remember(serverId) { app.connections.get(serverId) }
     val server by app.repository.dao.observe(serverId).collectAsStateWithLifecycle(null)
     val commands by app.repository.dao.observeCommands(serverId).collectAsStateWithLifecycle(emptyList())
@@ -224,6 +226,8 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
         onDispose {
             connection.remember()
             app.settings.saveDraft(serverId, draft)
+            // It belongs to the terminal, and would stay open over the page that comes.
+            context.getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(host.windowToken, 0)
         }
     }
     LaunchedEffect(serverId) { connection.messages.collect { snackbar.showSnackbar(it.take(200)) } }
