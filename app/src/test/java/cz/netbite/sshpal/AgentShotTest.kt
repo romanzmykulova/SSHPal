@@ -226,6 +226,11 @@ class AgentShotTest {
         until("its first line, which the terminal has no room for") { runCatching { rule.onNodeWithText("tests/part1", substring = true).assertExists() }.isSuccess }
         shot("67-agent-whole")
         rule.onAllNodesWithContentDescription("Back").onLast().performClick()
+        settle(1500)
+        assertFalse("a look alone opens nothing", enabled("answer:1"))
+        rule.onNodeWithTag("answer-read").performClick()
+        for (i in 1..20) { if (there("answer-seen")) break; runCatching { rule.onNodeWithText("Read on").performClick() }; settle(500) }
+        rule.onNodeWithTag("answer-seen").performClick()
         until("buttons") { enabled("answer:1") && !there("answer-read") }
     }
 

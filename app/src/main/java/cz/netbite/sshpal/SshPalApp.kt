@@ -45,7 +45,7 @@ open class SshPalApp : Application() {
     val drawers by lazy { Drawers(this, desks, settings) }
     val guide by lazy { Guide(this, repository, scope) }
     val setups by lazy { Setups(this, repository, connections) }
-    val requests by lazy { Requests(this, connections, setups) }
+    val requests by lazy { Requests(this, connections, setups, scope) }
     val lock by lazy { AppLock(settings) }
 
     /** Some screen of the app is in front of the person. */

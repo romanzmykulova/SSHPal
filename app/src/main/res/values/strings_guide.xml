@@ -189,12 +189,14 @@
     <string name="request_yes">Do it as administrator</string>
     <string name="request_no">No, do not do it</string>
     <string name="request_failed">Nothing ran</string>
-    <string name="request_failed_about">The administrator could not sign in. Open the server marked “(administrator)” in the list; there the app says why.</string>
+    <string name="request_busy">Another step still runs</string>
+    <string name="request_busy_about">The administrator\'s terminal has not finished the last one. Look at the server marked “(administrator)”, then come back.</string>
+    <string name="request_failed_about">The administrator or the agent could not sign in. Open both servers in the list, the one marked “(administrator)” too; there the app says why.</string>
     <string name="errand_runs">The administrator\'s step runs</string>
     <string name="errand_runs_about">You see it above. If it asks something, answer there.</string>
     <string name="errand_done">Done</string>
     <string name="errand_cut">It was cut short</string>
-    <string name="errand_untold">The agent does not know yet: its user could not sign in just now. The app goes on trying while this is open.</string>
+    <string name="errand_untold">The agent does not know yet: its user could not sign in just now. Go to the agent: when its server opens, it is told.</string>
     <string name="errand_failed">It did not work</string>
     <string name="errand_done_about">What it printed is ready for the agent. Tell the agent to go on.</string>
     <string name="errand_back">Back to the agent</string>

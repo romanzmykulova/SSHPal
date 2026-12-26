@@ -126,7 +126,13 @@ class Guide(context: Context, private val repository: WorkspaceRepository, priva
 
     private suspend fun keep(server: WorkspaceEntity, slot: Long): Long {
         val id = repository.save(server)
-        withContext(Dispatchers.IO) { repository.keys.move(slot, id) }
+        try {
+            withContext(Dispatchers.IO) { repository.keys.move(slot, id) }
+        } catch (e: Exception) {
+            // Without its key the entry is of no use, and the next attempt makes another.
+            repository.byId(id)?.let { repository.dao.delete(it) }
+            throw e
+        }
         prefs.edit { remove("address"); remove("user") }
         first = null
         return id

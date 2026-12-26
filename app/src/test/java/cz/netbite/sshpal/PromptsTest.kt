@@ -125,6 +125,8 @@ class PromptsTest {
         assertTrue("a line the command draws ends nothing", drawn.question!!.asked.any { "rm -rf" in it })
         assertNull(read(Asks.CLAUDE.lines().filterNot { Prompts.isRule(it) }.joinToString("\n"))!!.over)
         assertEquals("  a\uFFFDb  c", Prompts.plain("  a\u202Eb  c"))
+        for (gap in listOf("  [… 45 lines] ctrl+a view all", "  … +12 lines")) assertNull("not all of it stands there: $gap", read(Asks.CODEX.replace("\$ echo hello world\n", "\$ echo hello\n$gap\n"))!!.question)
+        assertEquals("accents fill no cell", 3, Prompts.cells("a\u0301\u0302\u0303b\u0301c"))
     }
 
     @Test fun aNarrowPaneBreaksChoicesAndHelp() {

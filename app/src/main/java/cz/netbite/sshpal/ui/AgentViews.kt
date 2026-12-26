@@ -1,6 +1,7 @@
 package cz.netbite.sshpal.ui
 
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -204,7 +205,12 @@ fun AnswerSpace(connection: ServerConnection, terminal: @Composable () -> Unit) 
     // Nobody agrees to a command whose beginning lies above the edge.
     val shape = panes.firstOrNull { it.id == here?.pane }
     val columns = (shape?.width ?: connection.emulator.dimensions.columns).coerceAtLeast(1)
-    val top = here?.asking?.over?.let { over -> (shape?.top ?: 0) + over.sumOf { ((it + columns - 1) / columns).coerceAtLeast(1) } }
+    fun rowsOf(cells: List<Int>) = cells.sumOf { ((it + columns - 1) / columns).coerceAtLeast(1) }
+    // Counted from above and from below: what an agent writes over its question must not move it down.
+    val top = here?.asking?.over?.let { over ->
+        val under = question?.asked.orEmpty().map(Prompts::cells)
+        (shape?.top ?: 0) + minOf(rowsOf(over), (shape?.height ?: rows) - here.asking.below - rowsOf(under)).coerceAtLeast(0)
+    }
     var pushed by remember { mutableIntStateOf(0) }
     var readWhole by remember(connection) { mutableStateOf<Question?>(null) }
     var reading by remember(connection) { mutableStateOf<Question?>(null) }
@@ -242,20 +248,29 @@ fun AnswerSpace(connection: ServerConnection, terminal: @Composable () -> Unit) 
             begins = whole != null
             value = whole?.question?.asked?.joinToString("\n") ?: older ?: q.asked.joinToString("\n")
         }
-        val close = { reading = null; if (text != null) readWhole = q }
-        Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) { WholeQuestion(text, begins, close) }
+        Dialog({ reading = null }, DialogProperties(usePlatformDefaultWidth = false)) { WholeQuestion(text, begins, { reading = null }) { reading = null; readWhole = q } }
     }
 }
 
-/** All of a question the terminal has no room for beside the buttons. */
+/** All of a question the terminal has no room for beside the buttons. The choices open once its end was on the screen, and never without its beginning. */
 @Composable
-fun WholeQuestion(text: String?, begins: Boolean, onClose: () -> Unit) = Page(stringResource(R.string.answer_whole), onClose) { padding ->
+fun WholeQuestion(text: String?, begins: Boolean, onBack: () -> Unit, onRead: () -> Unit) {
     val scroll = rememberScrollState()
-    // Without a beginning the question stands at the end, below older lines.
-    LaunchedEffect(text, begins, scroll.maxValue) { if (text != null && !begins && scroll.maxValue != Int.MAX_VALUE) scroll.scrollTo(scroll.maxValue) }
-    if (text == null) Waiting() else SelectionContainer(Modifier.fillMaxSize().padding(padding)) {
-        Column(Modifier.verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 8.dp).testTag("whole-question"), Arrangement.spacedBy(12.dp)) {
-            if (!begins) Text(stringResource(R.string.answer_no_beginning), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.status.warn)
+    val scope = rememberCoroutineScope()
+    var seen by remember(text) { mutableStateOf(false) }
+    LaunchedEffect(text, scroll.value, scroll.maxValue) { if (text != null && scroll.maxValue != Int.MAX_VALUE && scroll.value >= scroll.maxValue) seen = true }
+    GuidePage(
+        stringResource(R.string.answer_whole), null, onBack, scroll,
+        bottom = {
+            if (text != null && begins) {
+                if (seen) MainButton(stringResource(R.string.answer_seen), Modifier.testTag("answer-seen"), onClick = onRead)
+                else MainButton(stringResource(R.string.request_read_on)) { scope.launch { scroll.animateScrollBy(scroll.viewportSize * 0.8f) } }
+            }
+        },
+    ) {
+        if (text == null) return@GuidePage Waiting()
+        if (!begins) Text(stringResource(R.string.answer_no_beginning), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.status.warn)
+        SelectionContainer(Modifier.testTag("whole-question")) {
             Text(remember(text) { text.lines().joinToString("\n", transform = Prompts::plain).trim('\n') }, style = MonoSmall, color = MaterialTheme.colorScheme.onBackground)
         }
     }

@@ -31,6 +31,7 @@ import cz.netbite.sshpal.R
 import cz.netbite.sshpal.SshPalApp
 import cz.netbite.sshpal.guide.Errand
 import cz.netbite.sshpal.guide.Request
+import cz.netbite.sshpal.guide.Started
 import cz.netbite.sshpal.term.ServerConnection
 import cz.netbite.sshpal.ui.theme.MonoSmall
 import cz.netbite.sshpal.ui.theme.status
@@ -45,24 +46,29 @@ fun RequestScreen(app: SshPalApp, nav: Navigator, route: RequestRoute) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var wait by remember { mutableStateOf(false) }
     val server by app.repository.dao.observe(route.server).collectAsStateWithLifecycle(null)
     RequestPage(
         route.request, busy, failed, nav::back, server = server?.let { "${it.name}, ${it.host}" }.orEmpty(),
         onYes = {
             busy = true
             failed = false
+            wait = false
             scope.launch {
-                val admin = app.requests.agree(route.server, route.request)
-                if (admin != null) nav.show(Route.Terminal(admin)) else { busy = false; failed = true }
+                when (val started = app.requests.agree(route.server, route.request)) {
+                    is Started.At -> nav.show(Route.Terminal(started.admin))
+                    Started.Busy -> { busy = false; wait = true }
+                    Started.Not -> { busy = false; failed = true }
+                }
             }
         },
         onNo = { busy = true; scope.launch { app.requests.refuse(route.server, route.request); nav.back() } },
-        onRights = { nav.open(RightsRoute(route.server)) },
+        onRights = { nav.open(RightsRoute(route.server)) }, wait = wait,
     )
 }
 
 @Composable
-fun RequestPage(request: Request, busy: Boolean, failed: Boolean, onBack: () -> Unit, onYes: () -> Unit, onNo: () -> Unit, onRights: () -> Unit = {}, server: String = "") {
+fun RequestPage(request: Request, busy: Boolean, failed: Boolean, onBack: () -> Unit, onYes: () -> Unit, onNo: () -> Unit, onRights: () -> Unit = {}, server: String = "", wait: Boolean = false) {
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     // Nobody agrees to lines that were never on the screen.
@@ -78,6 +84,7 @@ fun RequestPage(request: Request, busy: Boolean, failed: Boolean, onBack: () -> 
             QuietButton(stringResource(R.string.request_no), Modifier.testTag("request-no"), onNo)
         },
     ) {
+        if (wait) NoteCard(stringResource(R.string.request_busy), stringResource(R.string.request_busy_about))
         if (failed) NoteCard(stringResource(R.string.request_failed), stringResource(R.string.request_failed_about), color = MaterialTheme.status.bad)
         if (request.why.isNotBlank()) {
             Text(stringResource(R.string.request_says), style = MaterialTheme.typography.titleSmall)
@@ -104,20 +111,20 @@ fun RequestsUnderTerminal(app: SshPalApp, nav: Navigator, serverId: Long, connec
     val errand by app.requests.errand(serverId).collectAsStateWithLifecycle()
     val link by connection.state.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current
-    val scope = rememberCoroutineScope()
     LaunchedEffect(serverId) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 if (connection.state.value.hasLink) {
                     app.requests.look(serverId)
                     app.requests.check(serverId)
+                    app.requests.checkFor(serverId)
                 }
                 delay(if (errand != null) 2_000 else 8_000)
             }
         }
     }
     if (!link.hasLink) return
-    errand?.let { e -> ErrandPanel(e, onClose = { scope.launch { app.requests.done(serverId) } }) { scope.launch { app.requests.done(serverId) }; nav.show(Route.Terminal(e.agentsServer)) } }
+    errand?.let { e -> ErrandPanel(e, onClose = { app.requests.done(serverId) }) { app.requests.done(serverId); nav.show(Route.Terminal(e.agentsServer)) } }
         ?: waiting.firstOrNull()?.let { r -> WaitingPanel(r) { nav.open(RequestRoute(serverId, r)) } }
 }
 

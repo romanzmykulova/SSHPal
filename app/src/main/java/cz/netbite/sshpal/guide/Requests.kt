@@ -4,10 +4,16 @@ import android.content.Context
 import androidx.core.content.edit
 import cz.netbite.sshpal.term.ConnState
 import cz.netbite.sshpal.term.Connections
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Base64
 
@@ -30,8 +36,8 @@ data class Request(val name: String, val text: String, /** Bytes of a script too
         /** Letters that draw nothing. */
         private const val EMPTY = "\u3164\u115F\u1160\uFFA0\u2800\u034F\u00A0"
 
-        /** Letters with a mark that everybody sees, but none that looks like a plain one: ı, ĸ and ſ. */
-        private val ACCENTED = ('\u00C0'..'\u017E').toSet() - setOf('\u0131', '\u0138', '\u00D7', '\u00F7')
+        /** Letters with a mark that everybody sees, but none that looks like plain ones: ı, ĸ, ŉ, ĳ, ŀ, œ and their kind. */
+        private val ACCENTED = ('\u00C0'..'\u017E').toSet() - "\u0131\u0138\u00D7\u00F7\u0149\u0132\u0133\u013F\u0140\u0152\u0153\u00C6\u00E6".toSet()
 
         private fun hidden(c: Char) = (c != '\n' && c != '\t' && c.isISOControl()) || Character.getType(c) in HIDDEN || c == '\uFFFD' || c in EMPTY
 
@@ -81,14 +87,16 @@ data class Request(val name: String, val text: String, /** Bytes of a script too
         }
 
         /** An earlier run of the same script must not answer for this one. */
-        fun clear(text: String) = "rm -f \"\$HOME/${Setup.FOLDER}/${Setup.fileOf(text)}\".log \"\$HOME/${Setup.FOLDER}/${Setup.fileOf(text)}\".exit"
+        fun clear(text: String) = "rm -f \"\$HOME/${Setup.FOLDER}/${Setup.fileOf(text)}\".log \"\$HOME/${Setup.FOLDER}/${Setup.fileOf(text)}\".exit && echo cleared"
 
         /** What a script prints may look like anything, so how it goes is never read from there. */
         fun ask(text: String) = $$"""
             n=$${Setup.fileOf(text)}; f="$HOME/$${Setup.FOLDER}/$n"
             if [ -s "$f.exit" ]; then echo "ended $(head -c 4 "$f.exit")"
             elif [ ! -e "$f.log" ]; then echo waits
-            elif command -v pgrep >/dev/null 2>&1 && ! pgrep -f "$n" >/dev/null; then echo cut
+            elif command -v pgrep >/dev/null 2>&1 && ! pgrep -f "$n" >/dev/null; then
+              # It may have ended between the two questions.
+              if [ -s "$f.exit" ]; then echo "ended $(head -c 4 "$f.exit")"; else echo cut; fi
             else echo runs; fi
             tail -c 20000 "$f.log" 2>/dev/null; :
         """.trimIndent()
@@ -132,8 +140,18 @@ data class Errand(
     val asked: Boolean get() = request.name.isNotEmpty()
 }
 
+/** What became of a yes. */
+sealed interface Started {
+    /** It runs in the terminal of this server. */
+    data class At(val admin: Long) : Started
+
+    /** Another step of the administrator has not ended yet. */
+    data object Busy : Started
+    data object Not : Started
+}
+
 /** Carries what the agent asks for to the administrator's terminal, after the person's yes, and the result back. */
-class Requests(context: Context, private val connections: Connections, private val setups: Setups) {
+class Requests(context: Context, private val connections: Connections, private val setups: Setups, private val scope: CoroutineScope) {
     private val prefs = context.getSharedPreferences("setups", Context.MODE_PRIVATE)
     private val open = HashMap<Long, MutableStateFlow<List<Request>>>()
     private val errands = HashMap<Long, MutableStateFlow<Errand?>>()
@@ -154,11 +172,10 @@ class Requests(context: Context, private val connections: Connections, private v
         openAt(serverId).value = Request.read(connections.get(serverId).exec(Request.list())?.output ?: return)
     }
 
-    /** After the person's yes. Returns the administrator's server when it runs there; null when that one cannot be reached. */
-    suspend fun agree(serverId: Long, request: Request): Long? {
-        if (request.hides || request.text.isBlank()) return null
-        return carry(serverId, request)
-    }
+    private val starting = Mutex()
+
+    /** After the person's yes. */
+    suspend fun agree(serverId: Long, request: Request): Started = if (request.hides || request.text.isBlank()) Started.Not else carry(serverId, request)
 
     /** Whether the agent there may do everything; null when nobody answers. */
     suspend fun mayAll(serverId: Long): Boolean? {
@@ -169,24 +186,31 @@ class Requests(context: Context, private val connections: Connections, private v
     }
 
     /** The person's own change of what the agent may do. It goes the same way, and nobody waits for a result. */
-    suspend fun change(serverId: Long, script: String): Long? = carry(serverId, Request("", script))
+    suspend fun change(serverId: Long, script: String): Started = carry(serverId, Request("", script))
 
-    private suspend fun carry(serverId: Long, request: Request): Long? {
-        val admin = setups.administratorOf(serverId) ?: return null
+    /** In the app's own scope: a page that is left in the middle must not leave half of it done. */
+    private suspend fun carry(serverId: Long, request: Request): Started = scope.async { starting.withLock { start(serverId, request) } }.await()
+
+    private suspend fun start(serverId: Long, request: Request): Started {
+        val admin = setups.administratorOf(serverId) ?: return Started.Not
         connections.open(admin)
         val state = withTimeoutOrNull(45_000) { connections.get(admin).state.first { it.hasLink || it is ConnState.Failed || it is ConnState.AskSecret } }
-        if (state?.hasLink != true) return null
+        if (state?.hasLink != true) return Started.Not
+        // One at a time: the end of the first would go unnoticed.
+        check(admin)
+        if (errandAt(admin).value?.let { !it.ended } == true) return Started.Busy
         val connection = connections.get(admin)
-        if ("brought" !in connection.exec(Setup.bring(request.text))?.output.orEmpty().lines()) return null
-        val root = connection.exec("id -u")?.output?.trim() == "0"
-        connection.exec(Request.clear(request.text))
-        connection.runAsMyself(Request.line(request.text, sudo = !root))
+        if ("brought" !in connection.exec(Setup.bring(request.text))?.output.orEmpty().lines()) return Started.Not
+        val root = connection.exec("id -u")?.output?.trim() ?: return Started.Not
+        if ("cleared" !in connection.exec(Request.clear(request.text))?.output.orEmpty().lines()) return Started.Not
         val errand = Errand(serverId, request)
+        // Before it runs, so that it is not asked for a second time, whatever becomes of this phone in between.
+        if (errand.asked && !tell(errand, "The person agreed, and it was started as administrator. How it ended will stand here.")) return Started.Not
+        openAt(serverId).update { all -> all.filter { it.name != request.name } }
         prefs.edit { putString("errand:$admin", "$serverId\t${request.name}\t${request.text}") }
         errandAt(admin).value = errand
-        // From now on it does not ask any more, whatever becomes of this phone: a second yes would run it twice.
-        if (errand.asked) tell(errand, "It is running as administrator now. How it ended will stand here.")
-        return admin
+        connection.runAsMyself(Request.line(request.text, sudo = root != "0"))
+        return Started.At(admin)
     }
 
     suspend fun refuse(serverId: Long, request: Request) {
@@ -201,24 +225,36 @@ class Requests(context: Context, private val connections: Connections, private v
         if (errandAt(adminId).value != errand) return
         errandAt(adminId).value = now
         if (!now.ended) return
-        val how = if (now.exit != null) "It ran as administrator and ended with exit code ${now.exit}." else "It ran as administrator and was stopped before its end. What it did until then stays."
+        val how = if (now.exit != null) "It ran as administrator and ended with exit code ${now.exit}." else "It was started as administrator and stopped before its end, perhaps before it did anything. What it did until then stays."
         if (now.asked && !tell(now, "$how\n\n$printed")) return
         prefs.edit { remove("errand:$adminId") }
         if (errandAt(adminId).value == now) errandAt(adminId).value = now.copy(told = true)
     }
 
+    /** For the terminal of the agent: what its administrator does for it goes on there. */
+    suspend fun checkFor(serverId: Long) {
+        val admin = setups.administratorOf(serverId) ?: return
+        if (errandAt(admin).value?.told == false && connections.known(admin)?.state?.value?.hasLink == true) check(admin)
+    }
+
     private suspend fun tell(errand: Errand, answer: String): Boolean {
-        connections.open(errand.agentsServer)
         val agents = connections.get(errand.agentsServer)
+        // A server that refused this phone is not asked again and again: that gets a phone banned. The person opens it.
+        if (agents.state.value is ConnState.Failed) return false
+        connections.open(errand.agentsServer)
         withTimeoutOrNull(20_000) { agents.state.first { it.hasLink || it is ConnState.Failed || it is ConnState.AskSecret || it is ConnState.AskTrust } }
         return "answered" in agents.exec(Request.answer(errand.request, answer))?.output.orEmpty().lines()
     }
 
     /** The person has seen it, or waits no longer. One that never began may be asked for again. */
-    suspend fun done(adminId: Long) {
+    fun done(adminId: Long) {
         val errand = errandAt(adminId).value ?: return
         prefs.edit { remove("errand:$adminId") }
         errandAt(adminId).value = null
-        if (errand.asked && !errand.begun) connections.get(errand.agentsServer).exec(Request.unanswered(errand.request))
+        if (errand.asked && !errand.told) scope.launch {
+            val now = Request.read(connections.get(adminId).exec(Request.ask(errand.request.text))?.output.orEmpty(), errand)?.first
+            if (now != null && !now.begun) connections.get(errand.agentsServer).exec(Request.unanswered(errand.request))
+            else tell(errand, "It was started as administrator, but the person did not wait for its end. Look yourself how it went.")
+        }
     }
 }

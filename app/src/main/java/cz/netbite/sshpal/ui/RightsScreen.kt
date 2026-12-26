@@ -27,6 +27,7 @@ import cz.netbite.sshpal.R
 import cz.netbite.sshpal.SshPalApp
 import cz.netbite.sshpal.guide.Rights
 import cz.netbite.sshpal.guide.ServerLook
+import cz.netbite.sshpal.guide.Started
 import cz.netbite.sshpal.ui.theme.MonoSmall
 import cz.netbite.sshpal.ui.theme.status
 import kotlinx.coroutines.launch
@@ -49,8 +50,11 @@ fun RightsScreen(app: SshPalApp, nav: Navigator, route: RightsRoute) {
         busy = true
         trouble = null
         scope.launch {
-            val admin = app.requests.change(route.server, script)
-            if (admin != null) nav.show(Route.Terminal(admin)) else { busy = false; trouble = R.string.request_failed }
+            when (val started = app.requests.change(route.server, script)) {
+                is Started.At -> nav.show(Route.Terminal(started.admin))
+                Started.Busy -> { busy = false; trouble = R.string.request_busy }
+                Started.Not -> { busy = false; trouble = R.string.request_failed }
+            }
         }
     }
 }
@@ -68,7 +72,7 @@ fun RightsPage(all: Boolean?, user: String?, server: String, trouble: Int?, busy
         },
     ) {
         if (trouble != null) NoteCard(
-            stringResource(trouble), stringResource(if (trouble == R.string.rights_unknown) R.string.rights_unknown_about else R.string.request_failed_about), color = MaterialTheme.status.bad,
+            stringResource(trouble), stringResource(when (trouble) { R.string.rights_unknown -> R.string.rights_unknown_about; R.string.request_busy -> R.string.request_busy_about; else -> R.string.request_failed_about }), color = MaterialTheme.status.bad,
         )
         if (script == null) {
             if (trouble == null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

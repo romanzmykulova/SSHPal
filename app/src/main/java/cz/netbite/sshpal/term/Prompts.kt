@@ -25,7 +25,7 @@ data class Asking(
     val question: Question?, val selected: Int,
     /** Empty rows under the question. */
     val below: Int,
-    /** The lengths of the lines over it; null when its beginning is not on the screen, as far as anybody can tell. */
+    /** How many cells the lines over it fill at least; null when its beginning is not on the screen, as far as anybody can tell. */
     val over: List<Int>? = null,
 )
 
@@ -55,6 +55,9 @@ object Prompts {
         Regex("""(?:option \d+/\d+ \| )?tab to add notes \| enter to submit (?:answer|all)(?: \| $KEY)*"""),
     )
 
+    /** In the place of lines the program had no room for: what is asked cannot be read, here or in the terminal. */
+    private val LEFT_OUT = Regex(""".*(?:\[\s*(?:…|\.\.\.)\s*\+?\d+ (?:more )?lines?\b|(?:…|\.\.\.)\s*\+?\d+ (?:more )?lines?\b).*""")
+
     /** Codex asks whether something may run, and shows it between its own words and the choices. */
     private val CONFIRMS = HELP[3]
     private val CODEX_ASKS = Regex("""Would you like to (?:run the following command|make the following edits|grant these permissions)\?|Do you want to approve network access to "[^" ]{1,100}"\?""")
@@ -82,6 +85,7 @@ object Prompts {
         val start = head ?: (rule + 1)
         val title = if (codex) head?.let { paragraph(body, it, first) }.orEmpty() else body.subList(start, first).dropLastWhile { it.isBlank() }.takeLastWhile { it.isNotBlank() && !isRule(it) }.takeLast(4)
         if (title.isEmpty() && !codex) return null
+        if (body.subList(start, body.size).any(LEFT_OUT::matches)) return Asking(null, selected, below)
         return Asking(
             Question(
                 pane, shown(joined(title)), choices.map { Choice(it.number, shown(it.text), shown(it.more)) },
@@ -89,9 +93,12 @@ object Prompts {
                 above = lines.subList(0, start).filterNot(::ticks),
                 place = place,
             ),
-            selected, below, lines.subList(0, start).map { it.length }.takeIf { head != null || !codex && rule >= 0 },
+            selected, below, lines.subList(0, start).map(::cells).takeIf { head != null || !codex && rule >= 0 },
         )
     }
+
+    /** Signs that stand on another one take no cell; wide ones are counted as one, which only errs on the careful side. */
+    fun cells(line: String) = line.codePoints().filter { Character.getType(it).toByte() !in listOf(Character.NON_SPACING_MARK, Character.ENCLOSING_MARK, Character.FORMAT) }.count().toInt()
 
     private fun joined(lines: List<String>) = lines.joinToString(" ") { it.trim() }.replace(Regex("\\s+"), " ")
     private fun paragraph(lines: List<String>, from: Int, to: Int) = lines.subList(from, to).takeWhile { it.isNotBlank() }
