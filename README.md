@@ -79,8 +79,8 @@ Root never runs git in somebody else's repository: git runs as the owner (`runus
 `GitTest` prepares such a repository and checks that nothing in it ran, and that plain git walks into the same trap.
 With `SSHPAL_SUDO=1` it also tries a real root and a real other account.
 
-The folders for suggestions come from one `find` per connection, limited in depth, number and time, on the file system of
-`/` and of the home folder; without `.git`, `node_modules`, `vendor` and the insides of hidden folders. They stay in
+The folders for suggestions come from one reading per connection with `find`, limited in depth, number and time: the file
+systems of `/` and the home folder and other disks (`/proc/mounts`), but no network and no containers; without `.git`, `node_modules`, `vendor` and the insides of hidden folders. They stay in
 memory. Only folders used before are kept on the phone. Sizes come from `du`, one folder at a time and only for what is on
 the screen; a folder that could not be read whole gets no number. A copied name with a line break or another control
 character is copied in quotes, because pasted into a shell it could run something.
