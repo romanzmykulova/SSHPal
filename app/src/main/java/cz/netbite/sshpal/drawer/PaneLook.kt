@@ -58,7 +58,7 @@ object PaneLook {
         return begin(place) + "tmux -u display-message -p -t '$pane' '$NOW'"
     }
 
-    fun parseWhere(output: String, pane: String): PaneNow? = output.lines().firstNotNullOfOrNull { line ->
+    fun parseWhere(output: String, pane: String): PaneNow? = output.split('\n').firstNotNullOfOrNull { line ->
         val f = line.split('\t', limit = 7)
         if (f.size == 7 && f[0] == pane && ID.matches(f[1])) PaneNow(f[0], f[1], f[2] == "1", f[5], f[3].toLongOrNull() ?: 0) else null
     }

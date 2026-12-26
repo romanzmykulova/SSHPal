@@ -88,6 +88,7 @@ import cz.netbite.sshpal.files.Paths
 import cz.netbite.sshpal.files.Place
 import cz.netbite.sshpal.term.copyPrivately
 import cz.netbite.sshpal.ui.theme.MonoSmall
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -139,7 +140,7 @@ fun DrawerScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
         when (val there = drawer.reach(origin)) {
             is Reached.No -> menu = DrawerMenu.Refused(there.why, origin.label, text)
             is Reached.Yes -> {
-                desk.connection.switchSession(there.session.name, there.window)
+                desk.connection.switchSession(there.session.name, there.window, there.window.place)
                 then()
             }
         }
@@ -303,7 +304,10 @@ private fun ThingRow(drawer: Drawer, t: Thing, new: Boolean, onOpen: () -> Unit,
 
 @Composable
 private fun Thumb(drawer: Drawer, t: Thing) {
-    val preview by produceState(drawer.previewKnown(t), t.target, t.at, t.size) { if (value == null) value = drawer.preview(t) }
+    val preview by produceState(drawer.previewKnown(t), t.target, t.at, t.size) {
+        // A slow or broken connection answers later; a file that has no preview says so at once.
+        repeat(5) { n -> if (value == null) { if (n > 0) delay(4_000L * n); value = drawer.preview(t) } }
+    }
     Box(Modifier.size(56.dp).clip(Rounded).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
         val picture = (preview as? Drawer.Preview.Picture)?.bitmap
         if (picture != null) Image(remember(picture) { picture.asImageBitmap() }, null, Modifier.fillMaxSize().testTag("preview:${t.name}"), contentScale = ContentScale.Crop)

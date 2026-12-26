@@ -66,7 +66,7 @@ class Drawer(private val context: Context, val desk: Desk, private val settings:
     val notHere: StateFlow<Pair<String, String>?> = _notHere.asStateFlow()
 
     private val lock = Mutex()
-    private var sums = HashMap<String, String>()
+    private var sums = HashMap<Spot, String>()
 
     /** When a path was last asked for, on the phone's clock. */
     private val asked = HashMap<String, Long>()
@@ -76,11 +76,11 @@ class Drawer(private val context: Context, val desk: Desk, private val settings:
     private val sources = HashMap<Pair<String, Long>, Boolean>()
     private var folderAt = 0L
     private var folderChanged = -1L
-    private class Again(val window: String, val panes: List<PaneText>, val at: Long)
+    private class Again(val spot: Spot, val panes: List<PaneText>, val at: Long)
     private var again: Again? = null
 
     suspend fun watch() = combine(connection.state, connection.windows) { state, windows ->
-        windows.firstOrNull { it.active }?.id.takeIf { state == ConnState.Connected }
+        windows.firstOrNull { it.active }?.let { Spot(it.id, it.place) }.takeIf { state == ConnState.Connected }
     }.distinctUntilChanged().collectLatest { window ->
         if (window == null) return@collectLatest
         while (true) {
@@ -90,28 +90,33 @@ class Drawer(private val context: Context, val desk: Desk, private val settings:
         }
     }
 
-    suspend fun look(window: String) = lock.withLock {
-        val place = connection.place
+    /** A number of a window means something only together with its tmux. */
+    data class Spot(val window: String, val place: TmuxPlace?)
+
+    suspend fun look(spot: Spot) = lock.withLock {
+        val (window, place) = spot
         _notHere.value = place?.user?.let { (connection.look.value?.user ?: "root") to it }
         if (place?.user != null) return@withLock
         val nonce = Random.nextLong().toULong().toString(16)
-        val said = connection.exec(PaneLook.script(place, window, sums[window].orEmpty(), nonce)) ?: return@withLock
+        val said = connection.exec(PaneLook.script(place, window, sums[spot].orEmpty(), nonce)) ?: return@withLock
         val seen = PaneLook.parse(said.output, nonce) ?: return@withLock
+        // An answer that comes late is about another tmux than the one open now.
         if (connection.place != place) return@withLock
-        collect(window, place, seen)
-        sums[window] = seen.sum
+        collect(spot, seen)
+        sums[spot] = seen.sum
     }
 
     /** From here on names become questions to the server, asked as the login user: none for a tmux of somebody else. */
-    internal suspend fun collect(window: String, place: TmuxPlace?, seen: PanesSeen) {
+    internal suspend fun collect(spot: Spot, seen: PanesSeen) {
+        val (window, place) = spot
         if (place?.user != null) return
         val home = seen.home
-        val label = connection.windows.value.firstOrNull { it.id == window }?.label.orEmpty().take(80)
+        val label = connection.windows.value.firstOrNull { it.id == window && it.place == place }?.label.orEmpty().take(80)
         val fresh = seen.panes
         val clock = System.nanoTime() / 1_000_000
-        if (fresh != null) again = Again(window, fresh, clock)
+        if (fresh != null) again = Again(spot, fresh, clock)
         // Once more after the screen came to rest: a file can be finished a moment after its name.
-        val panes = fresh ?: again?.takeIf { it.window == window && clock - it.at > NOT_AGAIN }?.panes?.also { again = null }.orEmpty()
+        val panes = fresh ?: again?.takeIf { it.spot == spot && clock - it.at > NOT_AGAIN }?.panes?.also { again = null }.orEmpty()
         val arrived = panes.flatMap { named(it, label, place, seen.now, home) } + agreed(home, seen)
         land(arrived)
     }
@@ -244,8 +249,9 @@ class Drawer(private val context: Context, val desk: Desk, private val settings:
         val overview = connection.overview() ?: return no(Unreachable.NotConnected)
         // The open session first: the same window can be in several.
         val (session, window) = overview.sessions.sortedByDescending { it.first.name == connection.session.value }
-            .firstNotNullOfOrNull { (s, inside) -> inside.firstOrNull { it.id == now.window }?.let { s to it } } ?: return no(Unreachable.Gone)
+            .firstNotNullOfOrNull { (s, inside) -> inside.firstOrNull { it.id == now.window && it.place == place }?.let { s to it } } ?: return no(Unreachable.Gone)
         if (!now.active) connection.exec(cz.netbite.sshpal.term.Tmux("", place).selectPane(now.id))
+        if (connection.place != place) return no(Unreachable.OtherTmux)
         return Reached.Yes(session, window)
     }
 

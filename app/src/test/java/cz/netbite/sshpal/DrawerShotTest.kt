@@ -250,7 +250,8 @@ class DrawerShotTest {
         rule.runOnUiThread { drawer.clear() }
         val before = drawer.things.value
         field.set(c, (field.get(c) as cz.netbite.sshpal.term.Tmux).at(cz.netbite.sshpal.term.TmuxPlace("/tmp/tmux-7/default", 7, "eva")))
-        runBlocking { drawer.look("@0") }
+        val hers = cz.netbite.sshpal.drawer.Drawer.Spot("@0", cz.netbite.sshpal.term.TmuxPlace("/tmp/tmux-7/default", 7, "eva"))
+        runBlocking { drawer.look(hers) }
         assertEquals("eva", drawer.notHere.value?.second)
         assertEquals(before.filter { !it.gone }, drawer.things.value.filter { !it.gone })
         // Even if that tmux did answer: the same screen lands for the login user's own and not for hers.
@@ -258,9 +259,9 @@ class DrawerShotTest {
         run("sleep 2.2")
         val now = run("date +%s").toLong()
         val seen = cz.netbite.sshpal.drawer.PanesSeen(now, run("id -u").toInt(), shop.parent!!, listOf(cz.netbite.sshpal.drawer.PaneText("%0", "@0", 100, "claude", 1, shop.path, "● See out/late.png and https://example.com/late\n")), "1")
-        runBlocking { drawer.collect("@0", cz.netbite.sshpal.term.TmuxPlace("/tmp/tmux-7/default", 7, "eva"), seen) }
+        runBlocking { drawer.collect(hers, seen) }
         assertEquals("hers", emptySet<String>(), names())
-        runBlocking { drawer.collect("@0", null, seen) }
+        runBlocking { drawer.collect(hers.copy(place = null), seen) }
         assertEquals("one's own", setOf("late.png", "example.com"), names())
         rule.runOnUiThread { nav.open(Route.Drawer(server)) }
         until("says why") { there("not-here") }
