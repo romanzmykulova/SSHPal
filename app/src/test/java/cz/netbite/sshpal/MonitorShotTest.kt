@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -161,7 +162,8 @@ class MonitorShotTest {
         assertEquals(before, asked.length())
         scrollTo("container:shop-db-1")
         settle()
-        rule.onNodeWithText("Stop").performClick()
+        // What stands above grows with the server's services, so the row can lie at the lower edge.
+        rule.onNodeWithText("Stop").performScrollTo().performClick()
         fun panes() = tmux("list-panes", "-a", "-F", "#{pane_id}").lines().filter { it.isNotBlank() }.map { tmux("capture-pane", "-p", "-t", it).trim() }
         until("typed") { panes().any { "docker stop shop-db-1" in it } }
         // A busy machine shows the text before the shell's prompt.
