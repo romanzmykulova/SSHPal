@@ -11,3 +11,6 @@ captures/
 *.aab
 *.keystore
 !/gradle/wrapper/gradle-wrapper.jar
+
+# The compiler's own notes
+.kotlin/
