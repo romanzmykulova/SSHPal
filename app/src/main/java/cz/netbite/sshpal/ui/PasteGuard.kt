@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
  */
 class PasteGuard(private val connection: ServerConnection, private val scope: CoroutineScope, private val insert: (String) -> Unit) {
 
-    class Waiting(val text: String, val window: String?) {
+    class Waiting(val text: String, val window: Any?) {
         val lines = linesOf(text)
     }
 
@@ -26,14 +26,17 @@ class PasteGuard(private val connection: ServerConnection, private val scope: Co
         private set
     private var bashTakesWhole: Boolean? = null
 
-    private fun here() = connection.windows.value.firstOrNull { it.active }
+    private fun open() = connection.windows.value.firstOrNull { it.active }
+
+    /** An id means something else in another tmux. */
+    private fun here() = open()?.let { it.place to it.id }
 
     fun paste(text: String) {
         if (linesOf(text).size < 2) return insert(text)
-        val window = here()?.id
+        val window = here()
         scope.launch {
-            val whole = connection.refreshWindows() && here().let { it != null && it.id == window && takesWhole(it) }
-            if (whole && here()?.id == window) insert(text) else waiting = Waiting(text, window)
+            val whole = connection.refreshWindows() && open()?.let { here() == window && takesWhole(it) } == true
+            if (whole && here() == window) insert(text) else waiting = Waiting(text, window)
         }
     }
 
@@ -44,7 +47,7 @@ class PasteGuard(private val connection: ServerConnection, private val scope: Co
     fun confirmed(asked: Waiting) {
         waiting = null
         // The question was about that window.
-        if (here()?.id == asked.window) insert(asked.text)
+        if (here() == asked.window) insert(asked.text)
     }
 
     private suspend fun takesWhole(w: TmuxWindow): Boolean = when {

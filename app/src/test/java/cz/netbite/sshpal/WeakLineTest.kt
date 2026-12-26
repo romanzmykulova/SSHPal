@@ -317,12 +317,12 @@ class WeakLineTest {
         pause(2_500)
         assertTrue(sending.isCompleted)
         assertFalse("the person has to be told", entered)
-        measured("Enter after a change of window ran what stood there", "\nwaiting-42" in pane(1))
-        assertFalse("ran what somebody left at the other prompt", "\nwaiting-42" in pane(1))
+        measured("Enter after a change of window ran what stood there", "waiting-42" in pane(1))
+        assertFalse("ran what somebody left at the other prompt", "waiting-42" in pane(1))
         c.selectWindow(c.windows.value[0])
         pause(1_000)
         runBlockingSubmit(c, "")
-        until("an empty message is an Enter") { "\nmessage-42" in pane(0) }
+        until("an empty message is an Enter") { "message-42" in pane(0) }
     }
 
     private fun runBlockingSubmit(c: ServerConnection, text: String) { val job = scope.launch { c.submit(text) }; until("sent") { job.isCompleted } }
@@ -413,7 +413,7 @@ class WeakLineTest {
         }
         val lines = "echo one-$((40+2))\necho two-$((40+2))\n"
         assertFalse("bash takes a paste as one piece", paste(lines))
-        assertFalse("and did not run it", "\none-42" in pane(0))
+        assertFalse("and did not run it", "one-42" in pane(0))
         c.emulator.dispatchCharacter(4, 'c'.code)
         // The terminal throws away what stands behind an interrupt.
         pause(600)
@@ -459,7 +459,7 @@ class WeakLineTest {
         until("prompt") { "$" in pane(0) }
         bring(c)
         pause(2_500)
-        val ran = "\nran-42" in pane(0)
+        val ran = "ran-42" in pane(0)
         measured("a crafted text through $way runs by itself", ran)
         assertFalse(way, ran)
     }
@@ -516,8 +516,25 @@ class WeakLineTest {
         c.newWindow("", "echo held-$((40+2))")
         pause(4_000)
         assertTrue(sending.isCompleted)
-        measured("Enter of a message ran the command held in a new window", "\nheld-42" in pane(1))
+        measured("Enter of a message ran the command held in a new window", "held-42" in pane(1))
         assertTrue("typed there", "echo held" in pane(1))
-        assertFalse("and run", "\nheld-42" in pane(1))
+        assertFalse("and run", "held-42" in pane(1))
+    }
+
+    @Test fun theEnterOfAMessageStaysWithItsPane() {
+        val c = work(1)
+        tmux("split-window", "-h", "-d", "-t", "=work:0")
+        until("panes") { kotlinx.coroutines.runBlocking { c.refreshWindows() }; c.panes.value.size == 2 }
+        val right = c.panes.value.maxBy { it.left }
+        pause(1_000)
+        tmux("send-keys", "-t", right.id, "-l", "echo held-$((40+2))")
+        scope.launch { c.submit("echo message") }
+        pause(100)
+        c.click(right.left + 2, 2)
+        pause(2_500)
+        val there = tmux("capture-pane", "-p", "-J", "-t", right.id)
+        measured("Enter of a message ran what stood in another pane", "held-42" in there)
+        assertTrue("it stands there", "echo held" in there)
+        assertFalse("and did not run", "held-42" in there)
     }
 }
