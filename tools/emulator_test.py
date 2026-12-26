@@ -767,7 +767,7 @@ def _():
     assert phone() == "", "a session was made unasked"
     tap(tag="empty-shell")
     until("started", lambda: phone().startswith("main-phone-"))
-    find(tag="session-chip"); shot("started")
+    find(contains="tmux  "); shot("started")
 
 
 @step("an update to the private signing key keeps the data and shuts out the public key")
