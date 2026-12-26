@@ -53,6 +53,7 @@ import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
@@ -489,11 +490,15 @@ fun TerminalTopBar(
     onMenu: () -> Unit,
     drawer: @Composable () -> Unit = {},
 ) {
+    // The bar keeps its height, so with large text its words grow only as far as they fit, and the monitor becomes its picture.
+    val large = LocalDensity.current.fontScale
+    val roomy = large < 1.3f
+    val scale = large.coerceAtMost(1.2f) / large
     Row(Modifier.fillMaxWidth().height(if (compact) 40.dp else 48.dp).barLights(LocalSeason.current != Season.None), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = MaterialTheme.colorScheme.onSurface) }
         Row(
             Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
-                .combinedClickable(onClickLabel = stringResource(R.string.sessions), onClick = onSessions).padding(vertical = 6.dp, horizontal = 4.dp)
+                .combinedClickable(onClickLabel = stringResource(R.string.sessions), onClick = onSessions).padding(vertical = if (roomy) 6.dp else 0.dp, horizontal = 4.dp)
                 .testTag("title"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -507,7 +512,7 @@ fun TerminalTopBar(
                 },
             )
             Column(Modifier.weight(1f)) {
-                Text(name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(name, style = MaterialTheme.typography.titleSmall.let { it.copy(fontSize = it.fontSize * scale, lineHeight = it.lineHeight * scale) }, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val word = when (state) {
                     // The dot says that it is connected; which tmux session is open says nothing else on this screen.
                     ConnState.Connected -> session?.let { "tmux  $it" } ?: stringResource(R.string.state_connected)
@@ -519,7 +524,8 @@ fun TerminalTopBar(
                 // The low bar over an open keyboard has room for one line; the dot still tells the state.
                 if (!compact) Text(
                     word,
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall.let { it.copy(fontSize = it.fontSize * scale, lineHeight = it.lineHeight * scale) },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -531,7 +537,8 @@ fun TerminalTopBar(
                 Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(stringResource(R.string.monitor), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                if (roomy) Text(stringResource(R.string.monitor), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                else Icon(Icons.Outlined.MonitorHeart, null, tint = MaterialTheme.colorScheme.primary)
                 if (problems > 0) Badge { Text("$problems") }
             }
         }

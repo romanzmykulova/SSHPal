@@ -644,7 +644,7 @@ def _():
     sites = f"{LAB}/home/sites"
     os.makedirs(f"{sites}/quietshop/docs", exist_ok=True)
     before = len(tmux("list-windows", "-t", "=work").splitlines())
-    tap(desc="New window"); tap(tag="path"); type_text("quietsh")
+    tap(tag="new-window"); tap(tag="path"); type_text("quietsh")
     find(tag=f"suggest:{sites}/quietshop"); shot("path-suggested")
     # The keyboard is open here, as it is in no other test: neither the choice nor the button may lie under it.
     tap(tag=f"suggest:{sites}/quietshop"); find(tag=f"suggest:{sites}/quietshop/docs"); find(tag="empty-shell")
@@ -965,7 +965,10 @@ def _():
 @step("an update to the private signing key keeps the data and shuts out the public key")
 def _():
     adb("install", "-r", ROTATED, check=True)
-    launch(); find(text="Studio box")
+    launch()
+    # It opens where the person was last, and that is another server by now.
+    if not there(text="Studio box"): shell("input keyevent 4"); time.sleep(1)
+    find(text="Studio box")
     refused = adb("install", "-r", NEW)
     assert "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in refused or "signatures do not match" in refused, refused
 

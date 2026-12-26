@@ -282,7 +282,7 @@ class LookShotTest {
     }
 
     /** As a screen reader says it: the mark itself is a part of the button. */
-    private fun plusCalls() = runCatching { rule.onNodeWithContentDescription("New window. A session without a tab has finished.").assertExists() }.isSuccess
+    private fun plusCalls() = runCatching { rule.onNodeWithContentDescription("New window. A session without a tab needs you.").assertExists() }.isSuccess
 
     @Test fun plusSaysThatSomethingBehindItNeedsThePerson() {
         val (c) = connected(listOf("work"))

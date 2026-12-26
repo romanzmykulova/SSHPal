@@ -532,9 +532,10 @@ fun StartForm(
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Large text puts the second one below: half a word says nothing about what starts.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (startCommand.isNotBlank()) {
-                Button({ start(startCommand) }, Modifier.weight(1f, fill = false), enabled) {
+                Button({ start(startCommand) }, enabled = enabled) {
                     Text(stringResource(R.string.start_program, startCommand), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }

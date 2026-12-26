@@ -80,11 +80,12 @@ class AgentTabsTest {
         val two = TmuxSession("$2", "two", 0, "", 0, 2, "") to listOf(w(3, active = true), w(4))
         val three = TmuxSession("$3", "three", 0, "", 0, 1, "") to listOf(w(5))
         val seen = Overview(listOf(one, two, three), emptyList(), 0)
-        var held = arranged(tabsOf(one.second, seen, "one", emptySet()), emptySet(), setOf("@5"))
+        val opened = setOf("one", "two", "three")
+        var held = arranged(tabsOf(one.second, seen, "one", opened), emptySet(), setOf("@5"))
         assertEquals("$3 @1 @2 $2", keys(held))
         // The name of the session is there before its windows.
-        for (windows in listOf(one.second, two.second)) held = seated(held, tabsOf(windows, seen, "two", emptySet()))
-        val now = tabsOf(two.second, seen, "two", emptySet()).map { it.key }
+        for (windows in listOf(one.second, two.second)) held = seated(held, tabsOf(windows, seen, "two", opened))
+        val now = tabsOf(two.second, seen, "two", opened).map { it.key }
         assertEquals("$3 $1 @3 @4", held.map { it.key }.filter { it in now }.joinToString(" "))
         assertEquals("a new one pushes nobody aside", "@2 @1 @9", keys(seated(listOf(Tab.Window(w(2)), Tab.Window(w(1))), listOf(Tab.Window(w(9)), Tab.Window(w(1)), Tab.Window(w(2))))))
     }
