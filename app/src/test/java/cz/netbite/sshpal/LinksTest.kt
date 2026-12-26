@@ -1,5 +1,7 @@
 package cz.netbite.sshpal
 
+import cz.netbite.sshpal.drawer.Sort
+import cz.netbite.sshpal.drawer.Thing
 import cz.netbite.sshpal.term.MarkedRows
 import cz.netbite.sshpal.ui.Cell
 import cz.netbite.sshpal.ui.FoundLink
@@ -7,8 +9,10 @@ import cz.netbite.sshpal.ui.Link
 import cz.netbite.sshpal.ui.Link.Way
 import cz.netbite.sshpal.ui.Span
 import cz.netbite.sshpal.ui.linkAt
+import cz.netbite.sshpal.ui.madeAt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -53,6 +57,43 @@ class LinksTest {
         assertEquals(other, rows(other).replace(end, ""))
         // An address nobody can read is no link; the text stays.
         assertEquals("\rtext", rows("\r" + mark("https://a.example/" + "x".repeat(5000)) + "text$end").replace(end, ""))
+    }
+
+    private fun file(path: String, named: String? = null) = Thing(path, Sort.of(path), 1, 10, named = named)
+
+    /** Which file a tap on [word] opens, on a screen 48 cells wide. */
+    private fun made(word: String, screen: String, vararg files: Thing, from: Int = 0, to: Int = 48): String? {
+        val rows = screen.lines().withIndex().associate { it.index to it.value }
+        val row = rows.entries.first { word in it.value }
+        val hit = madeAt(rows, from, to, Cell(row.value.indexOf(word) + word.length / 2, row.key), files.toList())
+        if (hit != null) assertTrue("the mark lies under the finger", hit.spans.any { Cell(row.value.indexOf(word) + word.length / 2, row.key) in it })
+        return hit?.thing?.target
+    }
+
+    @Test fun aNameOfTheDrawersFilesOpensThem() {
+        val report = file("/srv/shop/out/report.html")
+        for (said in listOf("report.html", "out/report.html", "./out/report.html", "../shop/out/report.html", "~/shop/out/report.html", "/srv/shop/out/report.html", "`out/report.html`", "(report.html)", "file:///srv/shop/out/report.html", "report.html."))
+            assertEquals(said, report.target, made("report", "● I wrote $said for you", report))
+        for (other in listOf("my-report.html", "old/report.html", "/srv/report.html", "/report.html", "report.html.bak", "report.html5", "report.html/x", "report.htm"))
+            assertNull(other, made(other.substringAfterLast('/').take(9), "● See $other now", report))
+        assertNull("beside the name nothing happens", made("wrote", "● I wrote report.html", report))
+        assertNull(made("report", "● report.html", report.copy(gone = true)))
+        assertEquals("a name with a space", "/srv/my box/sales chart.png", made("chart", "● /srv/my box/sales chart.png is there", file("/srv/my box/sales chart.png")))
+        assertEquals("as it was called, behind a link", "/data/r.html", made("today", "● out/today.html", file("/data/r.html", "/srv/out/today.html")))
+        assertNull("two of one name", made("index", "● index.html", file("/a/index.html"), file("/b/index.html")))
+        assertEquals("/b/index.html", made("index", "● b/index.html", file("/a/index.html"), file("/b/index.html")))
+    }
+
+    @Test fun aNameThatWrapsIsOneName() {
+        val long = file("/srv/projects/shop/agent-workdir/pictures/of-the-new-front-page.png")
+        val screen = "● The picture is /srv/projects/shop/agent-work\n  dir/pictures/of-the-new-front-page.png and more"
+        assertEquals(long.target, made("projects", screen, long))
+        assertEquals(long.target, made("front", screen, long))
+        assertEquals("broken between two words", long.target, made("front", "● Look at this one, it is finished and fine:\n  pictures/of-the-new-front-page.png", long))
+        assertNull("a short line ends there", made("front", "● See /srv/x\n  of-the-new-front-page.png.old", long))
+        // In a split window the other pane is no part of it.
+        val split = "left side text here   │● Made /srv/shop/out/rep\nmore on the left      │  ort.html                "
+        assertEquals("/srv/shop/out/report.html", made("shop", split, file("/srv/shop/out/report.html"), from = 23, to = 47))
     }
 
     private fun way(address: String, text: String = address) = Link(address, text, emptyList()).way

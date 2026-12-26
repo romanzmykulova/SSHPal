@@ -124,6 +124,7 @@ import cz.netbite.sshpal.R
 import cz.netbite.sshpal.SshPalApp
 import cz.netbite.sshpal.data.WorkspaceEntity
 import cz.netbite.sshpal.files.Folders
+import cz.netbite.sshpal.files.Place
 import cz.netbite.sshpal.monitor.problemsOf
 import cz.netbite.sshpal.term.ConnState
 import cz.netbite.sshpal.term.Failure
@@ -293,7 +294,9 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
     }
 
     val uris = LocalUriHandler.current
-    val links = remember(serverId) { LinkDoor(context, uris) { text -> scope.launch { snackbar.showSnackbar(context.getString(text)) } } }
+    val links = remember(serverId) {
+        LinkDoor(context, uris, { app.drawers.get(serverId).things.value }, { nav.open(Route.Files(serverId, Place.View(it.target))) }) { text -> scope.launch { snackbar.showSnackbar(context.getString(text)) } }
+    }
     links.asked?.let { link -> LinkSheet(link, links::open, { links.copy(link) }) { links.asked = null } }
 
     var tip by remember { mutableStateOf(!app.settings.typingTipSeen) }
@@ -766,7 +769,7 @@ fun TerminalPane(
                 touching = true
                 touch = down.position
                 // Without tmux the library may stand somewhere in its own past, and only it knows where.
-                val under = if (canScroll && selection?.isSelectionActive != true) underTap(emulator, Cell((touch.x / grid.width).toInt(), (touch.y / grid.height).toInt())) else null
+                val under = if (canScroll && selection?.isSelectionActive != true) underTap(emulator, Cell((touch.x / grid.width).toInt(), (touch.y / grid.height).toInt()), split, links.made()) else null
                 hit = under
                 linked = null
                 val pinchFrom = size

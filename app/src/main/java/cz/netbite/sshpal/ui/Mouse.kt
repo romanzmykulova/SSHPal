@@ -119,7 +119,7 @@ class MouseHost(
     val onTextSize: (Float) -> Unit,
     val links: LinkDoor,
 ) {
-    fun under(at: Offset): Under? = cell().let { underTap(connection.emulator, Cell((at.x / it.width).toInt(), (at.y / it.height).toInt())) }
+    fun under(at: Offset): Under? = cell().let { underTap(connection.emulator, Cell((at.x / it.width).toInt(), (at.y / it.height).toInt()), panes(), links.made()) }
 
     var held by mutableStateOf<PaneBorder?>(null)
     var menuAt by mutableStateOf<Offset?>(null)

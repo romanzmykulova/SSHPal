@@ -29,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cz.netbite.sshpal.R
+import cz.netbite.sshpal.drawer.Thing
 import cz.netbite.sshpal.files.Paths
 import cz.netbite.sshpal.term.copyPrivately
 import cz.netbite.sshpal.ui.theme.MonoSmall
@@ -146,13 +147,19 @@ private fun marked(all: List<FoundLink>, hit: FoundLink): Link {
     return Link(hit.url, hit.text.trim(), hit.spans)
 }
 
-/** The way from the terminal into the browser, and nowhere else. */
-class LinkDoor(private val context: Context, private val browser: UriHandler, private val say: (Int) -> Unit) {
+/** The ways out of the terminal: an address into the browser, a file of the drawer into its page. */
+class LinkDoor(
+    private val context: Context, private val browser: UriHandler,
+    /** What the drawer has, and what opens one of them. */
+    val made: () -> List<Thing> = { emptyList() }, private val onMade: (Thing) -> Unit = {},
+    private val say: (Int) -> Unit,
+) {
     /** Shown in a sheet before anything opens. */
     var asked by mutableStateOf<Link?>(null)
 
     fun tap(under: Under) = when (under) {
         is Link -> if (under.way == Link.Way.Open) open(under) else asked = under
+        is Made -> onMade(under.thing)
     }
 
     fun open(link: Link) {

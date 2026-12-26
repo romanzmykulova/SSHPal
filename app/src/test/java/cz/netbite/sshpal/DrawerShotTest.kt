@@ -366,6 +366,17 @@ class DrawerShotTest {
     @Test @Config(qualifiers = "w384dp-h832dp-notnight-xhdpi") fun light() = tour("light")
     @Test @Config(qualifiers = "w360dp-h740dp-night-xhdpi", fontScale = 2.0f) fun bigText() = tour("bigtext")
 
+    /** A tap on a word in the terminal. */
+    private fun touch(word: String) {
+        val c = app.connections.get(server)
+        val lines = c.emulator.text().lines()
+        val row = lines.indexOfFirst { word in it }
+        assertTrue("$word is on the screen:\n${lines.joinToString("\n")}", row >= 0)
+        val cell = cz.netbite.sshpal.ui.cellSize(androidx.core.content.res.ResourcesCompat.getFont(app, R.font.jetbrains_mono_nl)!!, app.settings.state.value.fontSize * app.resources.displayMetrics.scaledDensity)
+        val p = androidx.compose.ui.geometry.Offset((lines[row].indexOf(word) + word.length / 2f) * cell.width, (row + 0.5f) * cell.height)
+        rule.onNodeWithTag("terminal").performTouchInput { down(p); up() }
+    }
+
     private fun tour(theme: String) {
         run("tmux -u new-session -d -s work -x 100 -y 40 -c '$shop'")
         connect()
@@ -382,6 +393,10 @@ class DrawerShotTest {
         until("landed") { names().size == 5 }
         settle(1500)
         shot("d1-landed-$theme")
+        touch("plan.md")
+        until("the file itself") { there("markdown") }
+        rule.runOnUiThread { nav.back() }
+        settle(400)
         tap("drawer")
         until("preview") { there("preview:sales chart.png") }
         settle()
