@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -252,6 +253,15 @@ class DrawerShotTest {
         runBlocking { drawer.look("@0") }
         assertEquals("eva", drawer.notHere.value?.second)
         assertEquals(before.filter { !it.gone }, drawer.things.value.filter { !it.gone })
+        // Even if that tmux did answer: the same screen lands for the login user's own and not for hers.
+        picture(File(shop, "out/late.png"))
+        run("sleep 2.2")
+        val now = run("date +%s").toLong()
+        val seen = cz.netbite.sshpal.drawer.PanesSeen(now, run("id -u").toInt(), shop.parent!!, listOf(cz.netbite.sshpal.drawer.PaneText("%0", "@0", 100, "claude", 1, shop.path, "● See out/late.png and https://example.com/late\n")), "1")
+        runBlocking { drawer.collect("@0", cz.netbite.sshpal.term.TmuxPlace("/tmp/tmux-7/default", 7, "eva"), seen) }
+        assertEquals("hers", emptySet<String>(), names())
+        runBlocking { drawer.collect("@0", null, seen) }
+        assertEquals("one's own", setOf("late.png", "example.com"), names())
         rule.runOnUiThread { nav.open(Route.Drawer(server)) }
         until("says why") { there("not-here") }
         settle(500)
@@ -295,6 +305,14 @@ class DrawerShotTest {
         comment("plan.md", "Shorter, please")
         until("says so") { said("would take the text as a command") }
         shot("d7-refused")
+        rule.onNodeWithText("OK").performClick()
+        settle(400)
+        run("tmux respawn-pane -k -t work:Sales \"bash -c 'exec -a vim sleep 900'\"; sleep 0.5")
+        tap("more:plan.md")
+        tap("thing-comment")
+        write("comment", "Shorter, please")
+        tap("comment-ok")
+        until("another program") { said("Another program runs now") }
         rule.onNodeWithText("OK").performClick()
         settle(400)
         run("tmux kill-window -t work:Sales")
@@ -368,7 +386,7 @@ class DrawerShotTest {
         shot("d2-drawer-$theme")
         tap("more:sales chart.png")
         shot("d3-actions-$theme")
-        rule.onNodeWithTag("thing-files").performClick()
+        rule.onNodeWithTag("thing-files").performScrollTo().performClick()
         until("its folder") { there("entry:sales chart.png") }
         rule.runOnUiThread { nav.back() }
         settle(400)

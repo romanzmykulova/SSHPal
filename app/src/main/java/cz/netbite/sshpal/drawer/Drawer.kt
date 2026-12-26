@@ -98,6 +98,13 @@ class Drawer(private val context: Context, val desk: Desk, private val settings:
         val said = connection.exec(PaneLook.script(place, window, sums[window].orEmpty(), nonce)) ?: return@withLock
         val seen = PaneLook.parse(said.output, nonce) ?: return@withLock
         if (connection.place != place) return@withLock
+        collect(window, place, seen)
+        sums[window] = seen.sum
+    }
+
+    /** From here on names become questions to the server, asked as the login user: none for a tmux of somebody else. */
+    internal suspend fun collect(window: String, place: TmuxPlace?, seen: PanesSeen) {
+        if (place?.user != null) return
         val home = seen.home
         val label = connection.windows.value.firstOrNull { it.id == window }?.label.orEmpty().take(80)
         val fresh = seen.panes
@@ -106,7 +113,6 @@ class Drawer(private val context: Context, val desk: Desk, private val settings:
         // Once more after the screen came to rest: a file can be finished a moment after its name.
         val panes = fresh ?: again?.takeIf { it.window == window && clock - it.at > NOT_AGAIN }?.panes?.also { again = null }.orEmpty()
         val arrived = panes.flatMap { named(it, label, place, seen.now, home) } + agreed(home, seen)
-        sums[window] = seen.sum
         land(arrived)
     }
 

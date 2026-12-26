@@ -204,15 +204,27 @@ class DrawerTest {
         assertFalse(page.contains("<link", true))
     }
 
-    /** One picture claims 60000 × 60000 points in a few bytes. */
+    /** Real pictures of one bit per point: a few KB in the file, 200 MB and more unpacked. */
     @Test fun aPictureThatWouldFillTheMemoryIsNotUnpacked() {
-        fun png(w: Int, h: Int) = ByteArrayOutputStream().also { Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray().also { b ->
-            for (i in 0..3) { b[16 + i] = (w shr (24 - 8 * i)).toByte(); b[20 + i] = (h shr (24 - 8 * i)).toByte() }
-            val crc = java.util.zip.CRC32().apply { update(b, 12, 17) }.value
-            for (i in 0..3) b[29 + i] = (crc shr (24 - 8 * i)).toByte()
+        fun png(w: Int, h: Int): ByteArray {
+            val out = ByteArrayOutputStream()
+            val data = java.io.DataOutputStream(out)
+            data.write(byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a))
+            fun chunk(type: String, body: ByteArray) {
+                data.writeInt(body.size); data.write(type.toByteArray()); data.write(body)
+                data.writeInt(java.util.zip.CRC32().apply { update(type.toByteArray()); update(body) }.value.toInt())
+            }
+            chunk("IHDR", java.nio.ByteBuffer.allocate(13).putInt(w).putInt(h).put(1).put(0).put(0).put(0).put(0).array())
+            val rows = ByteArrayOutputStream()
+            java.util.zip.DeflaterOutputStream(rows).use { z -> val row = ByteArray(1 + (w + 7) / 8); repeat(h) { z.write(row) } }
+            chunk("IDAT", rows.toByteArray())
+            chunk("IEND", ByteArray(0))
+            return out.toByteArray()
         }
-        assertNotNull(Drawer.small(png(8, 8)))
-        assertNull(Drawer.small(png(60_000, 60_000)))
+        val fits = png(7000, 7000)
+        assertTrue("small in the file", fits.size < 50_000)
+        assertNotNull("49 million points", Drawer.small(fits))
+        assertNull("56 million", Drawer.small(png(8000, 7000)))
         assertNull(Drawer.small("<svg/>".toByteArray()))
         val large = ByteArrayOutputStream().also { Bitmap.createBitmap(3000, 2000, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         assertTrue(Drawer.small(large)!!.let { it.width in 100..800 })
