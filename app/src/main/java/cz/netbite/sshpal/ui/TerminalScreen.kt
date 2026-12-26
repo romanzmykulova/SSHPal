@@ -213,6 +213,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
         }
     }
     LaunchedEffect(serverId) { connection.messages.collect { snackbar.showSnackbar(it.take(200)) } }
+    LaunchedEffect(serverId) { connection.strayed.collect { snackbar.showSnackbar(context.getString(R.string.typed_for_nothing)) } }
     LaunchedEffect(serverId) { connection.nested.collect { menu = TerminalMenu.Sessions(nested = true) } }
     LaunchedEffect(hasTmux) { if (!hasTmux) snackbar.showSnackbar(context.getString(R.string.no_tmux_installed)) }
     LaunchedEffect(serverId) {
