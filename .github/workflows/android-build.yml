@@ -50,6 +50,20 @@ jobs:
               sys.exit("::error title=GitTest::aRealRootReadsAsTheOwner was skipped")
           EOF
 
+      # This machine is thrown away and has a real root: the scripts the app shows run as they are, up to the sign-in
+      # prompt of every agent and never further, and a second time.
+      - name: The real setup of every agent, twice
+        env:
+          SSHPAL_REAL_SCRIPTS: ${{ runner.temp }}/setup
+          SSHPAL_REAL_SCREENS: ${{ runner.temp }}/screens
+        run: |
+          ssh-keygen -q -t ed25519 -N '' -C vpsbuddy-ci -f "$RUNNER_TEMP/phone"
+          export SSHPAL_REAL_KEY="$(cat "$RUNNER_TEMP/phone.pub")"
+          SSHPAL_REAL_SCREENS= ./gradlew testDebugUnitTest --tests '*SetupTest.writesTheScriptsForARealMachine' -q
+          tools/real-setup.sh "$SSHPAL_REAL_SCRIPTS" "$RUNNER_TEMP/phone" "$SSHPAL_REAL_SCREENS"
+          ./gradlew testDebugUnitTest --tests '*SetupTest.readsTheRealSignInScreens' -q || {
+            echo "::error title=Real setup::$(python3 tools/failed_tests.py app/build/test-results/testDebugUnitTest | head -n 12 | awk '{ printf "%s%%0A", $0 }')"; exit 1; }
+
       # The owner's key, once it exists (tools/README.md). Never available to pull requests.
       - name: Sign with the private key
         if: github.event_name != 'pull_request'

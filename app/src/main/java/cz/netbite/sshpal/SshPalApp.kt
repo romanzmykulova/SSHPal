@@ -9,6 +9,9 @@ import cz.netbite.sshpal.data.AppDatabase
 import cz.netbite.sshpal.data.KeyVault
 import cz.netbite.sshpal.data.WorkspaceRepository
 import cz.netbite.sshpal.drawer.Drawers
+import cz.netbite.sshpal.guide.Guide
+import cz.netbite.sshpal.guide.Requests
+import cz.netbite.sshpal.guide.Setups
 import cz.netbite.sshpal.files.Desks
 import cz.netbite.sshpal.monitor.Monitors
 import cz.netbite.sshpal.ssh.SshConnector
@@ -40,6 +43,9 @@ open class SshPalApp : Application() {
     val monitors by lazy { Monitors(repository, connections, settings) }
     val desks by lazy { Desks(this, connections, settings) }
     val drawers by lazy { Drawers(this, desks, settings) }
+    val guide by lazy { Guide(this, repository, scope) }
+    val setups by lazy { Setups(this, repository, connections) }
+    val requests by lazy { Requests(this, connections, setups) }
     val lock by lazy { AppLock(settings) }
 
     /** Some screen of the app is in front of the person. */

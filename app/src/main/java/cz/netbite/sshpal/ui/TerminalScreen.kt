@@ -400,6 +400,7 @@ fun TerminalScreen(app: SshPalApp, nav: Navigator, serverId: Long) {
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }
         TransferStrip(desk.transfers)
+        SetupUnderTerminal(app, nav, serverId, connection) { if (it.isNotEmpty()) draft = if (draft.isBlank()) it else "$draft\n$it"; compose(true) }
         // Without a session there is nothing to type into.
         val typing = state !is ConnState.NoSession
         if (composer && typing) {

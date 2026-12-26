@@ -1,6 +1,8 @@
 package cz.netbite.sshpal.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -13,7 +15,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -23,7 +24,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,6 +80,7 @@ fun ServersScreen(app: SshPalApp, nav: Navigator) {
         },
         onBring = transfer.bring,
         about = { AgentLine(app, it.id) },
+        first = { FirstServerPart(app, nav, transfer.bring) },
     )
     WatchAgents(app)
 }
@@ -97,10 +98,11 @@ fun ServersView(
     onBring: () -> Unit = {},
     /** More about a server that is connected. */
     about: @Composable (WorkspaceEntity) -> Unit = {},
+    first: @Composable () -> Unit = { FirstServer(false, {}, {}, { onEdit(null) }, onBring) },
 ) {
     val season = LocalSeason.current
     if (season != Season.None && servers != null) {
-        FestiveServers(season, servers, states, onOpen, onMonitor, onEdit, onSettings, askBattery, onBattery, onBring, about)
+        FestiveServers(season, servers, states, onOpen, onMonitor, onEdit, onSettings, askBattery, onBattery, first, about)
         return
     }
     Page(
@@ -120,7 +122,9 @@ fun ServersView(
     ) { padding ->
         when {
             servers == null -> Unit
-            servers.isEmpty() -> NoServers(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()), onEdit, onBring)
+            servers.isEmpty() -> Column(
+                Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+            ) { first() }
             else -> LazyColumn(
                 Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
@@ -131,16 +135,6 @@ fun ServersView(
             }
         }
     }
-}
-
-@Composable
-private fun NoServers(modifier: Modifier, onEdit: (WorkspaceEntity?) -> Unit, onBring: () -> Unit) = Column(
-    modifier.padding(32.dp), Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
-) {
-    Text(stringResource(R.string.no_servers), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
-    Text(stringResource(R.string.no_servers_text), Modifier.widthIn(max = 340.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Button({ onEdit(null) }, Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.add_server)) }
-    TextButton(onBring) { Text(stringResource(R.string.transfer_bring)) }
 }
 
 @Composable
@@ -167,7 +161,7 @@ private fun FestiveServers(
     onSettings: () -> Unit,
     askBattery: Boolean,
     onBattery: (Boolean) -> Unit,
-    onBring: () -> Unit,
+    first: @Composable () -> Unit,
     about: @Composable (WorkspaceEntity) -> Unit,
 ) = Scaffold(
     contentWindowInsets = WindowInsets.navigationBars,
@@ -206,7 +200,9 @@ private fun FestiveServers(
             }
         }
         if (askBattery && servers.isNotEmpty()) item { Box(Modifier.padding(horizontal = 16.dp)) { BatteryHint(onBattery) } }
-        if (servers.isEmpty()) item { NoServers(Modifier.fillMaxWidth(), onEdit, onBring) }
+        if (servers.isEmpty()) item {
+            Box(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) { first() }
+        }
         items(servers, key = { it.id }) {
             Box(Modifier.padding(horizontal = 16.dp).snowCap(true, it.id.toInt())) { ServerCard(it, states[it.id] ?: ConnState.Idle, onOpen, onMonitor, onEdit, about) }
         }
